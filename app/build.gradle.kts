@@ -81,6 +81,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.espresso.core)
     androidTestImplementation(libs.robolectric)
     androidTestImplementation(libs.androidx.test.core)
-    androidTestImplementation(libs.mockk) // <-- ADDED THIS LINE
+    androidTestImplementation(libs.mockk)
+    androidTestImplementation(libs.truth)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
