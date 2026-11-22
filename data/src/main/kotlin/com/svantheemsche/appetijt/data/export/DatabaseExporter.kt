@@ -11,6 +11,7 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.OutputStream
 
 class DatabaseExporter(private val database: RoomDatabase, private val context: Context) {
@@ -27,6 +28,19 @@ class DatabaseExporter(private val database: RoomDatabase, private val context: 
             true
         } catch (e: Exception) {
             Timber.e(e, "Failed to export database")
+            false
+        }
+    }
+
+    suspend fun importFromUri(uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        try {
+            closeDatabase()
+            copyUriToDatabase(uri)
+            forceWalCheckpoint()
+            Timber.d("Database imported successfully from $uri")
+            true
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to import database")
             false
         }
     }
@@ -51,6 +65,32 @@ class DatabaseExporter(private val database: RoomDatabase, private val context: 
                 copyFile(dbFile, out)
             }
         }
+    }
+
+    private fun copyUriToDatabase(uri: Uri) {
+        val contentResolver: ContentResolver = context.contentResolver
+        val dbDir = context.getDatabasePath(dbFileName).parentFile
+
+        val dbFile = File(dbDir, dbFileName)
+        val walFile = File(dbDir, walFileName)
+        val shmFile = File(dbDir, shmFileName)
+
+        // Delete existing WAL/SHM files
+        walFile.delete()
+        shmFile.delete()
+
+        contentResolver.openInputStream(uri).use { inputStream ->
+            inputStream?.let { input ->
+                FileOutputStream(dbFile).use { output ->
+                    input.copyTo(output)
+                    output.flush()
+                }
+            }
+        }
+    }
+
+    private fun closeDatabase() {
+        database.close()
     }
 
     private fun copyFile(file: File, outputStream: OutputStream) {

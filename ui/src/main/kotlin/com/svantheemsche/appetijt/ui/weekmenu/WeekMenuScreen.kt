@@ -42,6 +42,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -90,7 +91,8 @@ import java.util.Locale
 @Composable
 fun WeekMenuScreen(
     viewModel: MainViewModel,
-    onExport: () -> Unit = {}
+    onExport: () -> Unit = {},
+    onImport: () -> Unit = {}
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val plannedDates by viewModel.getPlannedDatesFlow().collectAsState(initial = emptySet())
@@ -171,6 +173,15 @@ fun WeekMenuScreen(
                             Icon(
                                 imageVector = Icons.Filled.Download,
                                 contentDescription = "Export database",
+                                modifier = Modifier.size(24.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        IconButton(onClick = onImport) {
+                            Icon(
+                                imageVector = Icons.Filled.Upload,
+                                contentDescription = "Import database",
                                 modifier = Modifier.size(24.dp),
                                 tint = MaterialTheme.colorScheme.primary
                             )

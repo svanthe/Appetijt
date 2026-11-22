@@ -185,6 +185,19 @@ class MainViewModel(
         }
     }
 
+    fun importDatabase(uri: android.net.Uri) {
+        _state.update { it.copy(isLoading = true, errorMessage = null, exportMessage = null) }
+        viewModelScope.launch {
+            val success = databaseExporter.importFromUri(uri)
+            _state.update { it.copy(isLoading = false) }
+            if (success) {
+                _state.update { it.copy(exportMessage = "Database imported successfully") }
+            } else {
+                _state.update { it.copy(errorMessage = "Failed to import database", exportMessage = null) }
+            }
+        }
+    }
+
     /**
      * Returns a flow of dates in the current week that have planned recipes.
      */

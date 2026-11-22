@@ -69,6 +69,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val openDocumentLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        uri?.let {
+            mainViewModel.importDatabase(it)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Timber.d("onCreate called")
@@ -97,7 +103,8 @@ class MainActivity : ComponentActivity() {
                 ) {
                     WeekMenuScreen(
                         viewModel = mainViewModel,
-                        onExport = { triggerDatabaseExport() }
+                        onExport = { triggerDatabaseExport() },
+                        onImport = { triggerDatabaseImport() }
                     )
                 }
             }
@@ -153,6 +160,10 @@ class MainActivity : ComponentActivity() {
 
     fun triggerDatabaseExport() {
         createDocumentLauncher.launch("appetijt_backup_${System.currentTimeMillis()}.db")
+    }
+
+    fun triggerDatabaseImport() {
+        openDocumentLauncher.launch(arrayOf("application/x-sqlite3"))
     }
 
     fun handleShareIntent(intent: Intent) {
