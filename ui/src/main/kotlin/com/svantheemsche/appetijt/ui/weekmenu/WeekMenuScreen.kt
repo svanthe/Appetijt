@@ -62,10 +62,15 @@ import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,6 +98,26 @@ fun WeekMenuScreen(
     var showLibraryDialog by remember { mutableStateOf(false) }
     var recipeToMove by remember { mutableStateOf<Recipe?>(null) }
     val context = LocalContext.current
+    
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    // Show export success/error messages
+    LaunchedEffect(state.exportMessage) {
+        state.exportMessage?.let { message ->
+            scope.launch {
+                snackbarHostState.showSnackbar(message, duration = androidx.compose.material3.SnackbarDuration.Short)
+            }
+        }
+    }
+    
+    LaunchedEffect(state.errorMessage) {
+        state.errorMessage?.let { message ->
+            scope.launch {
+                snackbarHostState.showSnackbar(message, actionLabel = "Dismiss", duration = androidx.compose.material3.SnackbarDuration.Short)
+            }
+        }
+    }
 
     val monthYearFormatter = remember { 
         DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()) 
@@ -102,6 +127,7 @@ fun WeekMenuScreen(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(

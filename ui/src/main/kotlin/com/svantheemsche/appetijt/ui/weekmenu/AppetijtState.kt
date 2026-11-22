@@ -36,6 +36,8 @@ data class AppetijtState(
     val isLoading: Boolean = true,
     /** Error message if a critical operation fails. Null otherwise. */
     val errorMessage: String? = null,
+    /** Success message for export operations. Null otherwise. */
+    val exportMessage: String? = null,
     /** The list of unique recipes in the cookbook/library. */
     val libraryRecipes: List<Recipe> = emptyList(),
     /** The current search query for the library. */

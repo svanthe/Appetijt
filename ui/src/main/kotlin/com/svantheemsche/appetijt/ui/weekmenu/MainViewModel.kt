@@ -173,12 +173,14 @@ class MainViewModel(
     }
 
     fun exportDatabase(uri: android.net.Uri) {
-        _state.update { it.copy(isLoading = true, errorMessage = null) }
+        _state.update { it.copy(isLoading = true, errorMessage = null, exportMessage = null) }
         viewModelScope.launch {
             val success = databaseExporter.exportToUri(uri)
             _state.update { it.copy(isLoading = false) }
-            if (!success) {
-                _state.update { it.copy(errorMessage = "Failed to export database") }
+            if (success) {
+                _state.update { it.copy(exportMessage = "Database exported successfully") }
+            } else {
+                _state.update { it.copy(errorMessage = "Failed to export database", exportMessage = null) }
             }
         }
     }
