@@ -11,6 +11,7 @@ import io.mockk.coEvery
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,7 +27,6 @@ class DatabaseExporterTest {
     private lateinit var mockContext: Context
     private lateinit var mockContentResolver: android.content.ContentResolver
     private lateinit var testDbDir: File
-    private lateinit var dbFile: File
 
     @Before
     fun setup() {
@@ -37,15 +37,10 @@ class DatabaseExporterTest {
         val appContext = ApplicationProvider.getApplicationContext<Context>()
         testDbDir = File(appContext.cacheDir, "test_databases").apply { mkdirs() }
         
-        dbFile = File(testDbDir, "appetijt_database")
-
-        // Create dummy database file
-        dbFile.writeBytes("test db content".toByteArray())
-
         coEvery { mockContext.contentResolver } returns mockContentResolver
-        coEvery { mockContext.getDatabasePath("appetijt_database") } returns dbFile
+        coEvery { mockContext.getDatabasePath("appetijt_database") } returns File(testDbDir, "appetijt_database")
         
-        // Mock the openHelper.writableDatabase
+        // Mock the openHelper.writableDatabase for checkpoint
         val mockDb = mockk<SupportSQLiteDatabase>(relaxed = true)
         val mockCursor = mockk<android.database.Cursor>(relaxed = true)
         coEvery { mockCursor.moveToFirst() } returns true
@@ -55,23 +50,9 @@ class DatabaseExporterTest {
         coEvery { mockDatabase.openHelper.writableDatabase } returns mockDb
     }
 
-    @Test
-    fun `exportToUri writes database content to output stream`() = runTest {
-        val outputUri = Uri.parse("file://${testDbDir}/exported.db")
-        val outputFile = File(testDbDir, "exported.db")
-        
-        coEvery { mockContentResolver.openOutputStream(outputUri) } returns FileOutputStream(outputFile)
-
-        val exporter = DatabaseExporter(mockDatabase, mockContext, AppetijtDatabase::class.java)
-        
-        val result = exporter.exportToUri(outputUri)
-
-        assertThat(result).isTrue()
-        assertThat(outputFile.exists()).isTrue()
-        assertThat(outputFile.readText()).isEqualTo("test db content")
-        
-        verify { mockDatabase.openHelper.writableDatabase }
-        verify { mockContentResolver.openOutputStream(outputUri) }
+    @After
+    fun teardown() {
+        testDbDir.deleteRecursively()
     }
 
     @Test

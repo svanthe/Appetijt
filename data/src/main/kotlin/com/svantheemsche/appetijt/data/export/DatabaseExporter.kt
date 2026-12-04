@@ -19,7 +19,8 @@ import java.io.OutputStream
 class DatabaseExporter(
     private val database: RoomDatabase,
     private val context: Context,
-    private val databaseClass: Class<out RoomDatabase>
+    private val databaseClass: Class<out RoomDatabase>,
+    private val sourceDbPath: String? = null
 ) {
 
     private val dbFileName = "appetijt_database"
@@ -34,14 +35,13 @@ class DatabaseExporter(
             try {
                 val checkpointResult = forceWalCheckpoint()
                 if (checkpointResult != 0) {
-                    // Check if checkpoint is incomplete (result=1 means busy, frames remain)
                     if (!isCheckpointComplete()) {
                         Timber.e("WAL checkpoint incomplete, export aborted")
                         return@withLock false
                     }
                     Timber.w("WAL checkpoint returned non-zero: $checkpointResult (0=success)")
                 }
-                val bytesWritten = copyDatabaseToUri(uri)
+                val bytesWritten = backupDatabaseToUri(uri)
                 if (bytesWritten <= 0) {
                     Timber.e("Export wrote 0 bytes")
                     return@withLock false
@@ -98,7 +98,6 @@ class DatabaseExporter(
         val db = database.openHelper.writableDatabase
         return db.query("PRAGMA wal_checkpoint(FULL)").use { cursor: Cursor ->
             cursor.moveToFirst()
-            // Columns: 0=result (0=success, 1=busy, 2=error), 1=wal_frames, 2=checkpointed_frames
             val result = cursor.getInt(0)
             val walFrames = cursor.getInt(1)
             val checkpointedFrames = cursor.getInt(2)
@@ -106,15 +105,68 @@ class DatabaseExporter(
         }
     }
 
-    private fun copyDatabaseToUri(uri: Uri): Long {
+    private fun backupDatabaseToUri(uri: Uri): Long {
         val contentResolver: ContentResolver = context.contentResolver
-        val dbDir = context.getDatabasePath(dbFileName).parentFile
-        val dbFile = File(dbDir, dbFileName)
-
+        val sourcePath = sourceDbPath ?: getDefaultDatabasePath()
+        
         return contentResolver.openOutputStream(uri).use { outputStream ->
             outputStream?.let { out ->
-                copyFile(dbFile, out)
+                backupDatabaseFile(sourcePath, out)
             } ?: 0L
+        }
+    }
+
+    private fun getDefaultDatabasePath(): String {
+        val dbDir = context.getDatabasePath(dbFileName).parentFile
+        return File(dbDir, dbFileName).absolutePath
+    }
+
+    private fun backupDatabaseFile(sourcePath: String, outputStream: OutputStream): Long {
+        // Use VACUUM INTO for consistent snapshot (requires SQLite 3.27+, API 28+)
+        // Fallback: checkpoint + temporary journal_mode=DELETE + file copy
+        val sourceDb = android.database.sqlite.SQLiteDatabase.openDatabase(
+            sourcePath,
+            null,
+            android.database.sqlite.SQLiteDatabase.OPEN_READONLY
+        )
+        
+        val tempFile = File(context.cacheDir, "backup_${dbFileName}_${System.currentTimeMillis()}.db")
+        
+        try {
+            // Try VACUUM INTO first (API 28+)
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                sourceDb.execSQL("VACUUM INTO '${tempFile.absolutePath}'")
+            } else {
+                // Fallback for older API: checkpoint, disable WAL, copy, re-enable WAL
+                val writableDb = android.database.sqlite.SQLiteDatabase.openDatabase(
+                    sourcePath,
+                    null,
+                    android.database.sqlite.SQLiteDatabase.OPEN_READWRITE
+                )
+                try {
+                    writableDb.execSQL("PRAGMA wal_checkpoint(FULL)")
+                    writableDb.execSQL("PRAGMA journal_mode=DELETE")
+                    // Copy file directly since WAL is disabled
+                    FileInputStream(sourcePath).use { input ->
+                        FileOutputStream(tempFile).use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                    writableDb.execSQL("PRAGMA journal_mode=WAL")
+                } finally {
+                    writableDb.close()
+                }
+            }
+            sourceDb.close()
+            
+            // Copy temp file to output stream
+            return FileInputStream(tempFile).use { input ->
+                input.copyTo(outputStream)
+                outputStream.flush()
+                tempFile.length()
+            }
+        } finally {
+            tempFile.delete()
         }
     }
 
@@ -122,20 +174,24 @@ class DatabaseExporter(
         val contentResolver: ContentResolver = context.contentResolver
         val stagingFile = File(context.cacheDir, "staging_${dbFileName}_${System.currentTimeMillis()}.db")
 
-        contentResolver.openInputStream(uri).use { inputStream ->
-            inputStream?.let { input ->
-                FileOutputStream(stagingFile).use { output ->
-                    input.copyTo(output)
-                    output.flush()
-                }
-            } ?: throw IllegalStateException("Could not open input stream for URI: $uri")
+        try {
+            contentResolver.openInputStream(uri).use { inputStream ->
+                inputStream?.let { input ->
+                    FileOutputStream(stagingFile).use { output ->
+                        input.copyTo(output)
+                        output.flush()
+                    }
+                } ?: throw IllegalStateException("Could not open input stream for URI: $uri")
+            }
+        } catch (e: Exception) {
+            stagingFile.delete()
+            throw e
         }
         return stagingFile
     }
 
     private fun validateStagingDatabase(stagingFile: File): Boolean {
         return try {
-            // Try to open the staging database with Room to verify integrity
             val testDb = androidx.room.Room.databaseBuilder(
                 context,
                 databaseClass,
@@ -155,20 +211,16 @@ class DatabaseExporter(
         val walFile = File(dbDir, walFileName)
         val shmFile = File(dbDir, shmFileName)
 
-        // Delete WAL/SHM files first
         walFile.delete()
         shmFile.delete()
 
-        // Use atomic move to replace the database file
         try {
-            // On Android, we need to copy then delete since atomic move across filesystems may not work
             FileOutputStream(dbFile).use { output ->
                 FileInputStream(stagingFile).use { input ->
                     input.copyTo(output)
                     output.flush()
                 }
             }
-            // Verify the replacement worked
             val testDb = androidx.room.Room.databaseBuilder(
                 context,
                 databaseClass,
@@ -178,8 +230,7 @@ class DatabaseExporter(
             stagingFile.delete()
             return true
         } catch (e: Exception) {
-            Timber.e(e, "Atomic replace failed, attempting to restore")
-            // Try to restore from staging if replacement failed
+            Timber.e(e, "Atomic replace failed")
             stagingFile.delete()
             return false
         }
@@ -187,17 +238,5 @@ class DatabaseExporter(
 
     private fun closeDatabase() {
         database.close()
-    }
-
-    private fun copyFile(file: File, outputStream: OutputStream): Long {
-        if (!file.exists()) {
-            Timber.w("File does not exist: ${file.absolutePath}")
-            return 0L
-        }
-        return FileInputStream(file).use { inputStream ->
-            inputStream.copyTo(outputStream)
-            outputStream.flush()
-            file.length()
-        }
     }
 }

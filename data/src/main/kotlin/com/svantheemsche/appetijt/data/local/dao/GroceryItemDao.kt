@@ -40,32 +40,32 @@ interface GroceryItemDao {
 
     @Transaction
     suspend fun upsertAllAndCount(items: List<GroceryItemEntity>): Triple<Int, Int, Int> {
-        val existingBySku = getAllGroceryItemsList().associateBy { it.skuId }
         var inserted = 0
         var updated = 0
         var unchanged = 0
         
         for (item in items) {
-            val existing = existingBySku[item.skuId]
-            if (existing != null) {
-                // Compare fields to determine if actually changed
-                val isSame = existing.nameShort == item.nameShort &&
-                    existing.mainCategory == item.mainCategory &&
-                    existing.unitOfMeasure == item.unitOfMeasure &&
-                    existing.standardUnitSize == item.standardUnitSize &&
-                    existing.xtraProductId == item.xtraProductId
+            // Look up by SKU first (current stored row)
+            val existingBySku = getGroceryItemBySku(item.skuId)
+            if (existingBySku != null) {
+                // Compare fields with current stored row
+                val isSame = existingBySku.nameShort == item.nameShort &&
+                    existingBySku.mainCategory == item.mainCategory &&
+                    existingBySku.unitOfMeasure == item.unitOfMeasure &&
+                    existingBySku.standardUnitSize == item.standardUnitSize &&
+                    existingBySku.xtraProductId == item.xtraProductId
                 
                 if (isSame) {
                     unchanged++
                 } else {
                     // Update existing item, preserving its skuId
-                    val updatedItem = item.copy(skuId = existing.skuId)
+                    val updatedItem = item.copy(skuId = existingBySku.skuId)
                     updateGroceryItem(updatedItem)
                     updated++
                 }
             } else {
-                // Check for TAN conflict (different SKU but same TAN)
-                val existingByTan = existingBySku.values.find { it.technicalArticleNumber == item.technicalArticleNumber }
+                // Check for TAN conflict - lookup inside loop to see rows inserted earlier in batch
+                val existingByTan = getGroceryItemByTechnicalArticleNumber(item.technicalArticleNumber)
                 if (existingByTan != null) {
                     // TAN conflict: different SKU but same technicalArticleNumber
                     // Update the existing item with new SKU's data, keep existing SKU

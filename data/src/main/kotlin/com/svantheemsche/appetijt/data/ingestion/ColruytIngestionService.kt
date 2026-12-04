@@ -72,7 +72,23 @@ class ColruytIngestionServiceImpl(
 
     override suspend fun ingestAll(branchId: String): Result<SyncResult> {
         val progressResult = ingestFrom(skip = 0, branchId = branchId)
-        return progressResult.map { it.syncResult }
+        return progressResult.fold(
+            onSuccess = { progress ->
+                if (progress.hasMore) {
+                    // Incomplete ingestion - return failure but include partial counts
+                    Result.failure(SyncError.IoError(
+                        "Incomplete ingestion: stopped at skip=${progress.lastSuccessfulSkip}, " +
+                        "inserted=${progress.syncResult.inserted}, updated=${progress.syncResult.updated}, " +
+                        "unchanged=${progress.syncResult.unchanged}. Resume from skip=${progress.lastSuccessfulSkip + defaultPageSize}"
+                    ))
+                } else {
+                    Result.success(progress.syncResult)
+                }
+            },
+            onFailure = { error ->
+                Result.failure(error)
+            }
+        )
     }
 
     override suspend fun ingestPage(branchId: String, skip: Int, size: Int): Result<PageResult> {
@@ -147,7 +163,21 @@ class ColruytIngestionServiceImpl(
             }
 
             // DAO's upsertAllAndCount is already @Transactional
-            val syncResult = grocerySyncRepository.upsertAll(page.products)
+            val syncResult: SyncResult
+            try {
+                syncResult = grocerySyncRepository.upsertAll(page.products)
+            } catch (e: Exception) {
+                // Return progress so caller can resume from lastSuccessfulSkip
+                return Result.success(IngestionProgress(
+                    syncResult = SyncResult(
+                        inserted = totalInserted,
+                        updated = totalUpdated,
+                        unchanged = totalUnchanged
+                    ),
+                    lastSuccessfulSkip = lastSuccessfulSkip,
+                    hasMore = true
+                ))
+            }
 
             totalInserted += syncResult.inserted
             totalUpdated += syncResult.updated
@@ -193,8 +223,8 @@ class ColruytIngestionServiceImpl(
         val orderUom = normalizeUnitOfMeasure(p.OrderUnit)
         
         // Use content unit when available and valid, otherwise fall back to order unit
-        val (finalQty, finalUom) = if (contentQty > 1.0 && contentUnit != "stk") {
-            // Content has specific quantity/unit (e.g., 600g), use it
+        val (finalQty, finalUom) = if (contentQty > 0 && contentUnit != "stk") {
+            // Content has specific quantity/unit (e.g., 600g, 0.5l), use it
             Pair(contentQty, contentUnit.uppercase())
         } else {
             // Content is just "1 STK" or unparseable, use order unit with default qty 1

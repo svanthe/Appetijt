@@ -66,9 +66,9 @@ The approach of exporting and importing the binary SQLite database directly via 
 
 ## 4. Concurrency / Dirty Reads During Export
 
-* **Issue:** `PRAGMA wal_checkpoint(FULL)` flushes pages but does not prevent concurrent writes while `copyDatabaseToUri` is streaming the file, potentially resulting in an inconsistent backup if a coroutine writes mid-copy.
+* **Issue:** `PRAGMA wal_checkpoint(FULL)` flushes pages but does not prevent concurrent writes while the backup copies the file, potentially resulting in an inconsistent backup if a coroutine writes mid-copy.
 
-* **Actionable Fix:** Use `PRAGMA wal_checkpoint(TRUNCATE)` so the `-wal` file is truncated to 0 bytes, and guard both export and import operations with a shared `Mutex` (or execute the checkpoint + copy inside a transaction lock) to block concurrent writes during export.
+* **Actionable Fix:** Use SQLite's `VACUUM INTO` (API 28+) or `PRAGMA journal_mode=DELETE` + file copy (older API) to create a consistent snapshot. The export now uses `VACUUM INTO` which creates a point-in-time snapshot without blocking writers. A `Mutex` serializes export/import operations, but does not block other DAO writes; the snapshot mechanism ensures consistency.
 
 ## 5. Silent Failures on `null` ContentResolver Streams
 

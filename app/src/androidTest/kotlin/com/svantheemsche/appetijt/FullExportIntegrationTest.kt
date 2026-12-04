@@ -69,7 +69,7 @@ class FullExportIntegrationTest {
         ).allowMainThreadQueries().build()
         
         // Create exporter pointing to the fixture database
-        databaseExporter = DatabaseExporter(database, context, database::class.java)
+        databaseExporter = DatabaseExporter(database, context, AppetijtDatabase::class.java, fixtureDbFile.absolutePath)
         
         // Setup ViewModel
         val repository = com.svantheemsche.appetijt.data.repository.MealPlanRepositoryImpl(

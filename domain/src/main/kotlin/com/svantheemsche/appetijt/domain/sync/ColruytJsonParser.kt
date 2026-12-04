@@ -70,8 +70,8 @@ object ColruytJsonParser {
         val orderUom = normalizeUnitOfMeasure(p.OrderUnit)
         
         // Use content unit when available and valid, otherwise fall back to order unit
-        val (finalQty, finalUom) = if (contentQty > 1.0 && contentUnit != "stk") {
-            // Content has specific quantity/unit (e.g., 600g), use it
+        val (finalQty, finalUom) = if (contentQty > 0 && contentUnit != "stk") {
+            // Content has specific quantity/unit (e.g., 600g, 0.5l), use it
             Pair(contentQty, contentUnit.uppercase())
         } else {
             // Content is just "1 STK" or unparseable, use order unit with default qty 1
