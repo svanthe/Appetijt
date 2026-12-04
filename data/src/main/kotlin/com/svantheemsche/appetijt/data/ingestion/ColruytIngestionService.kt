@@ -2,8 +2,6 @@ package com.svantheemsche.appetijt.data.ingestion
 
 import com.google.gson.Gson
 import com.google.gson.JsonParser
-import com.svantheemsche.appetijt.data.local.AppetijtDatabase
-import com.svantheemsche.appetijt.data.local.dao.GroceryItemDao
 import com.svantheemsche.appetijt.data.repository.GrocerySyncRepositoryImpl
 import com.svantheemsche.appetijt.domain.model.SyncError
 import com.svantheemsche.appetijt.domain.model.SyncResult
@@ -23,12 +21,19 @@ import kotlin.collections.toMutableList
 interface ColruytIngestionService {
     suspend fun ingestAll(branchId: String = "924"): Result<SyncResult>
     suspend fun ingestPage(branchId: String, skip: Int, size: Int): Result<PageResult>
+    suspend fun ingestFrom(skip: Int, branchId: String = "924"): Result<IngestionProgress>
 }
 
 data class PageResult(
     val products: List<GroceryItem>,
     val totalFound: Int,
     val productsReturned: Int
+)
+
+data class IngestionProgress(
+    val syncResult: SyncResult,
+    val lastSuccessfulSkip: Int,
+    val hasMore: Boolean
 )
 
 private data class ColruytResponse(
@@ -66,38 +71,8 @@ class ColruytIngestionServiceImpl(
     private val unitPattern = Pattern.compile("([\\d.,]+)\\s*([a-zA-Z]+)")
 
     override suspend fun ingestAll(branchId: String): Result<SyncResult> {
-        var totalInserted = 0
-        var totalUpdated = 0
-        var totalUnchanged = 0
-        var skip = 0
-        var hasMore = true
-
-        while (hasMore) {
-            val pageResult = ingestPage(branchId, skip, defaultPageSize)
-            pageResult.onFailure { return Result.failure(it) }
-
-            val page = pageResult.getOrNull()!!
-            if (page.products.isEmpty()) {
-                hasMore = false
-                break
-            }
-
-            val syncResult = grocerySyncRepository.upsertAll(page.products)
-            totalInserted += syncResult.inserted
-            totalUpdated += syncResult.updated
-            totalUnchanged += syncResult.unchanged
-
-            Timber.d("Ingested page: skip=$skip, got=${page.products.size}, totalFound=${page.totalFound}")
-
-            skip += defaultPageSize
-            hasMore = skip < page.totalFound
-        }
-
-        return Result.success(SyncResult(
-            inserted = totalInserted,
-            updated = totalUpdated,
-            unchanged = totalUnchanged
-        ))
+        val progressResult = ingestFrom(skip = 0, branchId = branchId)
+        return progressResult.map { it.syncResult }
     }
 
     override suspend fun ingestPage(branchId: String, skip: Int, size: Int): Result<PageResult> {
@@ -133,6 +108,61 @@ class ColruytIngestionServiceImpl(
         } catch (e: Exception) {
             Result.failure(SyncError.UnknownError("Unexpected error: ${e.message}", e))
         }
+    }
+
+    override suspend fun ingestFrom(skip: Int, branchId: String): Result<IngestionProgress> {
+        var currentSkip = skip
+        var totalInserted = 0
+        var totalUpdated = 0
+        var totalUnchanged = 0
+        var hasMore = true
+        var lastSuccessfulSkip = skip
+
+        while (hasMore) {
+            val pageResult = ingestPage(branchId, currentSkip, defaultPageSize)
+            
+            if (pageResult.isFailure) {
+                // Return progress so caller can resume from lastSuccessfulSkip
+                return Result.success(IngestionProgress(
+                    syncResult = SyncResult(
+                        inserted = totalInserted,
+                        updated = totalUpdated,
+                        unchanged = totalUnchanged
+                    ),
+                    lastSuccessfulSkip = lastSuccessfulSkip,
+                    hasMore = true
+                ))
+            }
+
+            val page = pageResult.getOrNull()!!
+            if (page.products.isEmpty()) {
+                hasMore = false
+                break
+            }
+
+            // DAO's upsertAllAndCount is already @Transactional
+            val syncResult = grocerySyncRepository.upsertAll(page.products)
+
+            totalInserted += syncResult.inserted
+            totalUpdated += syncResult.updated
+            totalUnchanged += syncResult.unchanged
+            lastSuccessfulSkip = currentSkip
+
+            Timber.d("Ingested page: skip=$currentSkip, got=${page.products.size}, totalFound=${page.totalFound}")
+
+            currentSkip += defaultPageSize
+            hasMore = currentSkip < page.totalFound
+        }
+
+        return Result.success(IngestionProgress(
+            syncResult = SyncResult(
+                inserted = totalInserted,
+                updated = totalUpdated,
+                unchanged = totalUnchanged
+            ),
+            lastSuccessfulSkip = lastSuccessfulSkip,
+            hasMore = false
+        ))
     }
 
     private fun parseProducts(json: String): Result<List<GroceryItem>> {

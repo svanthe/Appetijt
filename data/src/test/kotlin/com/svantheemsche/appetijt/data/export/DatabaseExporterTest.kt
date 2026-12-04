@@ -6,6 +6,7 @@ import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.svantheemsche.appetijt.data.local.AppetijtDatabase
 import io.mockk.coEvery
 import io.mockk.mockk
 import io.mockk.verify
@@ -61,7 +62,7 @@ class DatabaseExporterTest {
         
         coEvery { mockContentResolver.openOutputStream(outputUri) } returns FileOutputStream(outputFile)
 
-        val exporter = DatabaseExporter(mockDatabase, mockContext)
+        val exporter = DatabaseExporter(mockDatabase, mockContext, AppetijtDatabase::class.java)
         
         val result = exporter.exportToUri(outputUri)
 
@@ -79,7 +80,7 @@ class DatabaseExporterTest {
         
         coEvery { mockContentResolver.openOutputStream(outputUri) } throws IOException("Permission denied")
 
-        val exporter = DatabaseExporter(mockDatabase, mockContext)
+        val exporter = DatabaseExporter(mockDatabase, mockContext, AppetijtDatabase::class.java)
         
         val result = exporter.exportToUri(outputUri)
 

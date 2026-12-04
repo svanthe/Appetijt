@@ -61,7 +61,7 @@ class FullExportIntegrationTest {
         database = AppetijtDatabase.getDatabase(context)
         
         // Create exporter
-        databaseExporter = DatabaseExporter(database, context)
+        databaseExporter = DatabaseExporter(database, context, database::class.java)
         
         // Setup ViewModel
         val repository = com.svantheemsche.appetijt.data.repository.MealPlanRepositoryImpl(
@@ -71,13 +71,19 @@ class FullExportIntegrationTest {
             extractor = com.svantheemsche.appetijt.data.share.SharedTextUrlExtractor()
         )
         
+        val grocerySyncRepository = com.svantheemsche.appetijt.data.repository.GrocerySyncRepositoryImpl(
+            groceryItemDao = database.groceryItemDao(),
+            contentResolver = context.contentResolver
+        )
+
         viewModel = MainViewModel(
             mealPlanRepository = repository,
             getRecipesForDateUseCase = com.svantheemsche.appetijt.domain.usecase.GetRecipesForDateUseCase(repository),
             addSharedRecipeUseCase = com.svantheemsche.appetijt.domain.usecase.AddSharedRecipeUseCase(repository),
             getLibraryRecipesUseCase = com.svantheemsche.appetijt.domain.usecase.GetLibraryRecipesUseCase(repository),
             addLibraryRecipeToDateUseCase = com.svantheemsche.appetijt.domain.usecase.AddLibraryRecipeToDateUseCase(repository),
-            databaseExporter = databaseExporter
+            databaseExporter = databaseExporter,
+            grocerySyncRepository = grocerySyncRepository
         )
     }
 

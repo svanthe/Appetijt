@@ -144,7 +144,7 @@ class MainActivity : ComponentActivity() {
                 groceryItemDao = database.groceryItemDao(),
                 contentResolver = contentResolver
             )
-            databaseExporter = DatabaseExporter(database, this)
+            databaseExporter = DatabaseExporter(database, this, database::class.java)
         }
     }
 
