@@ -22,8 +22,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.svantheemsche.appetijt.data.export.DatabaseExporter
 import com.svantheemsche.appetijt.domain.model.Recipe
+import com.svantheemsche.appetijt.domain.model.SyncResult
 import com.svantheemsche.appetijt.domain.model.WorkResult
 import com.svantheemsche.appetijt.domain.repository.MealPlanRepository
+import com.svantheemsche.appetijt.domain.sync.GrocerySyncRepository
 import com.svantheemsche.appetijt.domain.usecase.AddSharedRecipeUseCase
 import com.svantheemsche.appetijt.domain.usecase.GetRecipesForDateUseCase
 import kotlinx.coroutines.delay
@@ -48,7 +50,8 @@ class MainViewModel(
     private val addSharedRecipeUseCase: AddSharedRecipeUseCase,
     private val getLibraryRecipesUseCase: com.svantheemsche.appetijt.domain.usecase.GetLibraryRecipesUseCase,
     private val addLibraryRecipeToDateUseCase: com.svantheemsche.appetijt.domain.usecase.AddLibraryRecipeToDateUseCase,
-    private val databaseExporter: DatabaseExporter
+    private val databaseExporter: DatabaseExporter,
+    private val grocerySyncRepository: GrocerySyncRepository
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(AppetijtState())
@@ -196,6 +199,34 @@ class MainViewModel(
                 _state.update { it.copy(errorMessage = "Failed to import database", exportMessage = null) }
             }
         }
+    }
+
+    fun importGroceryData(uri: android.net.Uri) {
+        _state.update { it.copy(isLoading = true, errorMessage = null, exportMessage = null) }
+        viewModelScope.launch {
+            val result = grocerySyncRepository.importFromUri(uri)
+            _state.update { it.copy(isLoading = false) }
+            result.onSuccess { syncResult ->
+                _state.update { it.copy(
+                    exportMessage = "Grocery data synced: ${syncResult.inserted + syncResult.updated} items (${syncResult.inserted} new, ${syncResult.updated} updated)",
+                    lastSyncResult = syncResult
+                ) }
+            }.onFailure { exception ->
+                val errorMsg = when (exception) {
+                    is com.svantheemsche.appetijt.domain.model.SyncError -> exception.message
+                    else -> "Failed to import grocery data: ${exception.message}"
+                }
+                _state.update { it.copy(errorMessage = errorMsg) }
+            }
+        }
+    }
+
+    fun toggleSettings() {
+        _state.update { it.copy(showSettings = !it.showSettings) }
+    }
+
+    fun dismissSettings() {
+        _state.update { it.copy(showSettings = false) }
     }
 
     /**

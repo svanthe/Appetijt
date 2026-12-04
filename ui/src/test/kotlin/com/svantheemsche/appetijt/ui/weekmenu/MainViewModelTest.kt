@@ -17,6 +17,8 @@ import org.robolectric.RobolectricTestRunner
 import java.time.LocalDate
 import com.svantheemsche.appetijt.domain.usecase.AddLibraryRecipeToDateUseCase
 import com.svantheemsche.appetijt.domain.usecase.GetLibraryRecipesUseCase
+import com.svantheemsche.appetijt.data.export.DatabaseExporter
+import com.svantheemsche.appetijt.domain.sync.GrocerySyncRepository
 import io.mockk.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -39,6 +41,8 @@ class MainViewModelTest {
     private val mockAddSharedUseCase: AddSharedRecipeUseCase = mockk()
     private val mockGetLibraryUseCase: GetLibraryRecipesUseCase = mockk()
     private val mockAddLibraryUseCase: AddLibraryRecipeToDateUseCase = mockk()
+    private val mockDatabaseExporter: DatabaseExporter = mockk(relaxed = true)
+    private val mockGrocerySyncRepository: GrocerySyncRepository = mockk(relaxed = true)
     
     private lateinit var viewModel: MainViewModel
 
@@ -52,7 +56,9 @@ class MainViewModelTest {
             getRecipesForDateUseCase = mockGetRecipesUseCase,
             addSharedRecipeUseCase = mockAddSharedUseCase,
             getLibraryRecipesUseCase = mockGetLibraryUseCase,
-            addLibraryRecipeToDateUseCase = mockAddLibraryUseCase
+            addLibraryRecipeToDateUseCase = mockAddLibraryUseCase,
+            databaseExporter = mockDatabaseExporter,
+            grocerySyncRepository = mockGrocerySyncRepository
         )
     }
 

@@ -37,6 +37,7 @@ dependencies {
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     // Core dependencies
     implementation(libs.kotlin.stdlib)
+    implementation(libs.gson)
     implementation(project(":domain"))
     
     // Room components
@@ -66,4 +67,5 @@ dependencies {
     androidTestImplementation(libs.androidx.room.testing)
     androidTestImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.turbine)
+    androidTestImplementation(libs.truth)
 }

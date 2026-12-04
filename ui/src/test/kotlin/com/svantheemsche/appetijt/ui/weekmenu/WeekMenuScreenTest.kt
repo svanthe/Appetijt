@@ -9,6 +9,8 @@ import com.svantheemsche.appetijt.domain.usecase.GetRecipesForDateUseCase
 import com.svantheemsche.appetijt.domain.usecase.AddSharedRecipeUseCase
 import com.svantheemsche.appetijt.domain.usecase.GetLibraryRecipesUseCase
 import com.svantheemsche.appetijt.domain.usecase.AddLibraryRecipeToDateUseCase
+import com.svantheemsche.appetijt.data.export.DatabaseExporter
+import com.svantheemsche.appetijt.domain.sync.GrocerySyncRepository
 import com.svantheemsche.appetijt.ui.test.MainDispatcherRule
 import io.mockk.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -36,6 +38,8 @@ class WeekMenuScreenTest {
     private val mockAddSharedUseCase: AddSharedRecipeUseCase = mockk()
     private val mockGetLibraryUseCase: GetLibraryRecipesUseCase = mockk(relaxed = true)
     private val mockAddLibraryUseCase: AddLibraryRecipeToDateUseCase = mockk(relaxed = true)
+    private val mockDatabaseExporter: DatabaseExporter = mockk(relaxed = true)
+    private val mockGrocerySyncRepository: GrocerySyncRepository = mockk(relaxed = true)
     
     private lateinit var viewModel: MainViewModel
 
@@ -50,7 +54,9 @@ class WeekMenuScreenTest {
             getRecipesForDateUseCase = mockGetRecipesUseCase,
             addSharedRecipeUseCase = mockAddSharedUseCase,
             getLibraryRecipesUseCase = mockGetLibraryUseCase,
-            addLibraryRecipeToDateUseCase = mockAddLibraryUseCase
+            addLibraryRecipeToDateUseCase = mockAddLibraryUseCase,
+            databaseExporter = mockDatabaseExporter,
+            grocerySyncRepository = mockGrocerySyncRepository
         )
     }
 

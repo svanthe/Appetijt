@@ -1,0 +1,227 @@
+package com.svantheemsche.appetijt.data.ingestion
+
+import com.google.gson.Gson
+import com.google.gson.JsonParser
+import com.svantheemsche.appetijt.data.local.AppetijtDatabase
+import com.svantheemsche.appetijt.data.local.dao.GroceryItemDao
+import com.svantheemsche.appetijt.data.repository.GrocerySyncRepositoryImpl
+import com.svantheemsche.appetijt.domain.model.SyncError
+import com.svantheemsche.appetijt.domain.model.SyncResult
+import com.svantheemsche.appetijt.domain.model.GroceryItem
+import com.svantheemsche.appetijt.domain.sync.GrocerySyncRepository
+import okhttp3.Headers
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import timber.log.Timber
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import java.util.regex.Pattern
+import kotlin.Result
+import kotlin.collections.toMutableList
+
+interface ColruytIngestionService {
+    suspend fun ingestAll(branchId: String = "924"): Result<SyncResult>
+    suspend fun ingestPage(branchId: String, skip: Int, size: Int): Result<PageResult>
+}
+
+data class PageResult(
+    val products: List<GroceryItem>,
+    val totalFound: Int,
+    val productsReturned: Int
+)
+
+private data class ColruytResponse(
+    val products: List<ColruytProduct>
+)
+
+private data class ColruytProduct(
+    val technicalArticleNumber: String,
+    val commercialArticleNumber: String? = null,
+    val name: String? = null,
+    val LongName: String? = null,
+    val ShortName: String? = null,
+    val content: String? = null,
+    val topCategoryName: String? = null,
+    val OrderUnit: String? = null,
+    val price: Price? = null,
+    val GTIN: List<String>? = null,
+    val IsBio: Boolean? = null
+)
+
+private data class Price(
+    val basicPrice: Double? = null,
+    val measurementUnitPrice: Double? = null,
+    val measurementUnit: String? = null
+)
+
+class ColruytIngestionServiceImpl(
+    private val okHttpClient: OkHttpClient,
+    private val grocerySyncRepository: GrocerySyncRepository,
+    private val gson: Gson
+) : ColruytIngestionService {
+
+    private val baseUrl = "https://apip.colruyt.be/gateway/emec.colruyt.protected.bffsvc/cg/nl/api/product-search-prs"
+    private val defaultPageSize = 50
+    private val unitPattern = Pattern.compile("([\\d.,]+)\\s*([a-zA-Z]+)")
+
+    override suspend fun ingestAll(branchId: String): Result<SyncResult> {
+        var totalInserted = 0
+        var totalUpdated = 0
+        var totalUnchanged = 0
+        var skip = 0
+        var hasMore = true
+
+        while (hasMore) {
+            val pageResult = ingestPage(branchId, skip, defaultPageSize)
+            pageResult.onFailure { return Result.failure(it) }
+
+            val page = pageResult.getOrNull()!!
+            if (page.products.isEmpty()) {
+                hasMore = false
+                break
+            }
+
+            val syncResult = grocerySyncRepository.upsertAll(page.products)
+            totalInserted += syncResult.inserted
+            totalUpdated += syncResult.updated
+            totalUnchanged += syncResult.unchanged
+
+            Timber.d("Ingested page: skip=$skip, got=${page.products.size}, totalFound=${page.totalFound}")
+
+            skip += defaultPageSize
+            hasMore = skip < page.totalFound
+        }
+
+        return Result.success(SyncResult(
+            inserted = totalInserted,
+            updated = totalUpdated,
+            unchanged = totalUnchanged
+        ))
+    }
+
+    override suspend fun ingestPage(branchId: String, skip: Int, size: Int): Result<PageResult> {
+        val url = "$baseUrl?placeId=$branchId&size=$size&sort=relevancy+desc&isAvailable=true&wineMatchRequired=false&skip=$skip&userMostBought=true"
+
+        val request = Request.Builder()
+            .url(url)
+            .headers(buildHeaders())
+            .get()
+            .build()
+
+        return try {
+            okHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    val errorBody = response.body?.string() ?: "No response body"
+                    Result.failure(SyncError.IoError("API error: ${response.code} - $errorBody"))
+                } else {
+                    val responseBody = response.body?.string() ?: ""
+                    parseProducts(responseBody).fold(
+                        onSuccess = { products: List<GroceryItem> ->
+                            val totalFound = extractTotalFound(responseBody)
+                            val productsReturned = products.size
+                            Result.success(PageResult(products, totalFound, productsReturned))
+                        },
+                        onFailure = { error ->
+                            Result.failure(error)
+                        }
+                    )
+                }
+            }
+        } catch (e: IOException) {
+            Result.failure(SyncError.IoError("Network error: ${e.message}", e))
+        } catch (e: Exception) {
+            Result.failure(SyncError.UnknownError("Unexpected error: ${e.message}", e))
+        }
+    }
+
+    private fun parseProducts(json: String): Result<List<GroceryItem>> {
+        return try {
+            val response = gson.fromJson(json, ColruytResponse::class.java)
+            val items = response.products.map { mapToGroceryItem(it) }
+            Result.success(items)
+        } catch (e: com.google.gson.JsonSyntaxException) {
+            Result.failure(SyncError.ParseError("Invalid JSON format: ${e.message}", e))
+        } catch (e: Exception) {
+            Result.failure(SyncError.UnknownError("Unexpected error: ${e.message}", e))
+        }
+    }
+
+    private fun mapToGroceryItem(p: ColruytProduct): GroceryItem {
+        val nameShort = p.ShortName ?: p.LongName ?: p.name ?: "Unknown"
+        val category = normalizeCategory(p.topCategoryName)
+        val (unitSize, unitMeasure) = parseContent(p.content)
+        val uom = normalizeUnitOfMeasure(p.OrderUnit)
+        val skuId = p.commercialArticleNumber ?: "SKU_${p.technicalArticleNumber}"
+        val xtraProductId: String? = p.GTIN?.firstOrNull()
+
+        return GroceryItem(
+            skuId = skuId,
+            technicalArticleNumber = p.technicalArticleNumber,
+            nameShort = nameShort,
+            mainCategory = category,
+            unitOfMeasure = uom,
+            standardUnitSize = unitSize,
+            xtraProductId = xtraProductId
+        )
+    }
+
+    private fun parseContent(content: String?): Pair<Double, String> {
+        content?.let {
+            val matcher = unitPattern.matcher(it.replace(",", ".").trim())
+            if (matcher.matches()) {
+                val value = matcher.group(1).toDoubleOrNull() ?: 1.0
+                val unit = matcher.group(2).lowercase()
+                return Pair(value, unit)
+            }
+        }
+        return Pair(1.0, "STK")
+    }
+
+    private fun normalizeUnitOfMeasure(orderUnit: String?): String {
+        return when (orderUnit?.uppercase()) {
+            "P", "STK", "STUK", "STUKS" -> "STK"
+            "KG", "K" -> "KG"
+            "L", "LTR" -> "L"
+            "G", "GR" -> "G"
+            "ML" -> "ML"
+            else -> "STK"
+        }
+    }
+
+    private fun normalizeCategory(raw: String?): String {
+        return raw?.let {
+            it.split("/").last().trim()
+        } ?: "Overig"
+    }
+
+    private fun buildHeaders(): Headers {
+        val headers = Headers.Builder()
+            .add("accept", "*/*")
+            .add("accept-language", "nl,en-GB;q=0.9,en;q=0.8,fr;q=0.7,ru;q=0.6,de;q=0.5,it;q=0.4")
+            .add("dnt", "1")
+            .add("origin", "https://www.colruyt.be")
+            .add("priority", "u=1, i")
+            .add("referer", "https://www.colruyt.be/")
+            .add("sec-ch-ua", "\"Not-A.Brand\";v=\"99\", \"Google Chrome\";v=\"157\", \"Chromium\";v=\"157\"")
+            .add("sec-ch-ua-mobile", "?0")
+            .add("sec-ch-ua-platform", "\"macOS\"")
+            .add("sec-fetch-dest", "empty")
+            .add("sec-fetch-mode", "cors")
+            .add("sec-fetch-site", "same-site")
+            .add("sec-gpc", "1")
+            .add("user-agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36")
+            .add("x-cg-apikey", "a8ylmv13-b285-4788-9e14-0f79b7ed2411")
+            .build()
+        return headers
+    }
+
+    private fun extractTotalFound(json: String): Int {
+        return try {
+            val element = JsonParser.parseString(json).asJsonObject
+            element.get("productsFound").asInt
+        } catch (e: Exception) {
+            0
+        }
+    }
+}

@@ -24,6 +24,7 @@ dependencies {
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     // Core dependencies for domain layer (Kotlin standard library)
     implementation(libs.kotlin.stdlib)
+    implementation(libs.gson)
     
     // Coroutines for asynchronous operations
     implementation(libs.kotlinx.coroutines.core)

@@ -1,21 +1,3 @@
-/*
- * Appetijt: A local-first meal planning Android application.
- * Copyright (C) 2026 Stefan Van Theemsche
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
- */
-
 package com.svantheemsche.appetijt
 
 import android.content.Context
@@ -40,12 +22,14 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.svantheemsche.appetijt.data.export.DatabaseExporter
 import com.svantheemsche.appetijt.data.local.AppetijtDatabase
+import com.svantheemsche.appetijt.data.repository.GrocerySyncRepositoryImpl
 import com.svantheemsche.appetijt.data.repository.MealPlanRepositoryImpl
 import com.svantheemsche.appetijt.data.scraper.RecipeScraper
 import com.svantheemsche.appetijt.data.share.SharedTextUrlExtractor
 import com.svantheemsche.appetijt.domain.model.ErrorCodes
 import com.svantheemsche.appetijt.domain.model.WorkResult
 import com.svantheemsche.appetijt.domain.repository.MealPlanRepository
+import com.svantheemsche.appetijt.domain.sync.GrocerySyncRepository
 import com.svantheemsche.appetijt.domain.usecase.AddSharedRecipeUseCase
 import com.svantheemsche.appetijt.domain.usecase.GetRecipesForDateUseCase
 import com.svantheemsche.appetijt.domain.usecase.GetLibraryRecipesUseCase
@@ -60,10 +44,11 @@ import java.time.LocalDate
 class MainActivity : ComponentActivity() {
 
     lateinit var repository: MealPlanRepository
+    lateinit var grocerySyncRepository: GrocerySyncRepository
     private lateinit var mainViewModel: MainViewModel
     private lateinit var databaseExporter: DatabaseExporter
 
-    private val createDocumentLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/x-sqlite3")) { uri: Uri? ->
+    private val createDocumentLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
         uri?.let {
             mainViewModel.exportDatabase(it)
         }
@@ -90,7 +75,8 @@ class MainActivity : ComponentActivity() {
                     addSharedRecipeUseCase = AddSharedRecipeUseCase(repository),
                     getLibraryRecipesUseCase = GetLibraryRecipesUseCase(repository),
                     addLibraryRecipeToDateUseCase = AddLibraryRecipeToDateUseCase(repository),
-                    databaseExporter = databaseExporter
+                    databaseExporter = databaseExporter,
+                    grocerySyncRepository = grocerySyncRepository
                 ) as T
             }
         })[MainViewModel::class.java]
@@ -154,6 +140,10 @@ class MainActivity : ComponentActivity() {
                 scraper = RecipeScraper(),
                 extractor = SharedTextUrlExtractor()
             )
+            grocerySyncRepository = GrocerySyncRepositoryImpl(
+                groceryItemDao = database.groceryItemDao(),
+                contentResolver = contentResolver
+            )
             databaseExporter = DatabaseExporter(database, this)
         }
     }
@@ -163,7 +153,7 @@ class MainActivity : ComponentActivity() {
     }
 
     fun triggerDatabaseImport() {
-        openDocumentLauncher.launch(arrayOf("application/x-sqlite3"))
+        openDocumentLauncher.launch(arrayOf("*/*"))
     }
 
     fun handleShareIntent(intent: Intent) {
