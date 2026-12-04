@@ -63,8 +63,21 @@ object ColruytJsonParser {
     private fun mapToGroceryItem(p: ColruytProduct): GroceryItem {
         val nameShort = p.ShortName ?: p.LongName ?: p.name ?: "Unknown"
         val category = normalizeCategory(p.topCategoryName)
-        val (unitSize, unitMeasure) = parseContent(p.content)
-        val uom = normalizeUnitOfMeasure(p.OrderUnit)
+        
+        // Parse content for quantity AND unit (e.g., "600g" -> 600, "g")
+        val (contentQty, contentUnit) = parseContent(p.content)
+        // Normalize order unit as fallback (e.g., "P" -> "STK")
+        val orderUom = normalizeUnitOfMeasure(p.OrderUnit)
+        
+        // Use content unit when available and valid, otherwise fall back to order unit
+        val (finalQty, finalUom) = if (contentQty > 1.0 && contentUnit != "stk") {
+            // Content has specific quantity/unit (e.g., 600g), use it
+            Pair(contentQty, contentUnit.uppercase())
+        } else {
+            // Content is just "1 STK" or unparseable, use order unit with default qty 1
+            Pair(1.0, orderUom)
+        }
+        
         val skuId = p.commercialArticleNumber ?: "SKU_${p.technicalArticleNumber}"
         val xtraProductId: String? = p.GTIN?.firstOrNull()
 
@@ -73,8 +86,8 @@ object ColruytJsonParser {
             technicalArticleNumber = p.technicalArticleNumber,
             nameShort = nameShort,
             mainCategory = category,
-            unitOfMeasure = uom,
-            standardUnitSize = unitSize,
+            unitOfMeasure = finalUom,
+            standardUnitSize = finalQty,
             xtraProductId = xtraProductId
         )
     }
@@ -88,7 +101,7 @@ object ColruytJsonParser {
                 return Pair(value, unit)
             }
         }
-        return Pair(1.0, "STK")
+        return Pair(1.0, "stk")
     }
 
     private fun normalizeUnitOfMeasure(orderUnit: String?): String {

@@ -22,8 +22,12 @@ class GrocerySyncRepositoryImpl(
         return withContext(Dispatchers.IO) {
             ColruytJsonParser.parse(json).fold(
                 onSuccess = { items ->
-                    val syncResult = upsertAll(items)
-                    Result.success(syncResult)
+                    try {
+                        val syncResult = upsertAll(items)
+                        Result.success(syncResult)
+                    } catch (e: Exception) {
+                        Result.failure(SyncError.DatabaseError("Failed to upsert grocery items: ${e.message}", e))
+                    }
                 },
                 onFailure = { error ->
                     Result.failure(error)
@@ -39,8 +43,12 @@ class GrocerySyncRepositoryImpl(
                     val reader = InputStreamReader(inputStream)
                     ColruytJsonParser.parse(reader).fold(
                         onSuccess = { items ->
-                            val syncResult = upsertAll(items)
-                            Result.success(syncResult)
+                            try {
+                                val syncResult = upsertAll(items)
+                                Result.success(syncResult)
+                            } catch (e: Exception) {
+                                Result.failure(SyncError.DatabaseError("Failed to upsert grocery items: ${e.message}", e))
+                            }
                         },
                         onFailure = { error ->
                             Result.failure(error)
@@ -66,8 +74,7 @@ class GrocerySyncRepositoryImpl(
                     xtraProductId = item.xtraProductId
                 )
             }
-            val (inserted, updated) = groceryItemDao.upsertAllAndCount(entities)
-            val unchanged = items.size - inserted - updated
+            val (inserted, updated, unchanged) = groceryItemDao.upsertAllAndCount(entities)
             SyncResult(
                 inserted = inserted,
                 updated = updated,

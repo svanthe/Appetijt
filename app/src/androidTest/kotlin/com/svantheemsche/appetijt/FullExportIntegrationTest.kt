@@ -45,6 +45,7 @@ class FullExportIntegrationTest {
 
     private lateinit var context: Context
     private lateinit var testDbDir: File
+    private lateinit var fixtureDbFile: File
     private lateinit var exportedDbFile: File
     private lateinit var database: AppetijtDatabase
     private lateinit var databaseExporter: DatabaseExporter
@@ -55,12 +56,19 @@ class FullExportIntegrationTest {
         context = ApplicationProvider.getApplicationContext<Context>()
         
         // Create test database directory
-        testDbDir = File(context.cacheDir, "e2e_test").apply { mkdirs() }
+        testDbDir = File(context.cacheDir, "e2e_test_${System.currentTimeMillis()}").apply { mkdirs() }
         
-        // Create database with test name
-        database = AppetijtDatabase.getDatabase(context)
+        // Create isolated test database fixture
+        fixtureDbFile = File(testDbDir, "test_fixture.db")
         
-        // Create exporter
+        // Build a fresh database instance for testing
+        database = androidx.room.Room.databaseBuilder(
+            context,
+            AppetijtDatabase::class.java,
+            fixtureDbFile.absolutePath
+        ).allowMainThreadQueries().build()
+        
+        // Create exporter pointing to the fixture database
         databaseExporter = DatabaseExporter(database, context, database::class.java)
         
         // Setup ViewModel
@@ -98,7 +106,7 @@ class FullExportIntegrationTest {
 
     @Test
     fun `full flow insert data export database verify export`() = runBlocking {
-        // 1. Insert test data
+        // 1. Insert test data into the isolated fixture database
         val recipeDao = database.recipeDao()
         val mealEntryDao = database.mealEntryDao()
 

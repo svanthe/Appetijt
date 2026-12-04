@@ -43,7 +43,10 @@ data class GroceryItem(
     @ColumnInfo(name = "standard_unit_size") val standardUnitSize: Double,
     @ColumnInfo(name = "xtra_product_id") val xtraProductId: String? = null // Cached from Xtra search
 )
-PurchaseLog (Volume Log — No Dates)
+```
+
+#### `PurchaseLog` (Volume Log — No Dates)
+```kotlin
 @Entity(tableName = "purchase_log")
 data class PurchaseLog(
     @PrimaryKey(autoGenerate = true) val transactionId: Long,
@@ -51,7 +54,9 @@ data class PurchaseLog(
     @ColumnInfo(name = "quantity_purchased") val quantityPurchased: Double,
     @ColumnInfo(name = "effective_price_per_uom") val effectivePricePerUom: Double
 )
-Ingest (One-Time)
+```
+
+#### Ingest (One-Time)
 - Parse 228-item JSON → upsert into GroceryItem (dedupe on technicalArticleNumber)
 - Populate PurchaseLog with quantities from RecentQuantityOfStockUnits / quantityPriceQuantity
 Phase 3: Recipe → Grocery Matching

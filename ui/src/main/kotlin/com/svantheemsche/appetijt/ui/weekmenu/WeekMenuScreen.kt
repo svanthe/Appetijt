@@ -321,6 +321,8 @@ fun WeekMenuScreen(
     if (state.showSettings) {
         SettingsDialog(
             onDismiss = { viewModel.dismissSettings() },
+            onExport = onExport,
+            onImport = onImport,
             onImportGroceryClick = { importGroceryLauncher.launch(arrayOf("application/json")) },
             lastSyncResult = state.lastSyncResult
         )
@@ -453,6 +455,8 @@ fun WeekDaySelector(
 @Composable
 fun SettingsDialog(
     onDismiss: () -> Unit,
+    onExport: () -> Unit,
+    onImport: () -> Unit,
     onImportGroceryClick: () -> Unit,
     lastSyncResult: com.svantheemsche.appetijt.domain.model.SyncResult?
 ) {
@@ -510,7 +514,7 @@ fun SettingsDialog(
                         Text("Export Database", style = MaterialTheme.typography.bodyMedium)
                         Text("Backup your meal plan and recipes", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    TextButton(onClick = { /* handled by main screen */ }) {
+                    Button(onClick = { onExport(); onDismiss() }) {
                         Text("Export")
                     }
                 }
@@ -523,14 +527,14 @@ fun SettingsDialog(
                         Text("Import Database", style = MaterialTheme.typography.bodyMedium)
                         Text("Restore from backup", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    TextButton(onClick = { /* handled by main screen */ }) {
+                    Button(onClick = { onImport(); onDismiss() }) {
                         Text("Import")
                     }
                 }
             }
         },
         confirmButton = {
-            Button(onClick = { onImportGroceryClick() }) {
+            Button(onClick = { onImportGroceryClick(); onDismiss() }) {
                 Text("Import Grocery Data")
             }
         },

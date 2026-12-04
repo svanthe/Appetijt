@@ -8,15 +8,16 @@ import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import timber.log.Timber
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.OutputStream
-import java.nio.file.StandardCopyOption
 
 class DatabaseExporter(
-    private val database: RoomDatabase, 
+    private val database: RoomDatabase,
     private val context: Context,
     private val databaseClass: Class<out RoomDatabase>
 ) {
@@ -25,51 +26,63 @@ class DatabaseExporter(
     private val walFileName = "${dbFileName}-wal"
     private val shmFileName = "${dbFileName}-shm"
 
+    // Mutex to serialize export and import operations
+    private val operationMutex = Mutex()
+
     suspend fun exportToUri(uri: Uri): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val checkpointResult = forceWalCheckpoint()
-            if (checkpointResult != 0) {
-                Timber.w("WAL checkpoint returned non-zero: $checkpointResult (0=success)")
+        operationMutex.withLock {
+            try {
+                val checkpointResult = forceWalCheckpoint()
+                if (checkpointResult != 0) {
+                    // Check if checkpoint is incomplete (result=1 means busy, frames remain)
+                    if (!isCheckpointComplete()) {
+                        Timber.e("WAL checkpoint incomplete, export aborted")
+                        return@withLock false
+                    }
+                    Timber.w("WAL checkpoint returned non-zero: $checkpointResult (0=success)")
+                }
+                val bytesWritten = copyDatabaseToUri(uri)
+                if (bytesWritten <= 0) {
+                    Timber.e("Export wrote 0 bytes")
+                    return@withLock false
+                }
+                Timber.d("Database exported successfully to $uri ($bytesWritten bytes)")
+                true
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to export database")
+                false
             }
-            val bytesWritten = copyDatabaseToUri(uri)
-            if (bytesWritten <= 0) {
-                Timber.e("Export wrote 0 bytes")
-                return@withContext false
-            }
-            Timber.d("Database exported successfully to $uri ($bytesWritten bytes)")
-            true
-        } catch (e: Exception) {
-            Timber.e(e, "Failed to export database")
-            false
         }
     }
 
     suspend fun importFromUri(uri: Uri): Boolean = withContext(Dispatchers.IO) {
-        try {
-            // Stage 1: Copy to staging file
-            val stagingFile = copyUriToStagingFile(uri)
-            
-            // Stage 2: Validate staging file can be opened by Room
-            if (!validateStagingDatabase(stagingFile)) {
-                stagingFile.delete()
-                Timber.e("Staging database validation failed")
-                return@withContext false
+        operationMutex.withLock {
+            try {
+                // Stage 1: Copy to staging file
+                val stagingFile = copyUriToStagingFile(uri)
+
+                // Stage 2: Validate staging file can be opened by Room
+                if (!validateStagingDatabase(stagingFile)) {
+                    stagingFile.delete()
+                    Timber.e("Staging database validation failed")
+                    return@withLock false
+                }
+
+                // Stage 3: Close live database and atomically replace
+                closeDatabase()
+                val success = atomicReplaceWithStaging(stagingFile)
+
+                if (success) {
+                    forceWalCheckpoint()
+                    Timber.d("Database imported successfully from $uri")
+                } else {
+                    Timber.e("Atomic replace failed")
+                }
+                success
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to import database")
+                false
             }
-            
-            // Stage 3: Close live database and atomically replace
-            closeDatabase()
-            val success = atomicReplaceWithStaging(stagingFile)
-            
-            if (success) {
-                forceWalCheckpoint()
-                Timber.d("Database imported successfully from $uri")
-            } else {
-                Timber.e("Atomic replace failed")
-            }
-            success
-        } catch (e: Exception) {
-            Timber.e(e, "Failed to import database")
-            false
         }
     }
 
@@ -78,6 +91,18 @@ class DatabaseExporter(
         return db.query("PRAGMA wal_checkpoint(FULL)").use { cursor: Cursor ->
             cursor.moveToFirst()
             cursor.getInt(0)
+        }
+    }
+
+    private fun isCheckpointComplete(): Boolean {
+        val db = database.openHelper.writableDatabase
+        return db.query("PRAGMA wal_checkpoint(FULL)").use { cursor: Cursor ->
+            cursor.moveToFirst()
+            // Columns: 0=result (0=success, 1=busy, 2=error), 1=wal_frames, 2=checkpointed_frames
+            val result = cursor.getInt(0)
+            val walFrames = cursor.getInt(1)
+            val checkpointedFrames = cursor.getInt(2)
+            result == 0 && walFrames == checkpointedFrames
         }
     }
 
@@ -96,7 +121,7 @@ class DatabaseExporter(
     private fun copyUriToStagingFile(uri: Uri): File {
         val contentResolver: ContentResolver = context.contentResolver
         val stagingFile = File(context.cacheDir, "staging_${dbFileName}_${System.currentTimeMillis()}.db")
-        
+
         contentResolver.openInputStream(uri).use { inputStream ->
             inputStream?.let { input ->
                 FileOutputStream(stagingFile).use { output ->

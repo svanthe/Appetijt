@@ -1,6 +1,12 @@
 package com.svantheemsche.appetijt.ui.weekmenu
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
@@ -14,19 +20,25 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.svantheemsche.appetijt.ui.theme.AppetijtTheme
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import androidx.test.ext.junit.runners.AndroidJUnit4
 
+@RunWith(AndroidJUnit4::class)
 class WeekMenuScreenUiTest {
 
     @Rule
     val composeRule = createComposeRule()
 
-    private val context = ApplicationProvider.getApplicationContext()
+    private val context: android.content.Context = ApplicationProvider.getApplicationContext<android.content.Context>()
 
+    @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     fun TestScreen(
         onExport: () -> Unit = {}
@@ -39,7 +51,7 @@ class WeekMenuScreenUiTest {
                         actions = {
                             IconButton(onClick = onExport) {
                                 Icon(
-                                    imageVector = Download,
+                                    imageVector = Icons.Filled.Download,
                                     contentDescription = "Export database",
                                     modifier = Modifier.size(24.dp)
                                 )
@@ -48,7 +60,7 @@ class WeekMenuScreenUiTest {
                     )
                 }
             ) { padding ->
-                androidx.compose.foundation.layout.Box(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(padding)

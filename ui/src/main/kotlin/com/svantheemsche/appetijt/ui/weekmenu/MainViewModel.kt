@@ -195,6 +195,7 @@ class MainViewModel(
             _state.update { it.copy(isLoading = false) }
             if (success) {
                 _state.update { it.copy(exportMessage = "Database imported successfully") }
+                loadWeekState()
             } else {
                 _state.update { it.copy(errorMessage = "Failed to import database", exportMessage = null) }
             }
