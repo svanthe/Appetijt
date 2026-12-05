@@ -102,11 +102,12 @@ class GrocerySyncRepositoryImpl(
                     xtraProductId = item.xtraProductId
                 )
             }
-            val (inserted, updated, unchanged) = groceryItemDao.upsertAllAndCount(entities)
+            val result = groceryItemDao.upsertAllAndCount(entities)
             SyncResult(
-                inserted = inserted,
-                updated = updated,
-                unchanged = unchanged
+                inserted = result.inserted,
+                updated = result.updated,
+                unchanged = result.unchanged,
+                conflicts = result.conflicts
             )
         }
     }

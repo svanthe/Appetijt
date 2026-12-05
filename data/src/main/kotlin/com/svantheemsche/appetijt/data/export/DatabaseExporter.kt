@@ -18,7 +18,6 @@ import java.io.FileOutputStream
 import java.io.OutputStream
 
 class DatabaseExporter(
-    private val database: RoomDatabase,
     private val context: Context,
     private val databaseClass: Class<out RoomDatabase>,
     private val sourceDbPath: String? = null
@@ -30,6 +29,9 @@ class DatabaseExporter(
 
     // Mutex to serialize export and import operations
     private val operationMutex = Mutex()
+
+    // Get current database instance (always fresh after reset)
+    private fun currentDatabase(): RoomDatabase = AppetijtDatabase.getDatabase(context)
 
     suspend fun exportToUri(uri: Uri): Boolean = withContext(Dispatchers.IO) {
         operationMutex.withLock {
@@ -92,7 +94,7 @@ class DatabaseExporter(
     }
 
     private fun forceWalCheckpoint(): Int {
-        val db = database.openHelper.writableDatabase
+        val db = currentDatabase().openHelper.writableDatabase
         return db.query("PRAGMA wal_checkpoint(FULL)").use { cursor: Cursor ->
             cursor.moveToFirst()
             cursor.getInt(0)
@@ -100,7 +102,7 @@ class DatabaseExporter(
     }
 
     private fun isCheckpointComplete(): Boolean {
-        val db = database.openHelper.writableDatabase
+        val db = currentDatabase().openHelper.writableDatabase
         return db.query("PRAGMA wal_checkpoint(FULL)").use { cursor: Cursor ->
             cursor.moveToFirst()
             val result = cursor.getInt(0)
@@ -299,6 +301,6 @@ class DatabaseExporter(
     }
 
     private fun closeDatabase() {
-        database.close()
+        currentDatabase().close()
     }
 }

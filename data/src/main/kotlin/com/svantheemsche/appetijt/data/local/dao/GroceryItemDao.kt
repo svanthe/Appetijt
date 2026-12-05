@@ -38,11 +38,19 @@ interface GroceryItemDao {
     @Update
     suspend fun updateGroceryItem(item: GroceryItemEntity): Int
 
+    data class UpsertResult(
+        val inserted: Int,
+        val updated: Int,
+        val unchanged: Int,
+        val conflicts: Int
+    )
+
     @Transaction
-    suspend fun upsertAllAndCount(items: List<GroceryItemEntity>): Triple<Int, Int, Int> {
+    suspend fun upsertAllAndCount(items: List<GroceryItemEntity>): UpsertResult {
         var inserted = 0
         var updated = 0
         var unchanged = 0
+        var conflicts = 0
         
         for (item in items) {
             // Look up by SKU first (current stored row)
@@ -65,8 +73,8 @@ interface GroceryItemDao {
                         val tanOwner = getGroceryItemByTechnicalArticleNumber(incomingTan)
                         if (tanOwner != null && tanOwner.skuId != existingBySku.skuId) {
                             // TAN is owned by a different SKU - preserve existing identity completely
-                            // Do not overwrite descriptive fields or GTIN; count as unchanged to flag conflict
-                            unchanged++
+                            // Do not overwrite descriptive fields or GTIN; count as conflict
+                            conflicts++
                         } else {
                             // Safe to update TAN
                             val updatedItem = item.copy(skuId = existingBySku.skuId)
@@ -96,7 +104,7 @@ interface GroceryItemDao {
                 }
             }
         }
-        return Triple(inserted, updated, unchanged)
+        return UpsertResult(inserted, updated, unchanged, conflicts)
     }
 
     @Query("DELETE FROM grocery_items WHERE skuId = :skuId")

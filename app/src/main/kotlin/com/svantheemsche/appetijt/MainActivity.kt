@@ -70,12 +70,8 @@ class MainActivity : ComponentActivity() {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 return MainViewModel(
                     mealPlanRepository = repository,
-                    getRecipesForDateUseCase = GetRecipesForDateUseCase(repository),
-                    addSharedRecipeUseCase = AddSharedRecipeUseCase(repository),
-                    getLibraryRecipesUseCase = GetLibraryRecipesUseCase(repository),
-                    addLibraryRecipeToDateUseCase = AddLibraryRecipeToDateUseCase(repository),
-                    databaseExporter = databaseExporter,
-                    grocerySyncRepository = grocerySyncRepository
+                    grocerySyncRepository = grocerySyncRepository,
+                    databaseExporter = databaseExporter
                 ) as T
             }
         })[MainViewModel::class.java]
@@ -160,7 +156,7 @@ class MainActivity : ComponentActivity() {
             groceryItemDao = database.groceryItemDao(),
             contentResolver = contentResolver
         )
-        databaseExporter = DatabaseExporter(database, this, AppetijtDatabase::class.java)
+        databaseExporter = DatabaseExporter(this, AppetijtDatabase::class.java)
         
         // Update ViewModel with new repositories if already created
         if (::mainViewModel.isInitialized) {

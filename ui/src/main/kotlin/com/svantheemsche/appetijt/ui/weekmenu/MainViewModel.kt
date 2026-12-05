@@ -46,27 +46,26 @@ import java.time.temporal.ChronoUnit
  */
 class MainViewModel(
     private var mealPlanRepository: MealPlanRepository,
-    private val getRecipesForDateUseCase: GetRecipesForDateUseCase,
-    private val addSharedRecipeUseCase: AddSharedRecipeUseCase,
-    private val getLibraryRecipesUseCase: com.svantheemsche.appetijt.domain.usecase.GetLibraryRecipesUseCase,
-    private val addLibraryRecipeToDateUseCase: com.svantheemsche.appetijt.domain.usecase.AddLibraryRecipeToDateUseCase,
-    private val databaseExporter: DatabaseExporter,
-    private var grocerySyncRepository: GrocerySyncRepository
+    private var grocerySyncRepository: GrocerySyncRepository,
+    private val databaseExporter: DatabaseExporter
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(AppetijtState())
     val state: StateFlow<AppetijtState> = _state
 
     private var displayedWeekStart: LocalDate = LocalDate.now()
+    private var weekStateJob: kotlinx.coroutines.Job? = null
+    private var libraryJob: kotlinx.coroutines.Job? = null
 
     init {
         loadWeekState()
         loadLibrary()
     }
-    
+
     /**
      * Updates the repositories after a database reset.
      * Called from MainActivity when database reset is detected.
+     * Cancels any ongoing collection jobs and restarts them with new repositories.
      */
     fun updateRepositories(
         newMealPlanRepository: MealPlanRepository,
@@ -74,7 +73,30 @@ class MainViewModel(
     ) {
         this.mealPlanRepository = newMealPlanRepository
         this.grocerySyncRepository = newGrocerySyncRepository
+        
+        // Cancel any ongoing collection jobs
+        weekStateJob?.cancel()
+        libraryJob?.cancel()
+        
         // Reload data with new repositories
+        loadWeekState()
+        loadLibrary()
+    }
+
+    // Use cases created lazily to always use current repository
+    private val getRecipesForDateUseCase: GetRecipesForDateUseCase
+        get() = GetRecipesForDateUseCase(mealPlanRepository)
+
+    private val addSharedRecipeUseCase: AddSharedRecipeUseCase
+        get() = AddSharedRecipeUseCase(mealPlanRepository)
+
+    private val getLibraryRecipesUseCase: com.svantheemsche.appetijt.domain.usecase.GetLibraryRecipesUseCase
+        get() = com.svantheemsche.appetijt.domain.usecase.GetLibraryRecipesUseCase(mealPlanRepository)
+
+    private val addLibraryRecipeToDateUseCase: com.svantheemsche.appetijt.domain.usecase.AddLibraryRecipeToDateUseCase
+        get() = com.svantheemsche.appetijt.domain.usecase.AddLibraryRecipeToDateUseCase(mealPlanRepository)
+
+    init {
         loadWeekState()
         loadLibrary()
     }
@@ -93,7 +115,8 @@ class MainViewModel(
             )
         }
 
-        viewModelScope.launch {
+        weekStateJob?.cancel()
+        weekStateJob = viewModelScope.launch {
             getRecipesForDateUseCase(today).collect { recipes ->
                 _state.update { it.copy(recipesForSelectedDay = recipes, isLoading = false) }
             }
@@ -103,9 +126,9 @@ class MainViewModel(
     fun shiftWeeks(weeks: Long) {
         displayedWeekStart = displayedWeekStart.plusWeeks(weeks)
         val newWeekDates = (0 until 7).map { displayedWeekStart.plusDays(it.toLong()) }
-        
+
         _state.update { it.copy(weekDates = newWeekDates) }
-        
+
         val selectedDate = _state.value.selectedDate
         selectDay(selectedDate)
     }
@@ -119,7 +142,8 @@ class MainViewModel(
             )
         }
 
-        viewModelScope.launch {
+        weekStateJob?.cancel()
+        weekStateJob = viewModelScope.launch {
             getRecipesForDateUseCase(date).collect { recipes ->
                 _state.update { it.copy(recipesForSelectedDay = recipes, isLoading = false) }
             }
@@ -170,7 +194,8 @@ class MainViewModel(
 
     private fun loadLibrary() {
         val query = _state.value.librarySearchQuery
-        viewModelScope.launch {
+        libraryJob?.cancel()
+        libraryJob = viewModelScope.launch {
             getLibraryRecipesUseCase(query).collect { recipes ->
                 _state.update { it.copy(libraryRecipes = recipes) }
             }
@@ -259,9 +284,9 @@ class MainViewModel(
                 }
 
                 val planned = currentDates.filter { date ->
-                    mealPlanRepository.hasRecipesForDate(date).first() 
+                    mealPlanRepository.hasRecipesForDate(date).first()
                 }.toSet()
-                
+
                 emit(planned)
                 delay(2000)
             }

@@ -16,9 +16,10 @@ data class SyncResult(
     val inserted: Int,
     val updated: Int,
     val unchanged: Int,
+    val conflicts: Int = 0,
     val timestamp: Instant = Instant.now()
 ) {
-    val totalProcessed: Int get() = inserted + updated + unchanged
+    val totalProcessed: Int get() = inserted + updated + unchanged + conflicts
     val totalChanged: Int get() = inserted + updated
 }
 

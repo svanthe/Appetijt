@@ -23,14 +23,12 @@ import java.io.IOException
 @RunWith(RobolectricTestRunner::class)
 class DatabaseExporterTest {
 
-    private lateinit var mockDatabase: RoomDatabase
     private lateinit var mockContext: Context
     private lateinit var mockContentResolver: android.content.ContentResolver
     private lateinit var testDbDir: File
 
     @Before
     fun setup() {
-        mockDatabase = mockk(relaxed = true)
         mockContext = mockk(relaxed = true)
         mockContentResolver = mockk(relaxed = true)
 
@@ -39,15 +37,6 @@ class DatabaseExporterTest {
         
         coEvery { mockContext.contentResolver } returns mockContentResolver
         coEvery { mockContext.getDatabasePath("appetijt_database") } returns File(testDbDir, "appetijt_database")
-        
-        // Mock the openHelper.writableDatabase for checkpoint
-        val mockDb = mockk<SupportSQLiteDatabase>(relaxed = true)
-        val mockCursor = mockk<android.database.Cursor>(relaxed = true)
-        coEvery { mockCursor.moveToFirst() } returns true
-        coEvery { mockCursor.getInt(0) } returns 0
-        coEvery { mockCursor.close() } returns Unit
-        coEvery { mockDb.query("PRAGMA wal_checkpoint(FULL)") } returns mockCursor
-        coEvery { mockDatabase.openHelper.writableDatabase } returns mockDb
     }
 
     @After
@@ -61,7 +50,7 @@ class DatabaseExporterTest {
         
         coEvery { mockContentResolver.openOutputStream(outputUri) } throws IOException("Permission denied")
 
-        val exporter = DatabaseExporter(mockDatabase, mockContext, AppetijtDatabase::class.java)
+        val exporter = DatabaseExporter(mockContext, AppetijtDatabase::class.java)
         
         val result = exporter.exportToUri(outputUri)
 

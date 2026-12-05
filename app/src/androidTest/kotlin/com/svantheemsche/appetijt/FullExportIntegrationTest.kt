@@ -69,7 +69,7 @@ class FullExportIntegrationTest {
         ).allowMainThreadQueries().build()
         
         // Create exporter pointing to the fixture database
-        databaseExporter = DatabaseExporter(database, context, AppetijtDatabase::class.java, fixtureDbFile.absolutePath)
+        databaseExporter = DatabaseExporter(context, AppetijtDatabase::class.java, fixtureDbFile.absolutePath)
         
         // Setup ViewModel
         val repository = com.svantheemsche.appetijt.data.repository.MealPlanRepositoryImpl(
@@ -86,12 +86,8 @@ class FullExportIntegrationTest {
 
         viewModel = MainViewModel(
             mealPlanRepository = repository,
-            getRecipesForDateUseCase = com.svantheemsche.appetijt.domain.usecase.GetRecipesForDateUseCase(repository),
-            addSharedRecipeUseCase = com.svantheemsche.appetijt.domain.usecase.AddSharedRecipeUseCase(repository),
-            getLibraryRecipesUseCase = com.svantheemsche.appetijt.domain.usecase.GetLibraryRecipesUseCase(repository),
-            addLibraryRecipeToDateUseCase = com.svantheemsche.appetijt.domain.usecase.AddLibraryRecipeToDateUseCase(repository),
-            databaseExporter = databaseExporter,
-            grocerySyncRepository = grocerySyncRepository
+            grocerySyncRepository = grocerySyncRepository,
+            databaseExporter = databaseExporter
         )
     }
 

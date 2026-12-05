@@ -489,7 +489,7 @@ fun SettingsDialog(
                             Text("Last Sync", style = MaterialTheme.typography.titleMedium)
                         }
                         Text(
-                            "Synced: ${result.totalProcessed} items (${result.inserted} new, ${result.updated} updated, ${result.unchanged} unchanged)",
+                            "Synced: ${result.totalProcessed} items (${result.inserted} new, ${result.updated} updated, ${result.unchanged} unchanged, ${result.conflicts} conflicts)",
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Text(

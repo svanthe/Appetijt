@@ -35,6 +35,7 @@ import com.svantheemsche.appetijt.data.local.entity.PurchaseLogEntity
 import com.svantheemsche.appetijt.data.local.entity.RecipeEntity
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.channels.BufferOverflow
 
 @Database(
     entities = [RecipeEntity::class, MealEntryEntity::class, GroceryItemEntity::class, PurchaseLogEntity::class],
@@ -85,7 +86,7 @@ abstract class AppetijtDatabase : RoomDatabase() {
         private val migrations = arrayOf(MIGRATION_1_2)
         
         // SharedFlow to notify listeners of database reset
-        private val databaseResetFlow = MutableSharedFlow<Unit>()
+        private val databaseResetFlow = MutableSharedFlow<Unit>(replay = 0, extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
         
         val databaseResetEvents: SharedFlow<Unit> = databaseResetFlow
 
