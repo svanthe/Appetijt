@@ -96,5 +96,26 @@ abstract class AppetijtDatabase : RoomDatabase() {
                 instance
             }
         }
+        
+        /** 
+         * Resets the database singleton. Call after a successful restore to ensure
+         * a new Room instance is created pointing to the restored database file.
+         * Returns the new database instance.
+         */
+        fun resetDatabase(context: Context): AppetijtDatabase {
+            return synchronized(this) {
+                INSTANCE?.close()
+                INSTANCE = null
+                val instance = androidx.room.Room.databaseBuilder(
+                    context.applicationContext,
+                    AppetijtDatabase::class.java,
+                    "appetijt_database"
+                )
+                    .addMigrations(*migrations)
+                    .build()
+                INSTANCE = instance
+                instance
+            }
+        }
     }
 }

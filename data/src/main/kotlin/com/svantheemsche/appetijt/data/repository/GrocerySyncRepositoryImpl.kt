@@ -23,7 +23,8 @@ class GrocerySyncRepositoryImpl(
 
     override suspend fun importFromJson(json: String): Result<SyncResult> {
         return withContext(Dispatchers.IO) {
-            if (json.length > MAX_JSON_BYTES) {
+            val jsonBytes = json.toByteArray(charset = java.nio.charset.StandardCharsets.UTF_8)
+            if (jsonBytes.size > MAX_JSON_BYTES) {
                 Result.failure(SyncError.IoError("JSON input exceeds maximum size of $MAX_JSON_BYTES bytes"))
             } else {
                 ColruytJsonParser.parse(json).fold(

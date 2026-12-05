@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.net.Uri
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.svantheemsche.appetijt.data.local.AppetijtDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -74,7 +75,11 @@ class DatabaseExporter(
 
                 if (success) {
                     forceWalCheckpoint()
-                    Timber.d("Database imported successfully from $uri")
+                    // Reset the Room database singleton to point to the restored file
+                    val newDatabase = AppetijtDatabase.resetDatabase(context)
+                    // Verify the new instance can open and query
+                    newDatabase.openHelper.writableDatabase.close()
+                    Timber.d("Database imported successfully from $uri and Room instance reset")
                 } else {
                     Timber.e("Atomic replace failed")
                 }
@@ -123,7 +128,7 @@ class DatabaseExporter(
 
     private fun backupDatabaseFile(sourcePath: String, outputStream: OutputStream): Long {
         // Use VACUUM INTO for consistent snapshot (requires SQLite 3.27.0+)
-        // Fallback: checkpoint + temporary journal_mode=DELETE + file copy (on a copy, not live DB)
+        // Fallback: checkpoint + copy on a read-only connection (best effort for older SQLite)
         val sourceDb = android.database.sqlite.SQLiteDatabase.openDatabase(
             sourcePath,
             null,
@@ -131,6 +136,7 @@ class DatabaseExporter(
         )
         
         val tempFile = File(context.cacheDir, "backup_${dbFileName}_${System.currentTimeMillis()}.db")
+        var copyFile: File? = null
         
         try {
             // Check SQLite version for VACUUM INTO support (SQLite 3.27.0+)
@@ -140,17 +146,20 @@ class DatabaseExporter(
             if (supportsVacuumInto) {
                 sourceDb.execSQL("VACUUM INTO '${tempFile.absolutePath}'")
             } else {
-                // Fallback: create a copy of the database file first, then modify the copy
-                val copyPath = tempFile.absolutePath + ".copy"
-                val copyFile = File(copyPath)
+                // Fallback: create a copy of the database file first (with checkpoint for consistency)
+                // Note: This is best-effort on older SQLite; true consistency requires VACUUM INTO
+                checkpointDatabase(sourceDb)
+                
+                copyFile = File(context.cacheDir, "backup_${dbFileName}_${System.currentTimeMillis()}_copy.db")
                 FileInputStream(sourcePath).use { input ->
                     FileOutputStream(copyFile).use { output ->
                         input.copyTo(output)
                     }
                 }
                 
+                // Open copy read-write to create consistent snapshot via journal_mode=DELETE
                 val writableDb = android.database.sqlite.SQLiteDatabase.openDatabase(
-                    copyPath,
+                    copyFile.absolutePath,
                     null,
                     android.database.sqlite.SQLiteDatabase.OPEN_READWRITE
                 )
@@ -159,7 +168,7 @@ class DatabaseExporter(
                     checkpointDatabase(writableDb)
                     setJournalMode(writableDb, "DELETE")
                     // Copy file directly since WAL is disabled on the copy
-                    FileInputStream(copyPath).use { input ->
+                    FileInputStream(copyFile.absolutePath).use { input ->
                         FileOutputStream(tempFile).use { output ->
                             input.copyTo(output)
                         }
@@ -168,7 +177,6 @@ class DatabaseExporter(
                 } finally {
                     writableDb.close()
                 }
-                copyFile.delete()
             }
             sourceDb.close()
             
@@ -180,6 +188,7 @@ class DatabaseExporter(
             }
         } finally {
             tempFile.delete()
+            copyFile?.delete()
         }
     }
 
