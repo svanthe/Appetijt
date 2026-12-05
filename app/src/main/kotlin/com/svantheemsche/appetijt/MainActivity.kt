@@ -1,29 +1,13 @@
-/*
- * Appetijt: A local-first meal planning Android application.
- * Copyright (C) 2026 Stefan Van Theemsche
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
- */
-
 package com.svantheemsche.appetijt
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -36,13 +20,16 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.svantheemsche.appetijt.data.export.DatabaseExporter
 import com.svantheemsche.appetijt.data.local.AppetijtDatabase
+import com.svantheemsche.appetijt.data.repository.GrocerySyncRepositoryImpl
 import com.svantheemsche.appetijt.data.repository.MealPlanRepositoryImpl
 import com.svantheemsche.appetijt.data.scraper.RecipeScraper
 import com.svantheemsche.appetijt.data.share.SharedTextUrlExtractor
 import com.svantheemsche.appetijt.domain.model.ErrorCodes
 import com.svantheemsche.appetijt.domain.model.WorkResult
 import com.svantheemsche.appetijt.domain.repository.MealPlanRepository
+import com.svantheemsche.appetijt.domain.sync.GrocerySyncRepository
 import com.svantheemsche.appetijt.domain.usecase.AddSharedRecipeUseCase
 import com.svantheemsche.appetijt.domain.usecase.GetRecipesForDateUseCase
 import com.svantheemsche.appetijt.domain.usecase.GetLibraryRecipesUseCase
@@ -56,8 +43,20 @@ import java.time.LocalDate
 
 class MainActivity : ComponentActivity() {
 
-    lateinit var repository: MealPlanRepository
     private lateinit var mainViewModel: MainViewModel
+    private lateinit var databaseExporter: DatabaseExporter
+
+    private val createDocumentLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
+        uri?.let {
+            mainViewModel.exportDatabase(it)
+        }
+    }
+
+    private val openDocumentLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        uri?.let {
+            mainViewModel.importDatabase(it)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -65,15 +64,14 @@ class MainActivity : ComponentActivity() {
         
         initializeTheme()
         initializeDependencies()
+        observeDatabaseReset()
 
         mainViewModel = ViewModelProvider(this, object : ViewModelProvider.Factory {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 return MainViewModel(
                     mealPlanRepository = repository,
-                    getRecipesForDateUseCase = GetRecipesForDateUseCase(repository),
-                    addSharedRecipeUseCase = AddSharedRecipeUseCase(repository),
-                    getLibraryRecipesUseCase = GetLibraryRecipesUseCase(repository),
-                    addLibraryRecipeToDateUseCase = AddLibraryRecipeToDateUseCase(repository)
+                    grocerySyncRepository = grocerySyncRepository,
+                    databaseExporter = databaseExporter
                 ) as T
             }
         })[MainViewModel::class.java]
@@ -84,13 +82,26 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    WeekMenuScreen(viewModel = mainViewModel)
+                    WeekMenuScreen(
+                        viewModel = mainViewModel,
+                        onExport = { triggerDatabaseExport() },
+                        onImport = { triggerDatabaseImport() }
+                    )
                 }
             }
         }
 
         if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             handleShareIntent(intent)
+        }
+    }
+
+    private fun observeDatabaseReset() {
+        lifecycleScope.launch {
+            AppetijtDatabase.databaseResetEvents.collect {
+                Timber.d("Database reset detected, recreating repositories")
+                recreateRepositories()
+            }
         }
     }
 
@@ -124,16 +135,41 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    internal lateinit var repository: MealPlanRepository
+    internal lateinit var grocerySyncRepository: GrocerySyncRepository
+
     private fun initializeDependencies() {
         if (!::repository.isInitialized) {
-            val database = AppetijtDatabase.getDatabase(this)
-            repository = MealPlanRepositoryImpl(
-                recipeDao = database.recipeDao(),
-                mealEntryDao = database.mealEntryDao(),
-                scraper = RecipeScraper(),
-                extractor = SharedTextUrlExtractor()
-            )
+            recreateRepositories()
         }
+    }
+
+    private fun recreateRepositories() {
+        val database = AppetijtDatabase.getDatabase(this)
+        repository = MealPlanRepositoryImpl(
+            recipeDao = database.recipeDao(),
+            mealEntryDao = database.mealEntryDao(),
+            scraper = RecipeScraper(),
+            extractor = SharedTextUrlExtractor()
+        )
+        grocerySyncRepository = GrocerySyncRepositoryImpl(
+            groceryItemDao = database.groceryItemDao(),
+            contentResolver = contentResolver
+        )
+        databaseExporter = DatabaseExporter(this, AppetijtDatabase::class.java)
+        
+        // Update ViewModel with new repositories if already created
+        if (::mainViewModel.isInitialized) {
+            mainViewModel.updateRepositories(repository, grocerySyncRepository)
+        }
+    }
+
+    fun triggerDatabaseExport() {
+        createDocumentLauncher.launch("appetijt_backup_${System.currentTimeMillis()}.db")
+    }
+
+    fun triggerDatabaseImport() {
+        openDocumentLauncher.launch(arrayOf("*/*"))
     }
 
     fun handleShareIntent(intent: Intent) {

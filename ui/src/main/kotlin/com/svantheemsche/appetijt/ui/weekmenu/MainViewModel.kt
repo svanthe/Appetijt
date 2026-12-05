@@ -20,9 +20,12 @@ package com.svantheemsche.appetijt.ui.weekmenu
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.svantheemsche.appetijt.data.export.DatabaseExporter
 import com.svantheemsche.appetijt.domain.model.Recipe
+import com.svantheemsche.appetijt.domain.model.SyncResult
 import com.svantheemsche.appetijt.domain.model.WorkResult
 import com.svantheemsche.appetijt.domain.repository.MealPlanRepository
+import com.svantheemsche.appetijt.domain.sync.GrocerySyncRepository
 import com.svantheemsche.appetijt.domain.usecase.AddSharedRecipeUseCase
 import com.svantheemsche.appetijt.domain.usecase.GetRecipesForDateUseCase
 import kotlinx.coroutines.delay
@@ -42,17 +45,56 @@ import java.time.temporal.ChronoUnit
  * It handles loading the week, tracking the selected day, and executing recipe saving actions.
  */
 class MainViewModel(
-    private val mealPlanRepository: MealPlanRepository,
-    private val getRecipesForDateUseCase: GetRecipesForDateUseCase,
-    private val addSharedRecipeUseCase: AddSharedRecipeUseCase,
-    private val getLibraryRecipesUseCase: com.svantheemsche.appetijt.domain.usecase.GetLibraryRecipesUseCase,
-    private val addLibraryRecipeToDateUseCase: com.svantheemsche.appetijt.domain.usecase.AddLibraryRecipeToDateUseCase
+    private var mealPlanRepository: MealPlanRepository,
+    private var grocerySyncRepository: GrocerySyncRepository,
+    private val databaseExporter: DatabaseExporter
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(AppetijtState())
     val state: StateFlow<AppetijtState> = _state
 
     private var displayedWeekStart: LocalDate = LocalDate.now()
+    private var weekStateJob: kotlinx.coroutines.Job? = null
+    private var libraryJob: kotlinx.coroutines.Job? = null
+
+    init {
+        loadWeekState()
+        loadLibrary()
+    }
+
+    /**
+     * Updates the repositories after a database reset.
+     * Called from MainActivity when database reset is detected.
+     * Cancels any ongoing collection jobs and restarts them with new repositories.
+     */
+    fun updateRepositories(
+        newMealPlanRepository: MealPlanRepository,
+        newGrocerySyncRepository: GrocerySyncRepository
+    ) {
+        this.mealPlanRepository = newMealPlanRepository
+        this.grocerySyncRepository = newGrocerySyncRepository
+        
+        // Cancel any ongoing collection jobs
+        weekStateJob?.cancel()
+        libraryJob?.cancel()
+        
+        // Reload data with new repositories
+        loadWeekState()
+        loadLibrary()
+    }
+
+    // Use cases created lazily to always use current repository
+    private val getRecipesForDateUseCase: GetRecipesForDateUseCase
+        get() = GetRecipesForDateUseCase(mealPlanRepository)
+
+    private val addSharedRecipeUseCase: AddSharedRecipeUseCase
+        get() = AddSharedRecipeUseCase(mealPlanRepository)
+
+    private val getLibraryRecipesUseCase: com.svantheemsche.appetijt.domain.usecase.GetLibraryRecipesUseCase
+        get() = com.svantheemsche.appetijt.domain.usecase.GetLibraryRecipesUseCase(mealPlanRepository)
+
+    private val addLibraryRecipeToDateUseCase: com.svantheemsche.appetijt.domain.usecase.AddLibraryRecipeToDateUseCase
+        get() = com.svantheemsche.appetijt.domain.usecase.AddLibraryRecipeToDateUseCase(mealPlanRepository)
 
     init {
         loadWeekState()
@@ -73,7 +115,8 @@ class MainViewModel(
             )
         }
 
-        viewModelScope.launch {
+        weekStateJob?.cancel()
+        weekStateJob = viewModelScope.launch {
             getRecipesForDateUseCase(today).collect { recipes ->
                 _state.update { it.copy(recipesForSelectedDay = recipes, isLoading = false) }
             }
@@ -83,9 +126,9 @@ class MainViewModel(
     fun shiftWeeks(weeks: Long) {
         displayedWeekStart = displayedWeekStart.plusWeeks(weeks)
         val newWeekDates = (0 until 7).map { displayedWeekStart.plusDays(it.toLong()) }
-        
+
         _state.update { it.copy(weekDates = newWeekDates) }
-        
+
         val selectedDate = _state.value.selectedDate
         selectDay(selectedDate)
     }
@@ -99,7 +142,8 @@ class MainViewModel(
             )
         }
 
-        viewModelScope.launch {
+        weekStateJob?.cancel()
+        weekStateJob = viewModelScope.launch {
             getRecipesForDateUseCase(date).collect { recipes ->
                 _state.update { it.copy(recipesForSelectedDay = recipes, isLoading = false) }
             }
@@ -150,7 +194,8 @@ class MainViewModel(
 
     private fun loadLibrary() {
         val query = _state.value.librarySearchQuery
-        viewModelScope.launch {
+        libraryJob?.cancel()
+        libraryJob = viewModelScope.launch {
             getLibraryRecipesUseCase(query).collect { recipes ->
                 _state.update { it.copy(libraryRecipes = recipes) }
             }
@@ -170,6 +215,61 @@ class MainViewModel(
         }
     }
 
+    fun exportDatabase(uri: android.net.Uri) {
+        _state.update { it.copy(isLoading = true, errorMessage = null, exportMessage = null) }
+        viewModelScope.launch {
+            val success = databaseExporter.exportToUri(uri)
+            _state.update { it.copy(isLoading = false) }
+            if (success) {
+                _state.update { it.copy(exportMessage = "Database exported successfully") }
+            } else {
+                _state.update { it.copy(errorMessage = "Failed to export database", exportMessage = null) }
+            }
+        }
+    }
+
+    fun importDatabase(uri: android.net.Uri) {
+        _state.update { it.copy(isLoading = true, errorMessage = null, exportMessage = null) }
+        viewModelScope.launch {
+            val success = databaseExporter.importFromUri(uri)
+            _state.update { it.copy(isLoading = false) }
+            if (success) {
+                _state.update { it.copy(exportMessage = "Database imported successfully") }
+                loadWeekState()
+            } else {
+                _state.update { it.copy(errorMessage = "Failed to import database", exportMessage = null) }
+            }
+        }
+    }
+
+    fun importGroceryData(uri: android.net.Uri) {
+        _state.update { it.copy(isLoading = true, errorMessage = null, exportMessage = null) }
+        viewModelScope.launch {
+            val result = grocerySyncRepository.importFromUri(uri)
+            _state.update { it.copy(isLoading = false) }
+            result.onSuccess { syncResult ->
+                _state.update { it.copy(
+                    exportMessage = "Grocery data synced: ${syncResult.inserted + syncResult.updated} items (${syncResult.inserted} new, ${syncResult.updated} updated)",
+                    lastSyncResult = syncResult
+                ) }
+            }.onFailure { exception ->
+                val errorMsg = when (exception) {
+                    is com.svantheemsche.appetijt.domain.model.SyncError -> exception.message
+                    else -> "Failed to import grocery data: ${exception.message}"
+                }
+                _state.update { it.copy(errorMessage = errorMsg) }
+            }
+        }
+    }
+
+    fun toggleSettings() {
+        _state.update { it.copy(showSettings = !it.showSettings) }
+    }
+
+    fun dismissSettings() {
+        _state.update { it.copy(showSettings = false) }
+    }
+
     /**
      * Returns a flow of dates in the current week that have planned recipes.
      */
@@ -184,9 +284,9 @@ class MainViewModel(
                 }
 
                 val planned = currentDates.filter { date ->
-                    mealPlanRepository.hasRecipesForDate(date).first() 
+                    mealPlanRepository.hasRecipesForDate(date).first()
                 }.toSet()
-                
+
                 emit(planned)
                 delay(2000)
             }

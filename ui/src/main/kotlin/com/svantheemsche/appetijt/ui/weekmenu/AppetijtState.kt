@@ -19,6 +19,7 @@
 package com.svantheemsche.appetijt.ui.weekmenu
 
 import com.svantheemsche.appetijt.domain.model.Recipe
+import com.svantheemsche.appetijt.domain.model.SyncResult
 import java.time.LocalDate
 
 /**
@@ -36,8 +37,14 @@ data class AppetijtState(
     val isLoading: Boolean = true,
     /** Error message if a critical operation fails. Null otherwise. */
     val errorMessage: String? = null,
+    /** Success message for export/import operations. Null otherwise. */
+    val exportMessage: String? = null,
     /** The list of unique recipes in the cookbook/library. */
     val libraryRecipes: List<Recipe> = emptyList(),
     /** The current search query for the library. */
-    val librarySearchQuery: String = ""
+    val librarySearchQuery: String = "",
+    /** Whether the settings dialog is visible. */
+    val showSettings: Boolean = false,
+    /** Last grocery sync result for display. */
+    val lastSyncResult: SyncResult? = null
 )

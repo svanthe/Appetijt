@@ -37,10 +37,18 @@ android {
 dependencies {
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(project(":domain"))
-    // FIX: Add dependency on the data module
     implementation(project(":data"))
     
-    // Compose BOM/Dependencies
+    // Explicit transitive dependencies for compose.ui (FontWeight, TextOverflow, etc.)
+    // Version matches compose-ui 1.6.7
+    implementation("androidx.compose.ui:ui-text:1.6.7")
+    implementation("androidx.compose.ui:ui-graphics:1.6.7")
+    implementation("androidx.compose.ui:ui-unit:1.6.7")
+    
+    // Activity compose for rememberLauncherForActivityResult
+    implementation(libs.androidx.activity.compose)
+    
+    // Compose libraries
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
     implementation(libs.compose.ui.tooling)

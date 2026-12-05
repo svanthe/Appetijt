@@ -1,0 +1,4202 @@
+{
+  "source": "EXT",
+  "productsFound": 227,
+  "productsReturned": 22,
+  "productsAvailable": 22,
+  "products": [
+    {
+      "technicalArticleNumber": "26444",
+      "commercialArticleNumber": "26444",
+      "retailProductNumber": "18086901",
+      "name": "pannenkoeken 11st",
+      "brand": "BONI",
+      "seoBrand": "Boni Selection",
+      "primaryBrand": "Boni Selection",
+      "thumbNail": "https://static.colruytgroup.com/images/200x200/std.lang.all/29/30/asset-3852930.jpg",
+      "fullImage": "https://static.colruytgroup.com/images/500x500/std.lang.all/29/30/asset-3852930.jpg",
+      "content": "600g",
+      "price": {
+        "basicPrice": 2.45,
+        "recommendedQuantity": "1.0",
+        "measurementUnitPrice": 4.09,
+        "measurementUnit": "K",
+        "isRedPrice": false,
+        "pricePerUOM": 4.09,
+        "activationDate": "19-11-2026",
+        "recordSource": "Offline",
+        "isPromoActive": "N",
+        "priceChangeCode": "E",
+        "priceReason": "Reaction"
+      },
+      "isPriceAvailable": true,
+      "isAvailable": true,
+      "inPromo": false,
+      "topCategoryName": "Bereidingen/Charcuterie/Vis/Veggie",
+      "topCategoryId": "105",
+      "walkRouteSequenceNumber": 11936,
+      "businessDomain": "RETAIL_BE",
+      "channelAvailability": [
+        "8_BE_STORE",
+        "8_LU_STORE",
+        "8_BE_COLLECT_NEXT_DAY",
+        "8_BE_HOME_DELIVERY",
+        "8_BE_HOME_DELIVERY_DRIVER"
+      ],
+      "nutriScore": "C",
+      "defaultCategoryId": "1106",
+      "countryOfOrigin": "BE",
+      "isFrozenArticle": false,
+      "IsBio": false,
+      "EcoscoreLabel": "A",
+      "EcoscoreValue": "88",
+      "LongName": "BONI pannenkoeken 11st 600g",
+      "ShortName": "BONI PANNENK 600G",
+      "OrderUnit": "P",
+      "IsNew": false,
+      "RecentQuantityOfStockUnits": "1,8",
+      "FicCode": "I",
+      "IsWeightArticle": false,
+      "WeightconversionFactor": "0",
+      "GTIN": [
+        "25400141244506",
+        "25400141081699",
+        "15400145274441",
+        "15400141979104",
+        "15400141264644",
+        "15400141164449",
+        "15400141081692",
+        "05400141441147",
+        "05400141958539",
+        "15400141958536",
+        "05400141036329",
+        "05400141081695",
+        "05400141244489",
+        "05400141464443",
+        "15400141920045",
+        "15400141441144"
+      ],
+      "GreenscoreLabel": "A"
+    },
+    {
+      "technicalArticleNumber": "4459380",
+      "commercialArticleNumber": "19969",
+      "retailProductNumber": "21474301",
+      "name": "Komb. Gin-Lemon Bio",
+      "brand": "THE GUTSY CAPTAIN",
+      "seoBrand": "The Gutsy Captain",
+      "primaryBrand": "The Gutsy Captain",
+      "thumbNail": "https://static.colruytgroup.com/images/200x200/std.lang.all/37/59/asset-3803759.jpg",
+      "fullImage": "https://static.colruytgroup.com/images/500x500/std.lang.all/37/59/asset-3803759.jpg",
+      "content": "1L",
+      "price": {
+        "basicPrice": 4.55,
+        "recommendedQuantity": "1.0",
+        "quantityPrice": 4.19,
+        "quantityPriceQuantity": "6.0",
+        "measurementUnitPrice": 4.55,
+        "measurementUnitQuantityPrice": 4.19,
+        "measurementUnit": "L",
+        "isRedPrice": false,
+        "pricePerUOM": 4.55,
+        "activationDate": "17-11-2026",
+        "recordSource": "Offline",
+        "isPromoActive": "N",
+        "priceChangeCode": "L",
+        "quantityPricePerUOM": 4.19,
+        "quantityActivationDate": "17-11-2026",
+        "quantityPriceChangeCode": "L",
+        "priceReason": "Reaction"
+      },
+      "isPriceAvailable": true,
+      "isAvailable": true,
+      "inPromo": false,
+      "topCategoryName": "Dranken",
+      "topCategoryId": "354",
+      "walkRouteSequenceNumber": 14554,
+      "businessDomain": "RETAIL_BE",
+      "channelAvailability": [
+        "1_BE_STORE",
+        "4_BE_STORE",
+        "8_BE_STORE",
+        "8_LU_STORE",
+        "1_BE_COLLECT_NEXT_DAY",
+        "8_BE_COLLECT_NEXT_DAY",
+        "1_BE_HOME_DELIVERY_DRIVER",
+        "8_BE_HOME_DELIVERY_DRIVER"
+      ],
+      "nutriScore": "C",
+      "defaultCategoryId": "1846",
+      "countryOfOrigin": "PT",
+      "isFrozenArticle": false,
+      "IsBio": true,
+      "LongName": "THE GUTSY CAPTAIN Komb. Gin-Lemon Bio 1L",
+      "ShortName": "TGCA KOMB.GIN-LEM.BIO1L",
+      "OrderUnit": "P",
+      "IsNew": false,
+      "RecentQuantityOfStockUnits": "6,1",
+      "FicCode": "E",
+      "IsWeightArticle": false,
+      "WeightconversionFactor": "0",
+      "GTIN": [
+        "15600787049470",
+        "05600787049107",
+        "15600787049463"
+      ]
+    },
+    {
+      "technicalArticleNumber": "1007281",
+      "commercialArticleNumber": "29581",
+      "retailProductNumber": "22174701",
+      "name": "bananen Fairtrade",
+      "brand": "BONI BIO",
+      "seoBrand": "Boni Selection Bio",
+      "primaryBrand": "Boni Selection Bio",
+      "thumbNail": "https://static.colruytgroup.com/images/200x200/std.lang.all/48/82/asset-2434882.jpg",
+      "fullImage": "https://static.colruytgroup.com/images/500x500/std.lang.all/48/82/asset-2434882.jpg",
+      "content": "±1kg",
+      "price": {
+        "basicPrice": 2.31,
+        "recommendedQuantity": "1.0",
+        "unit": "K",
+        "quantityPrice": 2.22,
+        "quantityPriceQuantity": "2.5",
+        "measurementUnitPrice": 2.31,
+        "measurementUnitQuantityPrice": 2.22,
+        "measurementUnit": "K",
+        "isRedPrice": false,
+        "pricePerUOM": 2.31,
+        "activationDate": "20-11-2026",
+        "recordSource": "Offline",
+        "isPromoActive": "N",
+        "priceChangeCode": "L",
+        "quantityPricePerUOM": 2.22,
+        "quantityActivationDate": "20-11-2026",
+        "quantityPriceChangeCode": "L",
+        "priceReason": "Reaction"
+      },
+      "isPriceAvailable": true,
+      "isAvailable": true,
+      "inPromo": false,
+      "topCategoryName": "Groenten en fruit",
+      "topCategoryId": "1675",
+      "walkRouteSequenceNumber": 8189,
+      "businessDomain": "RETAIL_BE",
+      "channelAvailability": [
+        "3_BE_STORE",
+        "4_BE_STORE",
+        "8_BE_STORE",
+        "8_LU_STORE",
+        "8_BE_COLLECT_NEXT_DAY",
+        "8_BE_HOME_DELIVERY",
+        "8_BE_HOME_DELIVERY_DRIVER"
+      ],
+      "nutriScore": "A",
+      "defaultCategoryId": "10",
+      "countryOfOrigin": "DO",
+      "isFrozenArticle": false,
+      "IsBio": true,
+      "EcoscoreLabel": "C",
+      "EcoscoreValue": "53",
+      "LongName": "BONI BIO bananen Fairtrade ±1kg",
+      "ShortName": "BIO BS BANANEN FT.1KG W",
+      "OrderUnit": "P",
+      "IsNew": false,
+      "RecentQuantityOfStockUnits": "1,1,1",
+      "FicCode": "I",
+      "IsWeightArticle": true,
+      "WeightconversionFactor": "1000",
+      "GTIN": [
+        "05400141272741",
+        "05400141539585",
+        "05400141309447",
+        "05400141338775",
+        "05400141373981",
+        "95400141085474",
+        "95400141295811",
+        "05400141059397",
+        "05400141222975",
+        "95400141796554",
+        "95400141272744",
+        "95400141222978",
+        "95400141059390",
+        "95400141008794",
+        "95400141539588",
+        "95400141309440",
+        "95400141309303",
+        "05400141796551"
+      ],
+      "GreenscoreLabel": "C"
+    },
+    {
+      "technicalArticleNumber": "3952990",
+      "commercialArticleNumber": "1958",
+      "retailProductNumber": "18766401",
+      "name": "volle yogh. natuur",
+      "brand": "OIKOS",
+      "seoBrand": "Oikos",
+      "primaryBrand": "Oikos",
+      "thumbNail": "https://static.colruytgroup.com/images/200x200/std.lang.all/38/33/asset-3373833.jpg",
+      "fullImage": "https://static.colruytgroup.com/images/500x500/std.lang.all/38/33/asset-3373833.jpg",
+      "content": "480g",
+      "price": {
+        "basicPrice": 3.49,
+        "recommendedQuantity": "1.0",
+        "measurementUnitPrice": 7.28,
+        "measurementUnit": "K",
+        "isRedPrice": false,
+        "pricePerUOM": 7.28,
+        "activationDate": "26-10-2026",
+        "recordSource": "Offline",
+        "isPromoActive": "N",
+        "priceChangeCode": "E",
+        "priceReason": "Reaction"
+      },
+      "isPriceAvailable": true,
+      "isAvailable": true,
+      "inPromo": false,
+      "topCategoryName": "Zuivel",
+      "topCategoryId": "65",
+      "walkRouteSequenceNumber": 12313,
+      "businessDomain": "RETAIL_BE",
+      "channelAvailability": [
+        "3_BE_STORE",
+        "4_BE_STORE",
+        "8_BE_STORE",
+        "8_LU_STORE",
+        "8_BE_COLLECT_NEXT_DAY",
+        "8_BE_HOME_DELIVERY",
+        "8_BE_HOME_DELIVERY_DRIVER"
+      ],
+      "nutriScore": "C",
+      "defaultCategoryId": "1754",
+      "countryOfOrigin": "PL",
+      "isFrozenArticle": false,
+      "IsBio": false,
+      "EcoscoreLabel": "B",
+      "EcoscoreValue": "71",
+      "LongName": "OIKOS volle yogh. natuur 480g",
+      "ShortName": "OIKO YOGHURT NAT. 480G",
+      "OrderUnit": "P",
+      "IsNew": false,
+      "RecentQuantityOfStockUnits": "1",
+      "FicCode": "E",
+      "IsWeightArticle": false,
+      "WeightconversionFactor": "0",
+      "GTIN": [
+        "25410146417614",
+        "35410146417611",
+        "45410146417618",
+        "15410146417617",
+        "05410146417610"
+      ],
+      "GreenscoreLabel": "B"
+    },
+    {
+      "technicalArticleNumber": "4024109",
+      "commercialArticleNumber": "5268",
+      "retailProductNumber": "18583802",
+      "name": "Plat water glas",
+      "brand": "CHAUDFONTAINE",
+      "seoBrand": "Chaudfontaine",
+      "primaryBrand": "Chaudfontaine",
+      "thumbNail": "https://static.colruytgroup.com/images/200x200/std.lang.all/27/35/asset-2402735.jpg",
+      "fullImage": "https://static.colruytgroup.com/images/500x500/std.lang.all/27/35/asset-2402735.jpg",
+      "content": "6x1L",
+      "price": {
+        "basicPrice": 5.76,
+        "recommendedQuantity": "1.0",
+        "measurementUnitPrice": 0.96,
+        "measurementUnit": "L",
+        "isRedPrice": false,
+        "pricePerUOM": 0.96,
+        "activationDate": "16-10-2026",
+        "recordSource": "Online",
+        "isPromoActive": "N",
+        "priceChangeCode": "H",
+        "priceReason": "Reaction"
+      },
+      "isPriceAvailable": true,
+      "isAvailable": true,
+      "inPromo": false,
+      "topCategoryName": "Dranken",
+      "topCategoryId": "354",
+      "walkRouteSequenceNumber": 17022,
+      "businessDomain": "RETAIL_BE",
+      "channelAvailability": [
+        "8_BE_STORE",
+        "8_BE_COLLECT_NEXT_DAY",
+        "8_BE_HOME_DELIVERY",
+        "8_BE_HOME_DELIVERY_DRIVER"
+      ],
+      "nutriScore": "A",
+      "defaultCategoryId": "380",
+      "countryOfOrigin": "BE",
+      "depositValue": [
+        3.5
+      ],
+      "isFrozenArticle": false,
+      "IsBio": false,
+      "LongName": "CHAUDFONTAINE Plat water glas 6x1L",
+      "ShortName": "CHAU PLAT GLAS 6X1L",
+      "OrderUnit": "P",
+      "IsNew": false,
+      "RecentQuantityOfStockUnits": "1",
+      "FicCode": "E",
+      "IsWeightArticle": false,
+      "WeightconversionFactor": "0",
+      "GTIN": [
+        "05449000113351",
+        "05449000127716",
+        "05449000976420"
+      ]
+    },
+    {
+      "technicalArticleNumber": "4118967",
+      "commercialArticleNumber": "7332",
+      "retailProductNumber": "18484401",
+      "name": "kaas oud sneetjes",
+      "brand": "BRUGGE",
+      "seoBrand": "Brugge",
+      "primaryBrand": "Brugge",
+      "thumbNail": "https://static.colruytgroup.com/images/200x200/std.lang.all/27/43/asset-2912743.jpg",
+      "fullImage": "https://static.colruytgroup.com/images/500x500/std.lang.all/27/43/asset-2912743.jpg",
+      "content": "375g",
+      "price": {
+        "basicPrice": 8.75,
+        "recommendedQuantity": "1.0",
+        "measurementUnitPrice": 23.34,
+        "measurementUnit": "K",
+        "isRedPrice": false,
+        "pricePerUOM": 23.34,
+        "activationDate": "12-11-2026",
+        "isPromoActive": "N",
+        "priceChangeCode": "H",
+        "priceReason": "FALLBACK"
+      },
+      "isPriceAvailable": true,
+      "isAvailable": true,
+      "inPromo": false,
+      "topCategoryName": "Zuivel",
+      "topCategoryId": "65",
+      "walkRouteSequenceNumber": 11240,
+      "businessDomain": "RETAIL_BE",
+      "channelAvailability": [
+        "8_BE_STORE",
+        "8_LU_STORE",
+        "8_BE_COLLECT_NEXT_DAY",
+        "8_BE_HOME_DELIVERY",
+        "8_BE_HOME_DELIVERY_DRIVER"
+      ],
+      "nutriScore": "D",
+      "defaultCategoryId": "1171",
+      "countryOfOrigin": "BE",
+      "isFrozenArticle": false,
+      "IsBio": false,
+      "EcoscoreLabel": "C",
+      "EcoscoreValue": "49",
+      "LongName": "BRUGGE kaas oud sneetjes 375g",
+      "ShortName": "BRUGGE OUD SNED 375G",
+      "OrderUnit": "P",
+      "IsNew": false,
+      "RecentQuantityOfStockUnits": "1",
+      "FicCode": "I",
+      "IsWeightArticle": false,
+      "WeightconversionFactor": "0",
+      "GTIN": [
+        "05400141603064",
+        "05400141297638",
+        "05400141413434",
+        "15400141603061",
+        "25400141297632",
+        "25400141413438",
+        "15400141413431",
+        "15400141297635"
+      ],
+      "GreenscoreLabel": "C"
+    },
+    {
+      "technicalArticleNumber": "4687245",
+      "commercialArticleNumber": "30595",
+      "retailProductNumber": "31731201",
+      "name": "blauwe bes",
+      "brand": "BONI",
+      "seoBrand": "Boni Selection",
+      "primaryBrand": "Boni Selection",
+      "thumbNail": "https://static.colruytgroup.com/images/200x200/std.lang.all/95/23/asset-4239523.jpg",
+      "fullImage": "https://static.colruytgroup.com/images/500x500/std.lang.all/95/23/asset-4239523.jpg",
+      "content": "300g",
+      "price": {
+        "basicPrice": 2.99,
+        "recommendedQuantity": "1.0",
+        "measurementUnitPrice": 9.97,
+        "measurementUnit": "K",
+        "isRedPrice": false,
+        "pricePerUOM": 9.97,
+        "activationDate": "21-11-2026",
+        "recordSource": "Folder",
+        "isPromoActive": "Y",
+        "priceChangeCode": "E",
+        "priceReason": "Reaction"
+      },
+      "isPriceAvailable": true,
+      "isAvailable": true,
+      "inPromo": false,
+      "topCategoryName": "Groenten en fruit",
+      "topCategoryId": "1675",
+      "walkRouteSequenceNumber": 10734,
+      "businessDomain": "RETAIL_BE",
+      "channelAvailability": [
+        "8_BE_STORE",
+        "8_LU_STORE",
+        "8_BE_COLLECT_NEXT_DAY",
+        "8_BE_HOME_DELIVERY",
+        "8_BE_HOME_DELIVERY_DRIVER"
+      ],
+      "nutriScore": "A",
+      "inSeason": true,
+      "defaultCategoryId": "7",
+      "countryOfOrigin": "ES",
+      "isFrozenArticle": false,
+      "IsBio": false,
+      "EcoscoreLabel": "F",
+      "EcoscoreValue": "14",
+      "LongName": "BONI blauwe bes 300g",
+      "ShortName": "BONI BLAUWE BES 300G",
+      "OrderUnit": "P",
+      "IsNew": false,
+      "RecentQuantityOfStockUnits": "1,1,1,1",
+      "FicCode": "I",
+      "IsWeightArticle": false,
+      "WeightconversionFactor": "0",
+      "GTIN": [
+        "15400141759157",
+        "15400141703556",
+        "05400141759167",
+        "05400141703559",
+        "05400141759150",
+        "05400141685374",
+        "05400141688115",
+        "25400141718090",
+        "05400141759143",
+        "15400141516507",
+        "15400141685371",
+        "15400141703495",
+        "15400141704454",
+        "15400141718093",
+        "15400141759164",
+        "25400141703492",
+        "05400141516500",
+        "15400141688112",
+        "05400141704457",
+        "05400141703498",
+        "15400141759140",
+        "05400141718096"
+      ],
+      "GreenscoreLabel": "F"
+    },
+    {
+      "technicalArticleNumber": "4229115",
+      "commercialArticleNumber": "10191",
+      "retailProductNumber": "22157101",
+      "name": "Appel Magic Star",
+      "brand": "BONI",
+      "seoBrand": "Boni Selection",
+      "primaryBrand": "Boni Selection",
+      "thumbNail": "https://static.colruytgroup.com/images/200x200/std.lang.all/09/43/asset-3360943.jpg",
+      "fullImage": "https://static.colruytgroup.com/images/500x500/std.lang.all/09/43/asset-3360943.jpg",
+      "price": {
+        "basicPrice": 2.59,
+        "recommendedQuantity": "1.0",
+        "unit": "K",
+        "quantityPrice": 2.49,
+        "quantityPriceQuantity": "3.0",
+        "measurementUnitPrice": 2.59,
+        "measurementUnitQuantityPrice": 2.49,
+        "measurementUnit": "K",
+        "isRedPrice": false,
+        "pricePerUOM": 2.59,
+        "activationDate": "20-11-2026",
+        "isPromoActive": "N",
+        "priceChangeCode": "H",
+        "quantityPricePerUOM": 2.49,
+        "quantityActivationDate": "20-11-2026",
+        "quantityPriceChangeCode": "H",
+        "priceReason": "FALLBACK"
+      },
+      "isPriceAvailable": true,
+      "isAvailable": true,
+      "inPromo": false,
+      "topCategoryName": "Groenten en fruit",
+      "topCategoryId": "1675",
+      "walkRouteSequenceNumber": 10865,
+      "businessDomain": "RETAIL_BE",
+      "channelAvailability": [
+        "3_BE_STORE",
+        "4_BE_STORE",
+        "8_BE_STORE",
+        "8_LU_STORE",
+        "8_BE_COLLECT_NEXT_DAY",
+        "8_BE_HOME_DELIVERY",
+        "8_BE_HOME_DELIVERY_DRIVER"
+      ],
+      "nutriScore": "A",
+      "inSeason": true,
+      "defaultCategoryId": "4",
+      "countryOfOrigin": "BE",
+      "isFrozenArticle": false,
+      "IsBio": false,
+      "EcoscoreLabel": "A",
+      "EcoscoreValue": "100",
+      "LongName": "BONI Appel Magic Star",
+      "ShortName": "BONI APPEL MAGIC STAR W",
+      "OrderUnit": "P,Kg",
+      "IsNew": false,
+      "RecentQuantityOfStockUnits": "1,1",
+      "FicCode": "N",
+      "IsWeightArticle": true,
+      "WeightconversionFactor": "200",
+      "GTIN": [
+        "95400141361073",
+        "95400141361141",
+        "95400141358905"
+      ],
+      "GreenscoreLabel": "A+"
+    },
+    {
+      "technicalArticleNumber": "4875031",
+      "commercialArticleNumber": "38921",
+      "retailProductNumber": "30576401",
+      "name": "Kombucha Peach Bio",
+      "brand": "THE GUTSY CAPTAIN",
+      "seoBrand": "The Gutsy Captain",
+      "primaryBrand": "The Gutsy Captain",
+      "thumbNail": "https://static.colruytgroup.com/images/200x200/std.lang.all/09/74/asset-3920974.jpg",
+      "fullImage": "https://static.colruytgroup.com/images/500x500/std.lang.all/09/74/asset-3920974.jpg",
+      "content": "1L",
+      "price": {
+        "basicPrice": 3.99,
+        "recommendedQuantity": "1.0",
+        "quantityPrice": 3.83,
+        "quantityPriceQuantity": "6.0",
+        "measurementUnitPrice": 3.99,
+        "measurementUnitQuantityPrice": 3.83,
+        "measurementUnit": "L",
+        "isRedPrice": false,
+        "pricePerUOM": 3.99,
+        "activationDate": "04-11-2026",
+        "isPromoActive": "N",
+        "priceChangeCode": "E",
+        "quantityPricePerUOM": 3.83,
+        "quantityActivationDate": "04-11-2026",
+        "quantityPriceChangeCode": "L",
+        "priceReason": "FALLBACK"
+      },
+      "isPriceAvailable": true,
+      "isAvailable": true,
+      "inPromo": false,
+      "topCategoryName": "Dranken",
+      "topCategoryId": "354",
+      "walkRouteSequenceNumber": 14552,
+      "businessDomain": "RETAIL_BE",
+      "channelAvailability": [
+        "1_BE_STORE",
+        "4_BE_STORE",
+        "8_BE_STORE",
+        "8_LU_STORE",
+        "1_BE_COLLECT_NEXT_DAY",
+        "8_BE_COLLECT_NEXT_DAY",
+        "1_BE_HOME_DELIVERY_DRIVER",
+        "8_BE_HOME_DELIVERY_DRIVER"
+      ],
+      "nutriScore": "C",
+      "defaultCategoryId": "1799",
+      "countryOfOrigin": "PT",
+      "isFrozenArticle": false,
+      "IsBio": true,
+      "LongName": "THE GUTSY CAPTAIN Kombucha Peach Bio 1L",
+      "ShortName": "TGCA KOMBU.PEACH BIO 1L",
+      "OrderUnit": "P",
+      "IsNew": false,
+      "RecentQuantityOfStockUnits": "1,6",
+      "FicCode": "E",
+      "IsWeightArticle": false,
+      "WeightconversionFactor": "0",
+      "GTIN": [
+        "15600821266948",
+        "05600821266941"
+      ]
+    },
+    {
+      "technicalArticleNumber": "26708",
+      "commercialArticleNumber": "26708",
+      "retailProductNumber": "18386801",
+      "name": "karneboter ongezouten",
+      "brand": "BONI BIO",
+      "seoBrand": "Boni Selection Bio",
+      "primaryBrand": "Boni Selection Bio",
+      "thumbNail": "https://static.colruytgroup.com/images/200x200/std.lang.all/06/43/asset-3970643.jpg",
+      "fullImage": "https://static.colruytgroup.com/images/500x500/std.lang.all/06/43/asset-3970643.jpg",
+      "content": "250g",
+      "price": {
+        "basicPrice": 3.75,
+        "recommendedQuantity": "1.0",
+        "measurementUnitPrice": 15.0,
+        "measurementUnit": "K",
+        "isRedPrice": false,
+        "pricePerUOM": 15.0,
+        "activationDate": "24-10-2026",
+        "recordSource": "Offline",
+        "isPromoActive": "N",
+        "priceChangeCode": "L",
+        "priceReason": "Reaction"
+      },
+      "isPriceAvailable": true,
+      "isAvailable": true,
+      "inPromo": false,
+      "topCategoryName": "Zuivel",
+      "topCategoryId": "65",
+      "walkRouteSequenceNumber": 11741,
+      "businessDomain": "RETAIL_BE",
+      "channelAvailability": [
+        "1_BE_STORE",
+        "3_BE_STORE",
+        "4_BE_STORE",
+        "8_BE_STORE",
+        "8_LU_STORE",
+        "1_BE_COLLECT_NEXT_DAY",
+        "8_BE_COLLECT_NEXT_DAY",
+        "8_BE_HOME_DELIVERY",
+        "8_BE_HOME_DELIVERY_DRIVER"
+      ],
+      "nutriScore": "E",
+      "defaultCategoryId": "1538",
+      "countryOfOrigin": "BE",
+      "isFrozenArticle": false,
+      "IsBio": true,
+      "EcoscoreLabel": "D",
+      "EcoscoreValue": "39",
+      "LongName": "BONI BIO karneboter ongezouten 250g",
+      "ShortName": "BONI BIO BOTER 250G",
+      "OrderUnit": "P",
+      "IsNew": false,
+      "RecentQuantityOfStockUnits": "16,1",
+      "FicCode": "I",
+      "IsWeightArticle": false,
+      "WeightconversionFactor": "0",
+      "GTIN": [
+        "05400141250121",
+        "05400141885217",
+        "15400141420491",
+        "05400141261448",
+        "05400141420494"
+      ],
+      "GreenscoreLabel": "D"
+    },
+    {
+      "technicalArticleNumber": "3936227",
+      "commercialArticleNumber": "1185",
+      "retailProductNumber": "19963901",
+      "name": "Frangipane",
+      "brand": "LOTUS",
+      "seoBrand": "Lotus",
+      "primaryBrand": "Lotus",
+      "thumbNail": "https://static.colruytgroup.com/images/200x200/std.lang.all/30/82/asset-4013082.jpg",
+      "fullImage": "https://static.colruytgroup.com/images/500x500/std.lang.all/30/82/asset-4013082.jpg",
+      "content": "8x52g",
+      "price": {
+        "basicPrice": 2.79,
+        "recommendedQuantity": "1.0",
+        "measurementUnitPrice": 6.71,
+        "measurementUnit": "K",
+        "isRedPrice": false,
+        "pricePerUOM": 6.71,
+        "activationDate": "18-11-2026",
+        "recordSource": "Offline",
+        "isPromoActive": "N",
+        "priceChangeCode": "E",
+        "priceReason": "Reaction"
+      },
+      "isPriceAvailable": true,
+      "isAvailable": true,
+      "inPromo": true,
+      "promotion": [
+        {
+          "techPromoId": "100294COLR",
+          "promotionId": "100294",
+          "isPersonalized": "N",
+          "publicationStartDate": "18-11-2026",
+          "publicationEndDate": "01-12-2026",
+          "promotionType": "3",
+          "topPromo": false
+        }
+      ],
+      "topCategoryName": "Koeken/Chocolade/Snoep",
+      "topCategoryId": "335",
+      "walkRouteSequenceNumber": 2115,
+      "businessDomain": "RETAIL_BE",
+      "channelAvailability": [
+        "8_BE_STORE",
+        "8_LU_STORE",
+        "8_BE_COLLECT_NEXT_DAY",
+        "8_BE_HOME_DELIVERY",
+        "8_BE_HOME_DELIVERY_DRIVER"
+      ],
+      "nutriScore": "E",
+      "defaultCategoryId": "1628",
+      "countryOfOrigin": "BE",
+      "isFrozenArticle": false,
+      "IsBio": false,
+      "LongName": "LOTUS Frangipane 8x52g",
+      "ShortName": "LOTU FRANGIPANE8X52",
+      "OrderUnit": "P",
+      "IsNew": false,
+      "RecentQuantityOfStockUnits": "9,1",
+      "FicCode": "E",
+      "IsWeightArticle": false,
+      "WeightconversionFactor": "0",
+      "GTIN": [
+        "05410126110920",
+        "15410126110927",
+        "05410126370928",
+        "15410126360926",
+        "15400141012719"
+      ]
+    },
+    {
+      "technicalArticleNumber": "4738767",
+      "commercialArticleNumber": "1444",
+      "retailProductNumber": "24024901",
+      "name": "White 5pack",
+      "brand": "TWIX",
+      "seoBrand": "Twix",
+      "primaryBrand": "Twix",
+      "thumbNail": "https://static.colruytgroup.com/images/200x200/std.lang.all/23/87/asset-3242387.jpg",
+      "fullImage": "https://static.colruytgroup.com/images/500x500/std.lang.all/23/87/asset-3242387.jpg",
+      "content": "5x46g",
+      "price": {
+        "basicPrice": 4.49,
+        "recommendedQuantity": "1.0",
+        "measurementUnitPrice": 19.53,
+        "measurementUnit": "K",
+        "isRedPrice": false,
+        "pricePerUOM": 19.53,
+        "activationDate": "18-11-2026",
+        "recordSource": "Offline",
+        "isPromoActive": "N",
+        "priceChangeCode": "E",
+        "priceReason": "Reaction"
+      },
+      "isPriceAvailable": true,
+      "isAvailable": true,
+      "inPromo": true,
+      "promotion": [
+        {
+          "techPromoId": "100242COLR",
+          "promotionId": "100242",
+          "isPersonalized": "N",
+          "publicationStartDate": "18-11-2026",
+          "publicationEndDate": "01-12-2026",
+          "promotionType": "3",
+          "topPromo": false
+        }
+      ],
+      "topCategoryName": "Koeken/Chocolade/Snoep",
+      "topCategoryId": "335",
+      "walkRouteSequenceNumber": 2081,
+      "businessDomain": "RETAIL_BE",
+      "channelAvailability": [
+        "8_BE_STORE",
+        "8_LU_STORE",
+        "8_BE_COLLECT_NEXT_DAY",
+        "8_BE_HOME_DELIVERY",
+        "8_BE_HOME_DELIVERY_DRIVER"
+      ],
+      "nutriScore": "E",
+      "defaultCategoryId": "1654",
+      "countryOfOrigin": "DE",
+      "isFrozenArticle": false,
+      "IsBio": false,
+      "LongName": "TWIX White 5pack 5x46g",
+      "ShortName": "TWIX WHITE 5PACK 230G",
+      "OrderUnit": "P",
+      "IsNew": false,
+      "RecentQuantityOfStockUnits": "2,1",
+      "FicCode": "E",
+      "IsWeightArticle": false,
+      "WeightconversionFactor": "0",
+      "GTIN": [
+        "05000159486699",
+        "05000159606134",
+        "05000159557412",
+        "05000159486682",
+        "05000159606486",
+        "75400141618463"
+      ]
+    },
+    {
+      "technicalArticleNumber": "16640",
+      "commercialArticleNumber": "16640",
+      "retailProductNumber": "21857701",
+      "name": "peperkoek met honing",
+      "brand": "VONDELMOLEN",
+      "seoBrand": "Vondelmolen",
+      "primaryBrand": "Vondelmolen",
+      "thumbNail": "https://static.colruytgroup.com/images/200x200/std.lang.all/20/41/asset-4212041.jpg",
+      "fullImage": "https://static.colruytgroup.com/images/500x500/std.lang.all/20/41/asset-4212041.jpg",
+      "content": "500g",
+      "price": {
+        "basicPrice": 3.45,
+        "recommendedQuantity": "1.0",
+        "measurementUnitPrice": 6.9,
+        "measurementUnit": "K",
+        "isRedPrice": false,
+        "pricePerUOM": 6.9,
+        "activationDate": "07-10-2026",
+        "isPromoActive": "N",
+        "priceChangeCode": "H",
+        "priceReason": "FALLBACK"
+      },
+      "isPriceAvailable": true,
+      "isAvailable": true,
+      "inPromo": false,
+      "topCategoryName": "Brood/Ontbijt",
+      "topCategoryId": "124",
+      "walkRouteSequenceNumber": 15440,
+      "businessDomain": "RETAIL_BE",
+      "channelAvailability": [
+        "3_BE_STORE",
+        "4_BE_STORE",
+        "8_BE_STORE",
+        "8_LU_STORE",
+        "8_BE_COLLECT_NEXT_DAY",
+        "8_BE_HOME_DELIVERY",
+        "8_BE_HOME_DELIVERY_DRIVER"
+      ],
+      "nutriScore": "D",
+      "defaultCategoryId": "1639",
+      "countryOfOrigin": "BE",
+      "isFrozenArticle": false,
+      "IsBio": false,
+      "EcoscoreLabel": "B",
+      "EcoscoreValue": "62",
+      "LongName": "VONDELMOLEN peperkoek met honing 500g",
+      "ShortName": "VONDELM HONINGKOEK 500G",
+      "OrderUnit": "P",
+      "IsNew": false,
+      "RecentQuantityOfStockUnits": "1,12",
+      "FicCode": "E",
+      "IsWeightArticle": false,
+      "WeightconversionFactor": "0",
+      "GTIN": [
+        "15410383011005",
+        "05410383011008"
+      ],
+      "GreenscoreLabel": "B"
+    },
+    {
+      "technicalArticleNumber": "4383344",
+      "commercialArticleNumber": "24397",
+      "retailProductNumber": "22173001",
+      "name": "Scharrel | Wit | M/L",
+      "brand": "BONI",
+      "seoBrand": "Boni Selection",
+      "primaryBrand": "Boni Selection",
+      "thumbNail": "https://static.colruytgroup.com/images/200x200/std.lang.all/54/90/asset-3215490.jpg",
+      "fullImage": "https://static.colruytgroup.com/images/500x500/std.lang.all/54/90/asset-3215490.jpg",
+      "content": "10st",
+      "price": {
+        "basicPrice": 3.49,
+        "recommendedQuantity": "1.0",
+        "measurementUnitPrice": 0.349,
+        "measurementUnit": "S",
+        "isRedPrice": false,
+        "pricePerUOM": 0.349,
+        "activationDate": "08-07-2026",
+        "isPromoActive": "N",
+        "priceChangeCode": "L",
+        "priceReason": "FALLBACK"
+      },
+      "isPriceAvailable": true,
+      "isAvailable": true,
+      "inPromo": false,
+      "topCategoryName": "Zuivel",
+      "topCategoryId": "65",
+      "walkRouteSequenceNumber": 10495,
+      "businessDomain": "RETAIL_BE",
+      "channelAvailability": [
+        "8_BE_STORE",
+        "8_LU_STORE",
+        "8_BE_COLLECT_NEXT_DAY",
+        "8_BE_HOME_DELIVERY",
+        "8_BE_HOME_DELIVERY_DRIVER"
+      ],
+      "nutriScore": "A",
+      "inSeason": true,
+      "defaultCategoryId": "66",
+      "countryOfOrigin": "BE",
+      "isFrozenArticle": false,
+      "IsBio": false,
+      "EcoscoreLabel": "D",
+      "EcoscoreValue": "62",
+      "LongName": "BONI Scharrel | Wit | M/L 10st",
+      "ShortName": "BONI EI WIT SCH.M/L 10S",
+      "OrderUnit": "P",
+      "IsNew": false,
+      "RecentQuantityOfStockUnits": "1",
+      "FicCode": "I",
+      "IsWeightArticle": false,
+      "WeightconversionFactor": "0",
+      "GTIN": [
+        "15400141530114",
+        "15400141661344",
+        "55400141661342",
+        "45400141661345",
+        "15400141507062",
+        "05400141507065",
+        "05400141661347",
+        "35400141507066",
+        "25400141507069",
+        "35400141661348",
+        "05400141530117",
+        "25400141661341"
+      ],
+      "GreenscoreLabel": "B"
+    },
+    {
+      "technicalArticleNumber": "4967173",
+      "commercialArticleNumber": "30816",
+      "retailProductNumber": "33386601",
+      "name": "Hazelnut 5 Pack",
+      "brand": "TWIX",
+      "seoBrand": "Twix",
+      "primaryBrand": "Twix",
+      "thumbNail": "https://static.colruytgroup.com/images/200x200/std.lang.all/59/96/asset-4125996.jpg",
+      "fullImage": "https://static.colruytgroup.com/images/500x500/std.lang.all/59/96/asset-4125996.jpg",
+      "content": "230g",
+      "price": {
+        "basicPrice": 4.29,
+        "recommendedQuantity": "1.0",
+        "measurementUnitPrice": 18.66,
+        "measurementUnit": "K",
+        "isRedPrice": false,
+        "pricePerUOM": 18.66,
+        "activationDate": "18-11-2026",
+        "isPromoActive": "Y",
+        "priceChangeCode": "E",
+        "priceReason": "Promo"
+      },
+      "isPriceAvailable": true,
+      "isAvailable": true,
+      "inPromo": true,
+      "promotion": [
+        {
+          "techPromoId": "100242COLR",
+          "promotionId": "100242",
+          "isPersonalized": "N",
+          "publicationStartDate": "18-11-2026",
+          "publicationEndDate": "01-12-2026",
+          "promotionType": "3",
+          "topPromo": false
+        }
+      ],
+      "topCategoryName": "Koeken/Chocolade/Snoep",
+      "topCategoryId": "335",
+      "walkRouteSequenceNumber": 2080,
+      "businessDomain": "RETAIL_BE",
+      "channelAvailability": [
+        "8_BE_STORE",
+        "8_LU_STORE",
+        "8_BE_COLLECT_NEXT_DAY",
+        "8_BE_HOME_DELIVERY",
+        "8_BE_HOME_DELIVERY_DRIVER"
+      ],
+      "nutriScore": "E",
+      "defaultCategoryId": "1654",
+      "countryOfOrigin": "DE",
+      "isFrozenArticle": false,
+      "IsBio": false,
+      "LongName": "TWIX Hazelnut 5 Pack 230g",
+      "ShortName": "TWIX HAZELNUT 5PACK 230",
+      "OrderUnit": "P",
+      "IsNew": false,
+      "RecentQuantityOfStockUnits": "1",
+      "FicCode": "E",
+      "IsWeightArticle": false,
+      "WeightconversionFactor": "0",
+      "GTIN": [
+        "05000159608664",
+        "05000159608671"
+      ]
+    },
+    {
+      "technicalArticleNumber": "3024642",
+      "commercialArticleNumber": "17792",
+      "retailProductNumber": "18135701",
+      "name": "culinaire room 20%vg brik",
+      "brand": "BONI",
+      "seoBrand": "Boni Selection",
+      "primaryBrand": "Boni Selection",
+      "thumbNail": "https://static.colruytgroup.com/images/200x200/std.lang.all/55/51/asset-4115551.jpg",
+      "fullImage": "https://static.colruytgroup.com/images/500x500/std.lang.all/55/51/asset-4115551.jpg",
+      "content": "25cl",
+      "price": {
+        "basicPrice": 0.89,
+        "recommendedQuantity": "1.0",
+        "measurementUnitPrice": 3.56,
+        "measurementUnit": "L",
+        "isRedPrice": false,
+        "pricePerUOM": 3.56,
+        "activationDate": "17-11-2026",
+        "recordSource": "Offline",
+        "isPromoActive": "N",
+        "priceChangeCode": "E",
+        "priceReason": "Reaction"
+      },
+      "isPriceAvailable": true,
+      "isAvailable": true,
+      "inPromo": false,
+      "topCategoryName": "Zuivel",
+      "topCategoryId": "65",
+      "walkRouteSequenceNumber": 12345,
+      "businessDomain": "RETAIL_BE",
+      "channelAvailability": [
+        "3_BE_STORE",
+        "4_BE_STORE",
+        "8_BE_STORE",
+        "8_LU_STORE",
+        "8_BE_COLLECT_NEXT_DAY",
+        "8_BE_HOME_DELIVERY",
+        "8_BE_HOME_DELIVERY_DRIVER"
+      ],
+      "nutriScore": "D",
+      "defaultCategoryId": "1166",
+      "countryOfOrigin": "BE",
+      "isFrozenArticle": false,
+      "IsBio": false,
+      "EcoscoreValue": "87",
+      "LongName": "BONI culinaire room 20%vg brik 25cl",
+      "ShortName": "BONI ROOM 20 25CL",
+      "OrderUnit": "P",
+      "IsNew": false,
+      "RecentQuantityOfStockUnits": "1,24",
+      "FicCode": "I",
+      "IsWeightArticle": false,
+      "WeightconversionFactor": "0",
+      "GTIN": [
+        "35400141210881",
+        "15400141332879",
+        "15400141262121",
+        "05400141332872",
+        "05400141262124",
+        "05400141210880",
+        "05400141044010",
+        "05400141710335",
+        "25400141332876",
+        "25400141210884",
+        "15400141972495",
+        "15400141710332",
+        "25400141262128"
+      ],
+      "GreenscoreLabel": "A"
+    },
+    {
+      "technicalArticleNumber": "2250279",
+      "commercialArticleNumber": "29638",
+      "retailProductNumber": "22177001",
+      "name": "platte peterselie",
+      "brand": "BONI BIO",
+      "seoBrand": "Boni Selection Bio",
+      "primaryBrand": "Boni Selection Bio",
+      "thumbNail": "https://static.colruytgroup.com/images/200x200/std.lang.all/32/85/asset-4083285.jpg",
+      "fullImage": "https://static.colruytgroup.com/images/500x500/std.lang.all/32/85/asset-4083285.jpg",
+      "price": {
+        "basicPrice": 1.29,
+        "recommendedQuantity": "1.0",
+        "measurementUnitPrice": 1.29,
+        "measurementUnit": "S",
+        "isRedPrice": false,
+        "pricePerUOM": 1.29,
+        "activationDate": "07-08-2026",
+        "recordSource": "Offline",
+        "isPromoActive": "N",
+        "priceChangeCode": "E",
+        "priceReason": "Reaction"
+      },
+      "isPriceAvailable": true,
+      "isAvailable": true,
+      "inPromo": false,
+      "topCategoryName": "Groenten en fruit",
+      "topCategoryId": "1675",
+      "walkRouteSequenceNumber": 10444,
+      "businessDomain": "RETAIL_BE",
+      "channelAvailability": [
+        "8_BE_STORE",
+        "8_LU_STORE",
+        "8_BE_COLLECT_NEXT_DAY",
+        "8_BE_HOME_DELIVERY",
+        "8_BE_HOME_DELIVERY_DRIVER"
+      ],
+      "nutriScore": "A",
+      "defaultCategoryId": "30",
+      "countryOfOrigin": "BE",
+      "isFrozenArticle": false,
+      "IsBio": true,
+      "EcoscoreLabel": "C",
+      "EcoscoreValue": "55",
+      "LongName": "BONI BIO platte peterselie",
+      "ShortName": "BONI BIO PETERS.PL.POT",
+      "OrderUnit": "P",
+      "IsNew": false,
+      "RecentQuantityOfStockUnits": "1",
+      "FicCode": "I",
+      "IsWeightArticle": false,
+      "WeightconversionFactor": "0",
+      "GTIN": [
+        "15400141829492",
+        "05400141396386",
+        "05400141296389",
+        "05400141296815",
+        "05400141333602",
+        "25400141333606"
+      ],
+      "GreenscoreLabel": "C"
+    },
+    {
+      "technicalArticleNumber": "28453",
+      "commercialArticleNumber": "28453",
+      "retailProductNumber": "22073301",
+      "name": "Citroenen",
+      "primaryBrand": "Unbranded",
+      "thumbNail": "https://static.colruytgroup.com/images/200x200/std.lang.all/06/40/asset-1700640.jpg",
+      "fullImage": "https://static.colruytgroup.com/images/500x500/std.lang.all/06/40/asset-1700640.jpg",
+      "price": {
+        "basicPrice": 2.69,
+        "recommendedQuantity": "1.0",
+        "unit": "K",
+        "quantityPrice": 2.58,
+        "quantityPriceQuantity": "3.0",
+        "measurementUnitPrice": 2.69,
+        "measurementUnitQuantityPrice": 2.58,
+        "measurementUnit": "K",
+        "isRedPrice": false,
+        "pricePerUOM": 2.69,
+        "activationDate": "18-11-2026",
+        "recordSource": "Offline",
+        "isPromoActive": "N",
+        "priceChangeCode": "E",
+        "quantityPricePerUOM": 2.58,
+        "quantityActivationDate": "18-11-2026",
+        "quantityPriceChangeCode": "E",
+        "priceReason": "Reaction"
+      },
+      "isPriceAvailable": true,
+      "isAvailable": true,
+      "inPromo": false,
+      "topCategoryName": "Groenten en fruit",
+      "topCategoryId": "1675",
+      "walkRouteSequenceNumber": 10704,
+      "businessDomain": "RETAIL_BE",
+      "channelAvailability": [
+        "3_BE_STORE",
+        "4_BE_STORE",
+        "8_BE_STORE",
+        "8_LU_STORE",
+        "8_BE_COLLECT_NEXT_DAY",
+        "8_BE_HOME_DELIVERY",
+        "8_BE_HOME_DELIVERY_DRIVER"
+      ],
+      "nutriScore": "A",
+      "defaultCategoryId": "3",
+      "countryOfOrigin": "ES",
+      "isFrozenArticle": false,
+      "IsBio": false,
+      "EcoscoreLabel": "B",
+      "EcoscoreValue": "71",
+      "LongName": "Citroenen",
+      "ShortName": "CITROENEN W",
+      "OrderUnit": "P,Kg",
+      "IsNew": false,
+      "RecentQuantityOfStockUnits": "1",
+      "FicCode": "N",
+      "IsWeightArticle": true,
+      "WeightconversionFactor": "150",
+      "GTIN": [
+        "08720589908437",
+        "08422737000221",
+        "08414196284533",
+        "05425016495605",
+        "05414677711117",
+        "05400141093438",
+        "05400141089691",
+        "84227370102413",
+        "18422695143418",
+        "09501001020017",
+        "08720589908444",
+        "04311532196250",
+        "05400141089684",
+        "05425018761593"
+      ],
+      "GreenscoreLabel": "B"
+    },
+    {
+      "technicalArticleNumber": "4397274",
+      "commercialArticleNumber": "24520",
+      "retailProductNumber": "18127301",
+      "name": "keukenrol classic 3l 64v",
+      "brand": "BONI",
+      "seoBrand": "Boni Selection",
+      "primaryBrand": "Boni Selection",
+      "thumbNail": "https://static.colruytgroup.com/images/200x200/std.lang.all/79/87/asset-3587987.jpg",
+      "fullImage": "https://static.colruytgroup.com/images/500x500/std.lang.all/79/87/asset-3587987.jpg",
+      "content": "6r",
+      "price": {
+        "basicPrice": 4.08,
+        "recommendedQuantity": "1.0",
+        "quantityPrice": 3.51,
+        "quantityPriceQuantity": "2.0",
+        "measurementUnitPrice": 0.68,
+        "measurementUnitQuantityPrice": 0.59,
+        "measurementUnit": "S",
+        "isRedPrice": false,
+        "pricePerUOM": 0.68,
+        "activationDate": "18-11-2026",
+        "recordSource": "Offline",
+        "isPromoActive": "N",
+        "priceChangeCode": "E",
+        "quantityPricePerUOM": 0.59,
+        "quantityActivationDate": "18-11-2026",
+        "quantityPriceChangeCode": "E",
+        "reactPromoConcurrent": true,
+        "priceReason": "Reaction"
+      },
+      "isPriceAvailable": true,
+      "isAvailable": true,
+      "inPromo": false,
+      "topCategoryName": "Onderhoud/Huishouden",
+      "topCategoryId": "628",
+      "walkRouteSequenceNumber": 5661,
+      "businessDomain": "RETAIL_BE",
+      "channelAvailability": [
+        "3_BE_STORE",
+        "4_BE_STORE",
+        "8_BE_STORE",
+        "8_LU_STORE",
+        "8_BE_COLLECT_NEXT_DAY",
+        "8_BE_HOME_DELIVERY",
+        "8_BE_HOME_DELIVERY_DRIVER"
+      ],
+      "defaultCategoryId": "659",
+      "countryOfOrigin": "BE",
+      "isFrozenArticle": false,
+      "IsBio": false,
+      "LongName": "BONI keukenrol classic 3l 64v 6r",
+      "ShortName": "BONI KR CLAS.3L 64V 6R",
+      "OrderUnit": "P",
+      "IsNew": false,
+      "RecentQuantityOfStockUnits": "4,1",
+      "FicCode": "N",
+      "IsWeightArticle": false,
+      "WeightconversionFactor": "0",
+      "GTIN": [
+        "25400141536182",
+        "25400141603167",
+        "45400141603161",
+        "05400141536188",
+        "05400141484731",
+        "35400141603164",
+        "15400141484738",
+        "05400141603163",
+        "15400141536185",
+        "15400141603160"
+      ]
+    },
+    {
+      "technicalArticleNumber": "4797779",
+      "commercialArticleNumber": "2220",
+      "retailProductNumber": "28166201",
+      "name": "Oikos vol yoghurt Natuur",
+      "brand": "OIKOS",
+      "seoBrand": "Danone Oikos",
+      "primaryBrand": "Danone",
+      "thumbNail": "https://static.colruytgroup.com/images/200x200/std.lang.all/34/17/asset-3493417.jpg",
+      "fullImage": "https://static.colruytgroup.com/images/500x500/std.lang.all/34/17/asset-3493417.jpg",
+      "content": "900g",
+      "price": {
+        "basicPrice": 5.59,
+        "recommendedQuantity": "1.0",
+        "measurementUnitPrice": 6.22,
+        "measurementUnit": "K",
+        "isRedPrice": false,
+        "pricePerUOM": 6.22,
+        "activationDate": "26-10-2026",
+        "recordSource": "Offline",
+        "isPromoActive": "N",
+        "priceChangeCode": "E",
+        "priceReason": "Reaction"
+      },
+      "isPriceAvailable": true,
+      "isAvailable": true,
+      "inPromo": false,
+      "topCategoryName": "Zuivel",
+      "topCategoryId": "65",
+      "walkRouteSequenceNumber": 12322,
+      "businessDomain": "RETAIL_BE",
+      "channelAvailability": [
+        "3_BE_STORE",
+        "4_BE_STORE",
+        "8_BE_STORE",
+        "8_LU_STORE",
+        "8_BE_COLLECT_NEXT_DAY",
+        "8_BE_HOME_DELIVERY",
+        "8_BE_HOME_DELIVERY_DRIVER"
+      ],
+      "nutriScore": "C",
+      "defaultCategoryId": "1754",
+      "countryOfOrigin": "PL",
+      "isFrozenArticle": false,
+      "IsBio": false,
+      "EcoscoreLabel": "B",
+      "EcoscoreValue": "67",
+      "LongName": "OIKOS Oikos vol yoghurt Natuur 900g",
+      "ShortName": "OIKO YOGHURT NATU.900G",
+      "OrderUnit": "P",
+      "IsNew": false,
+      "RecentQuantityOfStockUnits": "1",
+      "FicCode": "E",
+      "IsWeightArticle": false,
+      "WeightconversionFactor": "0",
+      "GTIN": [
+        "25410146421567",
+        "15410146421560",
+        "05410146421563"
+      ],
+      "GreenscoreLabel": "B"
+    },
+    {
+      "technicalArticleNumber": "29042",
+      "commercialArticleNumber": "29042",
+      "retailProductNumber": "22176701",
+      "name": "koriander plant",
+      "brand": "BONI BIO",
+      "seoBrand": "Boni Selection Bio",
+      "primaryBrand": "Boni Selection Bio",
+      "thumbNail": "https://static.colruytgroup.com/images/200x200/std.lang.all/45/72/asset-4084572.jpg",
+      "fullImage": "https://static.colruytgroup.com/images/500x500/std.lang.all/45/72/asset-4084572.jpg",
+      "content": "1st",
+      "price": {
+        "basicPrice": 1.39,
+        "recommendedQuantity": "1.0",
+        "quantityPrice": 1.33,
+        "quantityPriceQuantity": "3.0",
+        "measurementUnitPrice": 1.39,
+        "measurementUnitQuantityPrice": 1.33,
+        "measurementUnit": "S",
+        "isRedPrice": false,
+        "pricePerUOM": 1.39,
+        "activationDate": "07-08-2026",
+        "recordSource": "Offline",
+        "isPromoActive": "N",
+        "priceChangeCode": "H",
+        "quantityPricePerUOM": 1.33,
+        "quantityActivationDate": "07-08-2026",
+        "quantityPriceChangeCode": "H",
+        "priceReason": "Reaction"
+      },
+      "isPriceAvailable": true,
+      "isAvailable": true,
+      "inPromo": false,
+      "topCategoryName": "Groenten en fruit",
+      "topCategoryId": "1675",
+      "walkRouteSequenceNumber": 10435,
+      "businessDomain": "RETAIL_BE",
+      "channelAvailability": [
+        "8_BE_STORE",
+        "8_LU_STORE",
+        "8_BE_COLLECT_NEXT_DAY",
+        "8_BE_HOME_DELIVERY",
+        "8_BE_HOME_DELIVERY_DRIVER"
+      ],
+      "nutriScore": "A",
+      "inSeason": true,
+      "defaultCategoryId": "30",
+      "countryOfOrigin": "BE",
+      "isFrozenArticle": false,
+      "IsBio": true,
+      "EcoscoreLabel": "B",
+      "EcoscoreValue": "61",
+      "LongName": "BONI BIO koriander plant 1st",
+      "ShortName": "BONI BIO KORIANDER POT",
+      "OrderUnit": "P",
+      "IsNew": false,
+      "RecentQuantityOfStockUnits": "6,1",
+      "FicCode": "I",
+      "IsWeightArticle": false,
+      "WeightconversionFactor": "0",
+      "GTIN": [
+        "05400141295399",
+        "05400141299250",
+        "05400141390421",
+        "05400141413892",
+        "15400141830566",
+        "25400141413896",
+        "15400141413899"
+      ],
+      "GreenscoreLabel": "B"
+    },
+    {
+      "technicalArticleNumber": "29750",
+      "commercialArticleNumber": "29750",
+      "retailProductNumber": "22082601",
+      "name": "komkommer",
+      "primaryBrand": "Unbranded",
+      "thumbNail": "https://static.colruytgroup.com/images/200x200/std.lang.all/28/96/asset-1152896.jpg",
+      "fullImage": "https://static.colruytgroup.com/images/500x500/std.lang.all/28/96/asset-1152896.jpg",
+      "price": {
+        "basicPrice": 0.89,
+        "recommendedQuantity": "1.0",
+        "measurementUnitPrice": 0.89,
+        "measurementUnit": "S",
+        "isRedPrice": false,
+        "pricePerUOM": 0.89,
+        "activationDate": "18-11-2026",
+        "recordSource": "Offline",
+        "isPromoActive": "N",
+        "priceChangeCode": "E",
+        "priceReason": "Reaction"
+      },
+      "isPriceAvailable": true,
+      "isAvailable": true,
+      "inPromo": false,
+      "topCategoryName": "Groenten en fruit",
+      "topCategoryId": "1675",
+      "walkRouteSequenceNumber": 10912,
+      "businessDomain": "RETAIL_BE",
+      "channelAvailability": [
+        "3_BE_STORE",
+        "4_BE_STORE",
+        "8_BE_STORE",
+        "8_BE_COLLECT_NEXT_DAY",
+        "8_BE_HOME_DELIVERY",
+        "8_BE_HOME_DELIVERY_DRIVER"
+      ],
+      "defaultCategoryId": "1671",
+      "countryOfOrigin": "BE",
+      "isFrozenArticle": false,
+      "IsBio": false,
+      "LongName": "komkommer",
+      "ShortName": "KOMKOMMER STUK",
+      "OrderUnit": "P",
+      "IsNew": false,
+      "RecentQuantityOfStockUnits": "1,12,12,12",
+      "FicCode": "E",
+      "IsWeightArticle": false,
+      "WeightconversionFactor": "0",
+      "GTIN": [
+        "75400141312583",
+        "48436026825509",
+        "28435320627716",
+        "18435320627719",
+        "15414621011468",
+        "08718029389946",
+        "05400357016726",
+        "18426756021448",
+        "08436540550071",
+        "05400141095814",
+        "05400357000916",
+        "05414643297508",
+        "05425016490549",
+        "38436027000403",
+        "08437011296795",
+        "48436027000400",
+        "08435320627712"
+      ]
+    }
+  ],
+  "facets": {
+    "nutriscoreLabel": [
+      {
+        "name": "A",
+        "count": 81
+      },
+      {
+        "name": "B",
+        "count": 9
+      },
+      {
+        "name": "C",
+        "count": 22
+      },
+      {
+        "name": "D",
+        "count": 31
+      },
+      {
+        "name": "E",
+        "count": 41
+      }
+    ],
+    "allergenFacets": {
+      "treenutsFree": 163,
+      "celeryFree": 167,
+      "lupinFree": 183,
+      "peanutsFree": 183,
+      "mustardFree": 163,
+      "soyFree": 144,
+      "glutenFree": 138,
+      "crustaceanFree": 187,
+      "eggsFree": 153,
+      "sesameseedsFree": 176,
+      "sulphitesFree": 169,
+      "lactoseFree": 132,
+      "milkFree": 124,
+      "fishFree": 174,
+      "molluscsFree": 189
+    },
+    "inPromo": 19,
+    "greenscoreLabel": [
+      {
+        "name": "A+",
+        "count": 8
+      },
+      {
+        "name": "A",
+        "count": 38
+      },
+      {
+        "name": "B",
+        "count": 40
+      },
+      {
+        "name": "C",
+        "count": 22
+      },
+      {
+        "name": "D",
+        "count": 21
+      },
+      {
+        "name": "E",
+        "count": 17
+      },
+      {
+        "name": "F",
+        "count": 24
+      }
+    ],
+    "labels": [
+      {
+        "name": "LowSugar",
+        "count": 93
+      },
+      {
+        "name": "inSeason",
+        "count": 51
+      },
+      {
+        "name": "AddedSugars",
+        "count": 50
+      },
+      {
+        "name": "SugarFree",
+        "count": 40
+      }
+    ],
+    "lifestyle": [
+      {
+        "name": "alcoholFree",
+        "count": 168
+      },
+      {
+        "name": "alcoholFreeVinegarAllowed",
+        "count": 184
+      },
+      {
+        "name": "IsBio",
+        "count": 21
+      },
+      {
+        "name": "halalVinegarFree",
+        "count": 132
+      },
+      {
+        "name": "halalVinegarAllowed",
+        "count": 141
+      },
+      {
+        "name": "vegan",
+        "count": 96
+      },
+      {
+        "name": "vegetarian",
+        "count": 136
+      }
+    ],
+    "userMostBought": 227,
+    "isPrivateLabel": 110,
+    "ecoscoreLabel": [
+      {
+        "name": "A",
+        "count": 41
+      },
+      {
+        "name": "B",
+        "count": 39
+      },
+      {
+        "name": "C",
+        "count": 22
+      },
+      {
+        "name": "D",
+        "count": 23
+      },
+      {
+        "name": "E",
+        "count": 18
+      }
+    ],
+    "inActions": 21,
+    "discounts": {
+      "identifier": "discounts",
+      "type": "select",
+      "count": 79,
+      "order": 16,
+      "children": [
+        {
+          "key": "priceReactionFolder",
+          "name": {
+            "language": "nl",
+            "text": "priceReactionFolder"
+          },
+          "count": 20,
+          "order": 0,
+          "children": [
+            {
+              "key": "priceReactionFolder:basicPrice",
+              "name": {
+                "language": "nl",
+                "text": "priceReactionFolder:basicPrice"
+              },
+              "count": 9,
+              "order": 0
+            },
+            {
+              "key": "priceReactionFolder:reducedPrice",
+              "name": {
+                "language": "nl",
+                "text": "priceReactionFolder:reducedPrice"
+              },
+              "count": 11,
+              "order": 1
+            }
+          ]
+        },
+        {
+          "key": "promotions",
+          "name": {
+            "language": "nl",
+            "text": "promotions"
+          },
+          "count": 19,
+          "order": 1,
+          "children": [
+            {
+              "key": "promoType:3",
+              "name": {
+                "language": "nl",
+                "text": "As from"
+              },
+              "count": 15,
+              "order": 0
+            },
+            {
+              "key": "promoType:4",
+              "name": {
+                "language": "nl",
+                "text": "Progressive"
+              },
+              "count": 3,
+              "order": 1
+            },
+            {
+              "key": "promoType:0",
+              "name": {
+                "language": "nl",
+                "text": "With every"
+              },
+              "count": 1,
+              "order": 2
+            }
+          ]
+        },
+        {
+          "key": "redPrice",
+          "name": {
+            "language": "nl",
+            "text": "redPrice"
+          },
+          "count": 2,
+          "order": 2
+        },
+        {
+          "key": "reducedPrice",
+          "name": {
+            "language": "nl",
+            "text": "reducedPrice"
+          },
+          "count": 54,
+          "order": 3
+        }
+      ]
+    },
+    "primaryBrands": {
+      "identifier": "primaryBrands",
+      "type": "select",
+      "count": 227,
+      "order": 3,
+      "children": [
+        {
+          "key": "'t Vlierbos",
+          "name": {
+            "language": "nl",
+            "text": "'t Vlierbos"
+          },
+          "count": 1,
+          "order": 0
+        },
+        {
+          "key": "Alpro",
+          "name": {
+            "language": "nl",
+            "text": "Alpro"
+          },
+          "count": 2,
+          "order": 1
+        },
+        {
+          "key": "Always",
+          "name": {
+            "language": "nl",
+            "text": "Always"
+          },
+          "count": 1,
+          "order": 2
+        },
+        {
+          "key": "Beretta",
+          "name": {
+            "language": "nl",
+            "text": "Beretta"
+          },
+          "count": 2,
+          "order": 3
+        },
+        {
+          "key": "Bioferme",
+          "name": {
+            "language": "nl",
+            "text": "Bioferme"
+          },
+          "count": 1,
+          "order": 4
+        },
+        {
+          "key": "Bleu d'Auvergne",
+          "name": {
+            "language": "nl",
+            "text": "Bleu d'Auvergne"
+          },
+          "count": 1,
+          "order": 5
+        },
+        {
+          "key": "Boni Selection",
+          "name": {
+            "language": "nl",
+            "text": "Boni Selection"
+          },
+          "count": 85,
+          "order": 6
+        },
+        {
+          "key": "Boni Selection Bio",
+          "name": {
+            "language": "nl",
+            "text": "Boni Selection Bio"
+          },
+          "count": 15,
+          "order": 7
+        },
+        {
+          "key": "Bru",
+          "name": {
+            "language": "nl",
+            "text": "Bru"
+          },
+          "count": 1,
+          "order": 8
+        },
+        {
+          "key": "Brugge",
+          "name": {
+            "language": "nl",
+            "text": "Brugge"
+          },
+          "count": 2,
+          "order": 9
+        },
+        {
+          "key": "Campina",
+          "name": {
+            "language": "nl",
+            "text": "Campina"
+          },
+          "count": 1,
+          "order": 10
+        },
+        {
+          "key": "Carlsbourg",
+          "name": {
+            "language": "nl",
+            "text": "Carlsbourg"
+          },
+          "count": 2,
+          "order": 11
+        },
+        {
+          "key": "Chaudfontaine",
+          "name": {
+            "language": "nl",
+            "text": "Chaudfontaine"
+          },
+          "count": 1,
+          "order": 12
+        },
+        {
+          "key": "Chimay",
+          "name": {
+            "language": "nl",
+            "text": "Chimay"
+          },
+          "count": 1,
+          "order": 13
+        },
+        {
+          "key": "Cirio",
+          "name": {
+            "language": "nl",
+            "text": "Cirio"
+          },
+          "count": 2,
+          "order": 14
+        },
+        {
+          "key": "Colruyt",
+          "name": {
+            "language": "nl",
+            "text": "Colruyt"
+          },
+          "count": 4,
+          "order": 15
+        },
+        {
+          "key": "Dallagiovanna",
+          "name": {
+            "language": "nl",
+            "text": "Dallagiovanna"
+          },
+          "count": 1,
+          "order": 16
+        },
+        {
+          "key": "Danone",
+          "name": {
+            "language": "nl",
+            "text": "Danone"
+          },
+          "count": 1,
+          "order": 17
+        },
+        {
+          "key": "Devos Lemmens",
+          "name": {
+            "language": "nl",
+            "text": "Devos Lemmens"
+          },
+          "count": 1,
+          "order": 18
+        },
+        {
+          "key": "Dove",
+          "name": {
+            "language": "nl",
+            "text": "Dove"
+          },
+          "count": 2,
+          "order": 19
+        },
+        {
+          "key": "Dreft",
+          "name": {
+            "language": "nl",
+            "text": "Dreft"
+          },
+          "count": 1,
+          "order": 20
+        },
+        {
+          "key": "Ducros",
+          "name": {
+            "language": "nl",
+            "text": "Ducros"
+          },
+          "count": 2,
+          "order": 21
+        },
+        {
+          "key": "Elvea",
+          "name": {
+            "language": "nl",
+            "text": "Elvea"
+          },
+          "count": 1,
+          "order": 22
+        },
+        {
+          "key": "Everyday",
+          "name": {
+            "language": "nl",
+            "text": "Everyday"
+          },
+          "count": 6,
+          "order": 23
+        },
+        {
+          "key": "Fever-Tree",
+          "name": {
+            "language": "nl",
+            "text": "Fever-Tree"
+          },
+          "count": 1,
+          "order": 24
+        },
+        {
+          "key": "Finish",
+          "name": {
+            "language": "nl",
+            "text": "Finish"
+          },
+          "count": 1,
+          "order": 25
+        },
+        {
+          "key": "Gourmet",
+          "name": {
+            "language": "nl",
+            "text": "Gourmet"
+          },
+          "count": 1,
+          "order": 26
+        },
+        {
+          "key": "Haribo",
+          "name": {
+            "language": "nl",
+            "text": "Haribo"
+          },
+          "count": 1,
+          "order": 27
+        },
+        {
+          "key": "Hass",
+          "name": {
+            "language": "nl",
+            "text": "Hass"
+          },
+          "count": 1,
+          "order": 28
+        },
+        {
+          "key": "Ijsboerke",
+          "name": {
+            "language": "nl",
+            "text": "Ijsboerke"
+          },
+          "count": 2,
+          "order": 29
+        },
+        {
+          "key": "Jules Destrooper",
+          "name": {
+            "language": "nl",
+            "text": "Jules Destrooper"
+          },
+          "count": 4,
+          "order": 30
+        },
+        {
+          "key": "Kerrygold",
+          "name": {
+            "language": "nl",
+            "text": "Kerrygold"
+          },
+          "count": 1,
+          "order": 31
+        },
+        {
+          "key": "Kikkoman",
+          "name": {
+            "language": "nl",
+            "text": "Kikkoman"
+          },
+          "count": 2,
+          "order": 32
+        },
+        {
+          "key": "Knorr",
+          "name": {
+            "language": "nl",
+            "text": "Knorr"
+          },
+          "count": 1,
+          "order": 33
+        },
+        {
+          "key": "La Gioiosa",
+          "name": {
+            "language": "nl",
+            "text": "La Gioiosa"
+          },
+          "count": 1,
+          "order": 34
+        },
+        {
+          "key": "La Mère Poulard",
+          "name": {
+            "language": "nl",
+            "text": "La Mère Poulard"
+          },
+          "count": 1,
+          "order": 35
+        },
+        {
+          "key": "Lindemans",
+          "name": {
+            "language": "nl",
+            "text": "Lindemans"
+          },
+          "count": 1,
+          "order": 36
+        },
+        {
+          "key": "Lotus",
+          "name": {
+            "language": "nl",
+            "text": "Lotus"
+          },
+          "count": 7,
+          "order": 37
+        },
+        {
+          "key": "Marsel",
+          "name": {
+            "language": "nl",
+            "text": "Marsel"
+          },
+          "count": 1,
+          "order": 38
+        },
+        {
+          "key": "Milka",
+          "name": {
+            "language": "nl",
+            "text": "Milka"
+          },
+          "count": 3,
+          "order": 39
+        },
+        {
+          "key": "Mutti",
+          "name": {
+            "language": "nl",
+            "text": "Mutti"
+          },
+          "count": 1,
+          "order": 40
+        },
+        {
+          "key": "Nivea",
+          "name": {
+            "language": "nl",
+            "text": "Nivea"
+          },
+          "count": 3,
+          "order": 41
+        },
+        {
+          "key": "Nocciolata",
+          "name": {
+            "language": "nl",
+            "text": "Nocciolata"
+          },
+          "count": 1,
+          "order": 42
+        },
+        {
+          "key": "Oikos",
+          "name": {
+            "language": "nl",
+            "text": "Oikos"
+          },
+          "count": 1,
+          "order": 43
+        },
+        {
+          "key": "Orval",
+          "name": {
+            "language": "nl",
+            "text": "Orval"
+          },
+          "count": 1,
+          "order": 44
+        },
+        {
+          "key": "Papillon",
+          "name": {
+            "language": "nl",
+            "text": "Papillon"
+          },
+          "count": 1,
+          "order": 45
+        },
+        {
+          "key": "Parmareggio",
+          "name": {
+            "language": "nl",
+            "text": "Parmareggio"
+          },
+          "count": 1,
+          "order": 46
+        },
+        {
+          "key": "Pinsami",
+          "name": {
+            "language": "nl",
+            "text": "Pinsami"
+          },
+          "count": 1,
+          "order": 47
+        },
+        {
+          "key": "Président",
+          "name": {
+            "language": "nl",
+            "text": "Président"
+          },
+          "count": 1,
+          "order": 48
+        },
+        {
+          "key": "Salakis",
+          "name": {
+            "language": "nl",
+            "text": "Salakis"
+          },
+          "count": 2,
+          "order": 49
+        },
+        {
+          "key": "Société",
+          "name": {
+            "language": "nl",
+            "text": "Société"
+          },
+          "count": 1,
+          "order": 50
+        },
+        {
+          "key": "Soubry",
+          "name": {
+            "language": "nl",
+            "text": "Soubry"
+          },
+          "count": 2,
+          "order": 51
+        },
+        {
+          "key": "Suzi Wan",
+          "name": {
+            "language": "nl",
+            "text": "Suzi Wan"
+          },
+          "count": 1,
+          "order": 52
+        },
+        {
+          "key": "Terra",
+          "name": {
+            "language": "nl",
+            "text": "Terra"
+          },
+          "count": 1,
+          "order": 53
+        },
+        {
+          "key": "The Gutsy Captain",
+          "name": {
+            "language": "nl",
+            "text": "The Gutsy Captain"
+          },
+          "count": 3,
+          "order": 54
+        },
+        {
+          "key": "The Potato Chef",
+          "name": {
+            "language": "nl",
+            "text": "The Potato Chef"
+          },
+          "count": 1,
+          "order": 55
+        },
+        {
+          "key": "Tiense Suiker",
+          "name": {
+            "language": "nl",
+            "text": "Tiense Suiker"
+          },
+          "count": 1,
+          "order": 56
+        },
+        {
+          "key": "Toppits",
+          "name": {
+            "language": "nl",
+            "text": "Toppits"
+          },
+          "count": 1,
+          "order": 57
+        },
+        {
+          "key": "Tuerlinckx",
+          "name": {
+            "language": "nl",
+            "text": "Tuerlinckx"
+          },
+          "count": 2,
+          "order": 58
+        },
+        {
+          "key": "Twinings",
+          "name": {
+            "language": "nl",
+            "text": "Twinings"
+          },
+          "count": 1,
+          "order": 59
+        },
+        {
+          "key": "Twix",
+          "name": {
+            "language": "nl",
+            "text": "Twix"
+          },
+          "count": 2,
+          "order": 60
+        },
+        {
+          "key": "Unbranded",
+          "name": {
+            "language": "nl",
+            "text": "Unbranded"
+          },
+          "count": 28,
+          "order": 61
+        },
+        {
+          "key": "Vandemoortele",
+          "name": {
+            "language": "nl",
+            "text": "Vandemoortele"
+          },
+          "count": 1,
+          "order": 62
+        },
+        {
+          "key": "Vondelmolen",
+          "name": {
+            "language": "nl",
+            "text": "Vondelmolen"
+          },
+          "count": 1,
+          "order": 63
+        },
+        {
+          "key": "Zarpellon",
+          "name": {
+            "language": "nl",
+            "text": "Zarpellon"
+          },
+          "count": 2,
+          "order": 64
+        }
+      ]
+    },
+    "categoryTree": [
+      {
+        "children": [
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "name": "Ongeschilde aardappelen",
+                    "count": 2,
+                    "id": "1718"
+                  },
+                  {
+                    "name": "Geschilde aardappelen",
+                    "count": 2,
+                    "id": "1719"
+                  }
+                ],
+                "name": "Aardappelen",
+                "count": 4,
+                "id": "1717"
+              },
+              {
+                "name": "Wortel- en knolgroenten",
+                "count": 1,
+                "id": "19"
+              },
+              {
+                "name": "Sla/Bladgroenten",
+                "count": 2,
+                "id": "20"
+              },
+              {
+                "name": "Soepgroenten",
+                "count": 3,
+                "id": "1672"
+              },
+              {
+                "name": "Tomaten",
+                "count": 3,
+                "id": "21"
+              },
+              {
+                "name": "Verse champignons",
+                "count": 1,
+                "id": "22"
+              },
+              {
+                "name": "Uien/Look/Sjalotten",
+                "count": 5,
+                "id": "23"
+              },
+              {
+                "name": "Kool",
+                "count": 3,
+                "id": "24"
+              },
+              {
+                "name": "Vruchtgroenten",
+                "count": 5,
+                "id": "1671"
+              },
+              {
+                "name": "Peulvruchten",
+                "count": 2,
+                "id": "26"
+              },
+              {
+                "name": "Verse tuinkruiden/Kiemen/Aromaten",
+                "count": 13,
+                "id": "30"
+              },
+              {
+                "name": "Gesneden sla",
+                "count": 3,
+                "id": "1673"
+              },
+              {
+                "name": "Rauwkost/Wokmengelingen",
+                "count": 2,
+                "id": "28"
+              }
+            ],
+            "name": "Verse groenten",
+            "count": 47,
+            "id": "1684"
+          },
+          {
+            "children": [
+              {
+                "name": "Appelen",
+                "count": 1,
+                "id": "4"
+              },
+              {
+                "name": "Sinaasappelen",
+                "count": 1,
+                "id": "2"
+              },
+              {
+                "name": "Overige citrusvruchten",
+                "count": 3,
+                "id": "3"
+              },
+              {
+                "name": "Steenvruchten/Rode vruchten",
+                "count": 2,
+                "id": "7"
+              },
+              {
+                "name": "Bananen",
+                "count": 1,
+                "id": "10"
+              },
+              {
+                "name": "Meloenen",
+                "count": 1,
+                "id": "8"
+              },
+              {
+                "name": "Exotische vruchten",
+                "count": 1,
+                "id": "6"
+              },
+              {
+                "name": "Gedroogd fruit",
+                "count": 1,
+                "id": "12"
+              }
+            ],
+            "name": "Vers fruit",
+            "count": 11,
+            "id": "1677"
+          },
+          {
+            "children": [
+              {
+                "name": "Notenmengelingen",
+                "count": 1,
+                "id": "14"
+              },
+              {
+                "name": "Noten en zaden natuur",
+                "count": 3,
+                "id": "16"
+              }
+            ],
+            "name": "Noten",
+            "count": 4,
+            "id": "1678"
+          }
+        ],
+        "name": "Groenten en fruit",
+        "count": 62,
+        "id": "1675"
+      },
+      {
+        "children": [
+          {
+            "name": "Rundvlees",
+            "count": 1,
+            "id": "40"
+          },
+          {
+            "name": "Gevogelte",
+            "count": 6,
+            "id": "44"
+          },
+          {
+            "name": "Bereidingen",
+            "count": 1,
+            "id": "46"
+          },
+          {
+            "name": "Pensen",
+            "count": 1,
+            "id": "54"
+          },
+          {
+            "name": "Salades",
+            "count": 1,
+            "id": "55"
+          },
+          {
+            "name": "Charcuterie gekookt/gebakken",
+            "count": 1,
+            "id": "49"
+          },
+          {
+            "name": "Charcuterie gezouten/gerookt",
+            "count": 1,
+            "id": "50"
+          }
+        ],
+        "name": "Colruyt-beenhouwerij",
+        "count": 12,
+        "id": "33"
+      },
+      {
+        "children": [
+          {
+            "children": [
+              {
+                "name": "Deeg en pannenkoeken",
+                "count": 3,
+                "id": "1106"
+              }
+            ],
+            "name": "Bereide maaltijden",
+            "count": 3,
+            "id": "1105"
+          },
+          {
+            "children": [
+              {
+                "name": "Gerookte/gedroogde ham",
+                "count": 1,
+                "id": "1523"
+              },
+              {
+                "name": "Worst",
+                "count": 1,
+                "id": "1524"
+              },
+              {
+                "name": "Spek en bacon",
+                "count": 6,
+                "id": "725"
+              },
+              {
+                "name": "Charcuterie tapas",
+                "count": 1,
+                "id": "1526"
+              }
+            ],
+            "name": "Charcuterie",
+            "count": 9,
+            "id": "59"
+          },
+          {
+            "children": [
+              {
+                "name": "Vis versmarkt",
+                "count": 1,
+                "id": "964"
+              },
+              {
+                "name": "Gemarineerd/in azijn",
+                "count": 1,
+                "id": "119"
+              }
+            ],
+            "name": "Vis en schaaldieren",
+            "count": 2,
+            "id": "117"
+          }
+        ],
+        "name": "Bereidingen/Charcuterie/Vis/Veggie",
+        "count": 14,
+        "id": "105"
+      },
+      {
+        "children": [
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "name": "Halfvolle melk",
+                    "count": 1,
+                    "id": "1744"
+                  }
+                ],
+                "name": "UHT melk en plantaardig alternatief",
+                "count": 1,
+                "id": "1739"
+              },
+              {
+                "children": [
+                  {
+                    "name": "Familie formaat",
+                    "count": 2,
+                    "id": "1749"
+                  }
+                ],
+                "name": "Chocolademelk/gearomatiseerd/plantaardig",
+                "count": 2,
+                "id": "1740"
+              }
+            ],
+            "name": "Melk/Melkdrank",
+            "count": 3,
+            "id": "67"
+          },
+          {
+            "name": "Eieren",
+            "count": 1,
+            "id": "66"
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "name": "Belegen gouda",
+                    "count": 2,
+                    "id": "1171"
+                  }
+                ],
+                "name": "Gouda",
+                "count": 2,
+                "id": "1169"
+              },
+              {
+                "name": "Geraspte kaas",
+                "count": 5,
+                "id": "94"
+              },
+              {
+                "name": "Camembert/Brie",
+                "count": 1,
+                "id": "95"
+              },
+              {
+                "name": "Zachte wit- en roodschimmelkazen",
+                "count": 1,
+                "id": "97"
+              },
+              {
+                "name": "Blauwgeaderde kazen",
+                "count": 2,
+                "id": "861"
+              },
+              {
+                "children": [
+                  {
+                    "name": "Trappistenkaas",
+                    "count": 1,
+                    "id": "1178"
+                  }
+                ],
+                "name": "Halfharde kaas",
+                "count": 1,
+                "id": "1176"
+              },
+              {
+                "name": "Harde kaas",
+                "count": 1,
+                "id": "99"
+              },
+              {
+                "name": "Feta/Geitenkaas/Schapenkaas",
+                "count": 1,
+                "id": "100"
+              },
+              {
+                "name": "Mozzarella/Mascarpone",
+                "count": 2,
+                "id": "862"
+              },
+              {
+                "name": "Seizoenskazen",
+                "count": 1,
+                "id": "1111"
+              }
+            ],
+            "name": "Kaas",
+            "count": 17,
+            "id": "91"
+          },
+          {
+            "children": [
+              {
+                "name": "Verse kaas natuur",
+                "count": 1,
+                "id": "78"
+              }
+            ],
+            "name": "Verse plattekaas",
+            "count": 1,
+            "id": "77"
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "name": "Griekse yoghurt natuur",
+                    "count": 2,
+                    "id": "1754"
+                  }
+                ],
+                "name": "Yoghurt natuur",
+                "count": 2,
+                "id": "1153"
+              }
+            ],
+            "name": "Yoghurt en plantaardig alternatief",
+            "count": 2,
+            "id": "73"
+          },
+          {
+            "children": [
+              {
+                "name": "Deeg en pannenkoeken",
+                "count": 3,
+                "id": "1106"
+              }
+            ],
+            "name": "Desserten en deeg/pannenkoeken",
+            "count": 3,
+            "id": "81"
+          },
+          {
+            "children": [
+              {
+                "name": "Boter",
+                "count": 4,
+                "id": "1538"
+              }
+            ],
+            "name": "Boter en margarine",
+            "count": 4,
+            "id": "1537"
+          },
+          {
+            "children": [
+              {
+                "name": "Minder dan 30 procent V.G",
+                "count": 1,
+                "id": "1166"
+              },
+              {
+                "name": "Meer dan 30 procent V.G",
+                "count": 1,
+                "id": "1167"
+              },
+              {
+                "name": "Zure room en kruidenroom",
+                "count": 1,
+                "id": "1168"
+              }
+            ],
+            "name": "Room en alternatieven",
+            "count": 3,
+            "id": "1165"
+          }
+        ],
+        "name": "Zuivel",
+        "count": 34,
+        "id": "65"
+      },
+      {
+        "children": [
+          {
+            "children": [
+              {
+                "name": "Dagvers brood",
+                "count": 1,
+                "id": "1138"
+              },
+              {
+                "name": "Voorverpakt brood",
+                "count": 1,
+                "id": "125"
+              },
+              {
+                "name": "Voorgebakken broodjes",
+                "count": 1,
+                "id": "127"
+              },
+              {
+                "name": "Patisserie",
+                "count": 1,
+                "id": "128"
+              }
+            ],
+            "name": "Brood en banket",
+            "count": 4,
+            "id": "1667"
+          },
+          {
+            "children": [
+              {
+                "name": "Chocopasta",
+                "count": 1,
+                "id": "254"
+              },
+              {
+                "name": "Peperkoek",
+                "count": 1,
+                "id": "1639"
+              }
+            ],
+            "name": "Zoet boterhambeleg",
+            "count": 2,
+            "id": "1668"
+          },
+          {
+            "children": [
+              {
+                "name": "Toast/Pasteigebakjes",
+                "count": 1,
+                "id": "271"
+              }
+            ],
+            "name": "Beschuit/Toast",
+            "count": 1,
+            "id": "268"
+          },
+          {
+            "name": "Patisserie",
+            "count": 1,
+            "id": "128"
+          }
+        ],
+        "name": "Brood/Ontbijt",
+        "count": 7,
+        "id": "124"
+      },
+      {
+        "children": [
+          {
+            "children": [
+              {
+                "name": "Chips zout/naturel",
+                "count": 1,
+                "id": "1216"
+              },
+              {
+                "name": "Chips paprika",
+                "count": 1,
+                "id": "1217"
+              },
+              {
+                "name": "Overige chips",
+                "count": 1,
+                "id": "1218"
+              }
+            ],
+            "name": "Chips",
+            "count": 3,
+            "id": "1215"
+          },
+          {
+            "name": "Olijven",
+            "count": 2,
+            "id": "1193"
+          }
+        ],
+        "name": "Chips/Borrelhapjes",
+        "count": 5,
+        "id": "306"
+      },
+      {
+        "children": [
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "name": "Individuele portie cake/gebak",
+                    "count": 6,
+                    "id": "1628"
+                  }
+                ],
+                "name": "Cake/Gebak",
+                "count": 6,
+                "id": "1627"
+              },
+              {
+                "name": "Droge koekjes/natuur/suiker",
+                "count": 1,
+                "id": "1632"
+              },
+              {
+                "name": "Koekjes met chocolade",
+                "count": 1,
+                "id": "1634"
+              },
+              {
+                "name": "Galetten",
+                "count": 3,
+                "id": "1637"
+              },
+              {
+                "name": "Wafels",
+                "count": 1,
+                "id": "1638"
+              },
+              {
+                "name": "Peperkoek",
+                "count": 1,
+                "id": "1639"
+              }
+            ],
+            "name": "Koeken",
+            "count": 13,
+            "id": "1624"
+          },
+          {
+            "children": [
+              {
+                "name": "Candybars",
+                "count": 4,
+                "id": "1654"
+              },
+              {
+                "name": "Chocoladesnoepjes/Toffees",
+                "count": 1,
+                "id": "1655"
+              }
+            ],
+            "name": "Chocolade",
+            "count": 5,
+            "id": "1625"
+          },
+          {
+            "children": [
+              {
+                "name": "Gommetjes",
+                "count": 1,
+                "id": "1658"
+              },
+              {
+                "name": "Chocoladesnoepjes/Toffees",
+                "count": 1,
+                "id": "1655"
+              }
+            ],
+            "name": "Snoep",
+            "count": 2,
+            "id": "1626"
+          }
+        ],
+        "name": "Koeken/Chocolade/Snoep",
+        "count": 19,
+        "id": "335"
+      },
+      {
+        "children": [
+          {
+            "children": [
+              {
+                "name": "Macaroni/Tagliatelli",
+                "count": 1,
+                "id": "236"
+              },
+              {
+                "name": "Spirelli/Lasagne",
+                "count": 1,
+                "id": "237"
+              },
+              {
+                "name": "Overige deegwaren",
+                "count": 2,
+                "id": "238"
+              },
+              {
+                "name": "Couscous/Chinese deegwaren",
+                "count": 1,
+                "id": "239"
+              }
+            ],
+            "name": "Deegwaren",
+            "count": 5,
+            "id": "234"
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "name": "Patisseriebloem",
+                    "count": 2,
+                    "id": "1197"
+                  }
+                ],
+                "name": "Bloem",
+                "count": 2,
+                "id": "1195"
+              },
+              {
+                "name": "Paneermeel",
+                "count": 1,
+                "id": "747"
+              }
+            ],
+            "name": "Bloem/Meel/Bakken",
+            "count": 3,
+            "id": "249"
+          },
+          {
+            "children": [
+              {
+                "name": "Toast/Pasteigebakjes",
+                "count": 1,
+                "id": "271"
+              }
+            ],
+            "name": "Beschuit/Toast",
+            "count": 1,
+            "id": "268"
+          },
+          {
+            "children": [
+              {
+                "name": "Suiker (pak)",
+                "count": 1,
+                "id": "280"
+              }
+            ],
+            "name": "Suiker",
+            "count": 1,
+            "id": "279"
+          },
+          {
+            "children": [
+              {
+                "name": "Peper",
+                "count": 1,
+                "id": "304"
+              },
+              {
+                "name": "Zout",
+                "count": 1,
+                "id": "1206"
+              },
+              {
+                "name": "Kruiden",
+                "count": 5,
+                "id": "1212"
+              }
+            ],
+            "name": "Kruiden/ specerijen",
+            "count": 7,
+            "id": "1211"
+          },
+          {
+            "children": [
+              {
+                "name": "Olijfolie",
+                "count": 1,
+                "id": "284"
+              },
+              {
+                "name": "Maïsolie/Arachideolie",
+                "count": 1,
+                "id": "287"
+              },
+              {
+                "name": "Sojaolie/Zonnebloemolie",
+                "count": 1,
+                "id": "288"
+              },
+              {
+                "name": "Frituurolie/vet",
+                "count": 1,
+                "id": "285"
+              }
+            ],
+            "name": "Olie/Azijn/Vetten",
+            "count": 4,
+            "id": "283"
+          },
+          {
+            "children": [
+              {
+                "name": "Mayonaise",
+                "count": 1,
+                "id": "294"
+              },
+              {
+                "name": "Cocktail",
+                "count": 1,
+                "id": "299"
+              },
+              {
+                "name": "Mosterd",
+                "count": 1,
+                "id": "297"
+              },
+              {
+                "name": "Oosterse/Pikante sauzen",
+                "count": 3,
+                "id": "301"
+              },
+              {
+                "children": [
+                  {
+                    "name": "Pastasaus",
+                    "count": 1,
+                    "id": "1204"
+                  }
+                ],
+                "name": "Warme sauzen",
+                "count": 1,
+                "id": "1541"
+              }
+            ],
+            "name": "Sauzen (warm/koud)",
+            "count": 7,
+            "id": "293"
+          },
+          {
+            "children": [
+              {
+                "name": "Vleesbouillon",
+                "count": 1,
+                "id": "915"
+              },
+              {
+                "name": "Augurken/Uitjes/Kappertjes",
+                "count": 4,
+                "id": "209"
+              },
+              {
+                "name": "Olijven",
+                "count": 2,
+                "id": "1193"
+              }
+            ],
+            "name": "Bouillon/Smaakmakers",
+            "count": 7,
+            "id": "914"
+          }
+        ],
+        "name": "Kruidenierswaren/Droge voeding",
+        "count": 35,
+        "id": "233"
+      },
+      {
+        "children": [
+          {
+            "children": [
+              {
+                "name": "Rode/ witte bonen",
+                "count": 1,
+                "id": "201"
+              },
+              {
+                "name": "Maïs",
+                "count": 1,
+                "id": "205"
+              },
+              {
+                "name": "Augurken/Uitjes/Kappertjes",
+                "count": 4,
+                "id": "209"
+              },
+              {
+                "name": "Olijven",
+                "count": 2,
+                "id": "1193"
+              },
+              {
+                "name": "Overige groenteconserven",
+                "count": 1,
+                "id": "211"
+              }
+            ],
+            "name": "Groenteconserven",
+            "count": 9,
+            "id": "197"
+          },
+          {
+            "children": [
+              {
+                "name": "Gepelde tomaten",
+                "count": 3,
+                "id": "206"
+              },
+              {
+                "name": "Passata",
+                "count": 3,
+                "id": "1547"
+              },
+              {
+                "name": "Tomatenconcentraat",
+                "count": 1,
+                "id": "207"
+              }
+            ],
+            "name": "Tomatenconserven",
+            "count": 7,
+            "id": "1542"
+          }
+        ],
+        "name": "Conserven",
+        "count": 16,
+        "id": "188"
+      },
+      {
+        "children": [
+          {
+            "children": [
+              {
+                "name": "Bonen/ erwtjes/ wortelen",
+                "count": 1,
+                "id": "136"
+              }
+            ],
+            "name": "Diepvriesgroenten",
+            "count": 1,
+            "id": "134"
+          },
+          {
+            "children": [
+              {
+                "name": "Scampi's/ gamba's",
+                "count": 2,
+                "id": "168"
+              }
+            ],
+            "name": "Schaal- en schelpdieren",
+            "count": 2,
+            "id": "166"
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "name": "Schepijs vanille",
+                    "count": 1,
+                    "id": "1483"
+                  }
+                ],
+                "name": "Schepijs",
+                "count": 1,
+                "id": "1426"
+              },
+              {
+                "children": [
+                  {
+                    "name": "Sticks",
+                    "count": 1,
+                    "id": "1485"
+                  }
+                ],
+                "name": "Individuele ijsjes",
+                "count": 1,
+                "id": "1430"
+              }
+            ],
+            "name": "IJs/Diepvriesdesserten",
+            "count": 2,
+            "id": "179"
+          }
+        ],
+        "name": "Diepvries",
+        "count": 5,
+        "id": "129"
+      },
+      {
+        "children": [
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "name": "Halfvolle melk",
+                    "count": 1,
+                    "id": "1744"
+                  }
+                ],
+                "name": "UHT melk en plantaardig alternatief",
+                "count": 1,
+                "id": "1739"
+              },
+              {
+                "children": [
+                  {
+                    "name": "Familie formaat",
+                    "count": 2,
+                    "id": "1749"
+                  }
+                ],
+                "name": "Chocolademelk/gearomatiseerd/plantaardig",
+                "count": 2,
+                "id": "1740"
+              }
+            ],
+            "name": "Melk/Melkdrank",
+            "count": 3,
+            "id": "67"
+          },
+          {
+            "children": [
+              {
+                "name": "Thee",
+                "count": 1,
+                "id": "370"
+              }
+            ],
+            "name": "Warme dranken",
+            "count": 1,
+            "id": "361"
+          },
+          {
+            "children": [
+              {
+                "name": "Niet-bruisend water",
+                "count": 1,
+                "id": "380"
+              },
+              {
+                "name": "Bruisend water",
+                "count": 1,
+                "id": "381"
+              }
+            ],
+            "name": "Water",
+            "count": 2,
+            "id": "379"
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "name": "Niet-bruisende Iced tea",
+                    "count": 2,
+                    "id": "1846"
+                  }
+                ],
+                "name": "Iced tea",
+                "count": 2,
+                "id": "377"
+              },
+              {
+                "name": "Tonic",
+                "count": 1,
+                "id": "376"
+              },
+              {
+                "name": "Vitamin Drinks",
+                "count": 1,
+                "id": "1799"
+              }
+            ],
+            "name": "Frisdrank",
+            "count": 4,
+            "id": "372"
+          },
+          {
+            "children": [
+              {
+                "name": "Regular",
+                "count": 1,
+                "id": "1841"
+              }
+            ],
+            "name": "Siroop",
+            "count": 1,
+            "id": "388"
+          },
+          {
+            "children": [
+              {
+                "name": "Abdijbier, trappist blond & amber",
+                "count": 1,
+                "id": "391"
+              },
+              {
+                "name": "Witbier, fruitbier, gearomatiseerd bie",
+                "count": 1,
+                "id": "395"
+              }
+            ],
+            "name": "Bier",
+            "count": 2,
+            "id": "389"
+          },
+          {
+            "children": [
+              {
+                "name": "Tonic",
+                "count": 1,
+                "id": "376"
+              }
+            ],
+            "name": "Sterkedrank/Alcohol",
+            "count": 1,
+            "id": "412"
+          }
+        ],
+        "name": "Dranken",
+        "count": 13,
+        "id": "354"
+      },
+      {
+        "children": [
+          {
+            "children": [
+              {
+                "name": "Italië (wit)",
+                "count": 1,
+                "id": "546"
+              }
+            ],
+            "name": "Witte wijn",
+            "count": 1,
+            "id": "507"
+          },
+          {
+            "children": [
+              {
+                "name": "Prosecco",
+                "count": 1,
+                "id": "1774"
+              }
+            ],
+            "name": "Schuimwijn/Champagne",
+            "count": 1,
+            "id": "586"
+          }
+        ],
+        "name": "Wijn",
+        "count": 2,
+        "id": "421"
+      },
+      {
+        "children": [
+          {
+            "children": [
+              {
+                "name": "Vloeibare zeep",
+                "count": 1,
+                "id": "1368"
+              }
+            ],
+            "name": "Zeep",
+            "count": 1,
+            "id": "1366"
+          },
+          {
+            "children": [
+              {
+                "name": "Douche dames",
+                "count": 1,
+                "id": "875"
+              }
+            ],
+            "name": "Douche",
+            "count": 1,
+            "id": "874"
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "name": "Roll-on/Stick dames",
+                    "count": 2,
+                    "id": "888"
+                  },
+                  {
+                    "name": "Roll-on/Stick heren",
+                    "count": 1,
+                    "id": "889"
+                  }
+                ],
+                "name": "Roll-on/Stick",
+                "count": 3,
+                "id": "885"
+              }
+            ],
+            "name": "Deodorant/Parfum",
+            "count": 3,
+            "id": "609"
+          },
+          {
+            "children": [
+              {
+                "name": "Inlegkruisjes",
+                "count": 1,
+                "id": "621"
+              }
+            ],
+            "name": "Intieme hygiëne",
+            "count": 1,
+            "id": "619"
+          },
+          {
+            "name": "Toiletpapier",
+            "count": 1,
+            "id": "626"
+          }
+        ],
+        "name": "Lichaamsverzorging/Parfumerie",
+        "count": 7,
+        "id": "591"
+      },
+      {
+        "children": [
+          {
+            "children": [
+              {
+                "name": "Strijkproducten",
+                "count": 1,
+                "id": "1593"
+              }
+            ],
+            "name": "Wassen/Strijken",
+            "count": 1,
+            "id": "629"
+          },
+          {
+            "children": [
+              {
+                "name": "Machinevaatwas",
+                "count": 3,
+                "id": "639"
+              }
+            ],
+            "name": "Afwas",
+            "count": 3,
+            "id": "637"
+          },
+          {
+            "children": [
+              {
+                "name": "Vloeren",
+                "count": 1,
+                "id": "647"
+              },
+              {
+                "name": "Textiel/Tapijt",
+                "count": 1,
+                "id": "1235"
+              }
+            ],
+            "name": "Onderhoudsproducten",
+            "count": 2,
+            "id": "644"
+          },
+          {
+            "children": [
+              {
+                "name": "Toiletpapier",
+                "count": 1,
+                "id": "626"
+              },
+              {
+                "name": "Keukenrol",
+                "count": 1,
+                "id": "659"
+              }
+            ],
+            "name": "Papier",
+            "count": 2,
+            "id": "658"
+          },
+          {
+            "children": [
+              {
+                "name": "Vuilniszakken",
+                "count": 1,
+                "id": "663"
+              }
+            ],
+            "name": "Plastic zakken/Folie/Eetgerei",
+            "count": 1,
+            "id": "662"
+          }
+        ],
+        "name": "Onderhoud/Huishouden",
+        "count": 9,
+        "id": "628"
+      },
+      {
+        "children": [
+          {
+            "children": [
+              {
+                "name": "Kleine blikken",
+                "count": 1,
+                "id": "1508"
+              }
+            ],
+            "name": "Katten",
+            "count": 1,
+            "id": "671"
+          }
+        ],
+        "name": "Huisdieren",
+        "count": 1,
+        "id": "670"
+      },
+      {
+        "children": [
+          {
+            "name": "Koken en tafelen",
+            "count": 1,
+            "id": "1243"
+          }
+        ],
+        "name": "Niet-voeding",
+        "count": 1,
+        "id": "693"
+      }
+    ],
+    "countryOfOrigin": {
+      "identifier": "countryOfOrigin",
+      "name": {
+        "language": "nl",
+        "text": "Land van herkomst"
+      },
+      "type": "select",
+      "count": 225,
+      "order": 2,
+      "children": [
+        {
+          "key": "BE",
+          "name": {
+            "language": "nl",
+            "text": "België"
+          },
+          "count": 108,
+          "order": 0
+        },
+        {
+          "key": "BR",
+          "name": {
+            "language": "nl",
+            "text": "Brazilië"
+          },
+          "count": 1,
+          "order": 1
+        },
+        {
+          "key": "CN",
+          "name": {
+            "language": "nl",
+            "text": "China"
+          },
+          "count": 3,
+          "order": 2
+        },
+        {
+          "key": "DO",
+          "name": {
+            "language": "nl",
+            "text": "Dominicaanse Republiek"
+          },
+          "count": 1,
+          "order": 3
+        },
+        {
+          "key": "DE",
+          "name": {
+            "language": "nl",
+            "text": "Duitsland"
+          },
+          "count": 9,
+          "order": 4
+        },
+        {
+          "key": "FI",
+          "name": {
+            "language": "nl",
+            "text": "Finland"
+          },
+          "count": 1,
+          "order": 5
+        },
+        {
+          "key": "FR",
+          "name": {
+            "language": "nl",
+            "text": "Frankrijk"
+          },
+          "count": 16,
+          "order": 6
+        },
+        {
+          "key": "GR",
+          "name": {
+            "language": "nl",
+            "text": "Griekenland"
+          },
+          "count": 3,
+          "order": 7
+        },
+        {
+          "key": "GT",
+          "name": {
+            "language": "nl",
+            "text": "Guatemala"
+          },
+          "count": 1,
+          "order": 8
+        },
+        {
+          "key": "HU",
+          "name": {
+            "language": "nl",
+            "text": "Hongarije"
+          },
+          "count": 2,
+          "order": 9
+        },
+        {
+          "key": "IE",
+          "name": {
+            "language": "nl",
+            "text": "Ierland"
+          },
+          "count": 1,
+          "order": 10
+        },
+        {
+          "key": "IN",
+          "name": {
+            "language": "nl",
+            "text": "Indië"
+          },
+          "count": 1,
+          "order": 11
+        },
+        {
+          "key": "ID",
+          "name": {
+            "language": "nl",
+            "text": "Indonesië"
+          },
+          "count": 2,
+          "order": 12
+        },
+        {
+          "key": "IT",
+          "name": {
+            "language": "nl",
+            "text": "Italië"
+          },
+          "count": 25,
+          "order": 13
+        },
+        {
+          "key": "KE",
+          "name": {
+            "language": "nl",
+            "text": "Kenia"
+          },
+          "count": 1,
+          "order": 14
+        },
+        {
+          "key": "LU",
+          "name": {
+            "language": "nl",
+            "text": "Luxemburg"
+          },
+          "count": 1,
+          "order": 15
+        },
+        {
+          "key": "MA",
+          "name": {
+            "language": "nl",
+            "text": "Marokko"
+          },
+          "count": 3,
+          "order": 16
+        },
+        {
+          "key": "NL",
+          "name": {
+            "language": "nl",
+            "text": "Nederland"
+          },
+          "count": 11,
+          "order": 17
+        },
+        {
+          "key": "NZ",
+          "name": {
+            "language": "nl",
+            "text": "Nieuw-Zeeland"
+          },
+          "count": 2,
+          "order": 18
+        },
+        {
+          "key": "UA",
+          "name": {
+            "language": "nl",
+            "text": "Oekraïne"
+          },
+          "count": 1,
+          "order": 19
+        },
+        {
+          "key": "PE",
+          "name": {
+            "language": "nl",
+            "text": "Peru"
+          },
+          "count": 1,
+          "order": 20
+        },
+        {
+          "key": "PL",
+          "name": {
+            "language": "nl",
+            "text": "Polen"
+          },
+          "count": 6,
+          "order": 21
+        },
+        {
+          "key": "PT",
+          "name": {
+            "language": "nl",
+            "text": "Portugal"
+          },
+          "count": 4,
+          "order": 22
+        },
+        {
+          "key": "SN",
+          "name": {
+            "language": "nl",
+            "text": "Senegal"
+          },
+          "count": 1,
+          "order": 23
+        },
+        {
+          "key": "ES",
+          "name": {
+            "language": "nl",
+            "text": "Spanje"
+          },
+          "count": 11,
+          "order": 24
+        },
+        {
+          "key": "TR",
+          "name": {
+            "language": "nl",
+            "text": "Turkije"
+          },
+          "count": 3,
+          "order": 25
+        },
+        {
+          "key": "GB",
+          "name": {
+            "language": "nl",
+            "text": "Verenigd Koninkrijk"
+          },
+          "count": 3,
+          "order": 26
+        },
+        {
+          "key": "VN",
+          "name": {
+            "language": "nl",
+            "text": "Vietnam"
+          },
+          "count": 2,
+          "order": 27
+        },
+        {
+          "key": "ZA",
+          "name": {
+            "language": "nl",
+            "text": "Zuid-Afrika"
+          },
+          "count": 1,
+          "order": 28
+        }
+      ]
+    },
+    "prices": {
+      "min": 0,
+      "max": 24
+    },
+    "brand": [
+      {
+        "name": "'t Vlierbos",
+        "count": 1
+      },
+      {
+        "name": "Alpro",
+        "count": 2
+      },
+      {
+        "name": "Always",
+        "count": 1
+      },
+      {
+        "name": "Beretta",
+        "count": 1
+      },
+      {
+        "name": "Bioferme",
+        "count": 1
+      },
+      {
+        "name": "Bleu d'Auvergne",
+        "count": 1
+      },
+      {
+        "name": "Boni Selection",
+        "count": 84
+      },
+      {
+        "name": "Boni Selection Bio",
+        "count": 15
+      },
+      {
+        "name": "Boni Selection Plan't",
+        "count": 1
+      },
+      {
+        "name": "Bru",
+        "count": 1
+      },
+      {
+        "name": "Brugge",
+        "count": 2
+      },
+      {
+        "name": "Campina",
+        "count": 1
+      },
+      {
+        "name": "Carlsbourg",
+        "count": 2
+      },
+      {
+        "name": "Chaudfontaine",
+        "count": 1
+      },
+      {
+        "name": "Chimay",
+        "count": 1
+      },
+      {
+        "name": "Cirio",
+        "count": 2
+      },
+      {
+        "name": "Colruyt",
+        "count": 4
+      },
+      {
+        "name": "Dallagiovanna",
+        "count": 1
+      },
+      {
+        "name": "Danone Oikos",
+        "count": 1
+      },
+      {
+        "name": "Devos Lemmens",
+        "count": 1
+      },
+      {
+        "name": "Dove",
+        "count": 2
+      },
+      {
+        "name": "Dreft",
+        "count": 1
+      },
+      {
+        "name": "Ducros",
+        "count": 2
+      },
+      {
+        "name": "Elvea",
+        "count": 1
+      },
+      {
+        "name": "Everyday",
+        "count": 6
+      },
+      {
+        "name": "Fever-Tree",
+        "count": 1
+      },
+      {
+        "name": "Finish",
+        "count": 1
+      },
+      {
+        "name": "Gourmet",
+        "count": 1
+      },
+      {
+        "name": "Haribo",
+        "count": 1
+      },
+      {
+        "name": "Hass",
+        "count": 1
+      },
+      {
+        "name": "Ijsboerke",
+        "count": 2
+      },
+      {
+        "name": "Jules Destrooper",
+        "count": 4
+      },
+      {
+        "name": "Kerrygold",
+        "count": 1
+      },
+      {
+        "name": "Kikkoman",
+        "count": 2
+      },
+      {
+        "name": "Knorr",
+        "count": 1
+      },
+      {
+        "name": "La Gioiosa",
+        "count": 1
+      },
+      {
+        "name": "La Mère Poulard",
+        "count": 1
+      },
+      {
+        "name": "Lindemans",
+        "count": 1
+      },
+      {
+        "name": "Lotus",
+        "count": 6
+      },
+      {
+        "name": "Lotus Suzy Jumbo",
+        "count": 1
+      },
+      {
+        "name": "Marsel",
+        "count": 1
+      },
+      {
+        "name": "Milka",
+        "count": 1
+      },
+      {
+        "name": "Milka Leo",
+        "count": 2
+      },
+      {
+        "name": "Mutti",
+        "count": 1
+      },
+      {
+        "name": "Nivea",
+        "count": 2
+      },
+      {
+        "name": "Nivea Men",
+        "count": 1
+      },
+      {
+        "name": "Nocciolata",
+        "count": 1
+      },
+      {
+        "name": "Oikos",
+        "count": 1
+      },
+      {
+        "name": "Orval",
+        "count": 1
+      },
+      {
+        "name": "Papillon",
+        "count": 1
+      },
+      {
+        "name": "Parmareggio",
+        "count": 1
+      },
+      {
+        "name": "Pinsami",
+        "count": 1
+      },
+      {
+        "name": "Président",
+        "count": 1
+      },
+      {
+        "name": "Salakis",
+        "count": 2
+      },
+      {
+        "name": "Société",
+        "count": 1
+      },
+      {
+        "name": "Soubry",
+        "count": 2
+      },
+      {
+        "name": "Suzi Wan",
+        "count": 1
+      },
+      {
+        "name": "Terra",
+        "count": 1
+      },
+      {
+        "name": "The Gutsy Captain",
+        "count": 3
+      },
+      {
+        "name": "The Potato Chef",
+        "count": 1
+      },
+      {
+        "name": "Tiense Suiker",
+        "count": 1
+      },
+      {
+        "name": "Toppits",
+        "count": 1
+      },
+      {
+        "name": "Tuerlinckx",
+        "count": 2
+      },
+      {
+        "name": "Twinings",
+        "count": 1
+      },
+      {
+        "name": "Twix",
+        "count": 2
+      },
+      {
+        "name": "Vandemoortele",
+        "count": 1
+      },
+      {
+        "name": "Vondelmolen",
+        "count": 1
+      },
+      {
+        "name": "Zarpellon",
+        "count": 2
+      }
+    ]
+  },
+  "totalProductsFound": 227,
+  "totalProductsReturned": 22
+}
