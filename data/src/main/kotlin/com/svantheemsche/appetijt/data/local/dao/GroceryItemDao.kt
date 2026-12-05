@@ -64,14 +64,9 @@ interface GroceryItemDao {
                     if (incomingTan != existingTan) {
                         val tanOwner = getGroceryItemByTechnicalArticleNumber(incomingTan)
                         if (tanOwner != null && tanOwner.skuId != existingBySku.skuId) {
-                            // TAN is owned by a different SKU - reject this update to preserve identity
-                            // Keep the original TAN, only update other fields
-                            val updatedItem = item.copy(
-                                skuId = existingBySku.skuId,
-                                technicalArticleNumber = existingTan
-                            )
-                            updateGroceryItem(updatedItem)
-                            updated++
+                            // TAN is owned by a different SKU - preserve existing identity completely
+                            // Do not overwrite descriptive fields or GTIN; count as unchanged to flag conflict
+                            unchanged++
                         } else {
                             // Safe to update TAN
                             val updatedItem = item.copy(skuId = existingBySku.skuId)

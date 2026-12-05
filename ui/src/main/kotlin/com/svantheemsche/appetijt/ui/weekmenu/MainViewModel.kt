@@ -45,13 +45,13 @@ import java.time.temporal.ChronoUnit
  * It handles loading the week, tracking the selected day, and executing recipe saving actions.
  */
 class MainViewModel(
-    private val mealPlanRepository: MealPlanRepository,
+    private var mealPlanRepository: MealPlanRepository,
     private val getRecipesForDateUseCase: GetRecipesForDateUseCase,
     private val addSharedRecipeUseCase: AddSharedRecipeUseCase,
     private val getLibraryRecipesUseCase: com.svantheemsche.appetijt.domain.usecase.GetLibraryRecipesUseCase,
     private val addLibraryRecipeToDateUseCase: com.svantheemsche.appetijt.domain.usecase.AddLibraryRecipeToDateUseCase,
     private val databaseExporter: DatabaseExporter,
-    private val grocerySyncRepository: GrocerySyncRepository
+    private var grocerySyncRepository: GrocerySyncRepository
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(AppetijtState())
@@ -60,6 +60,21 @@ class MainViewModel(
     private var displayedWeekStart: LocalDate = LocalDate.now()
 
     init {
+        loadWeekState()
+        loadLibrary()
+    }
+    
+    /**
+     * Updates the repositories after a database reset.
+     * Called from MainActivity when database reset is detected.
+     */
+    fun updateRepositories(
+        newMealPlanRepository: MealPlanRepository,
+        newGrocerySyncRepository: GrocerySyncRepository
+    ) {
+        this.mealPlanRepository = newMealPlanRepository
+        this.grocerySyncRepository = newGrocerySyncRepository
+        // Reload data with new repositories
         loadWeekState()
         loadLibrary()
     }

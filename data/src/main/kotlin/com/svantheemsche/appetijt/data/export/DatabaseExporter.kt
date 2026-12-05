@@ -77,8 +77,8 @@ class DatabaseExporter(
                     forceWalCheckpoint()
                     // Reset the Room database singleton to point to the restored file
                     val newDatabase = AppetijtDatabase.resetDatabase(context)
-                    // Verify the new instance can open and query
-                    newDatabase.openHelper.writableDatabase.close()
+                    // Verify the new instance can open and query (keep connection open for future use)
+                    newDatabase.openHelper.writableDatabase
                     Timber.d("Database imported successfully from $uri and Room instance reset")
                 } else {
                     Timber.e("Atomic replace failed")

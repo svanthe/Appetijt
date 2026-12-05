@@ -43,8 +43,6 @@ import java.time.LocalDate
 
 class MainActivity : ComponentActivity() {
 
-    lateinit var repository: MealPlanRepository
-    lateinit var grocerySyncRepository: GrocerySyncRepository
     private lateinit var mainViewModel: MainViewModel
     private lateinit var databaseExporter: DatabaseExporter
 
@@ -66,6 +64,7 @@ class MainActivity : ComponentActivity() {
         
         initializeTheme()
         initializeDependencies()
+        observeDatabaseReset()
 
         mainViewModel = ViewModelProvider(this, object : ViewModelProvider.Factory {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -101,6 +100,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun observeDatabaseReset() {
+        lifecycleScope.launch {
+            AppetijtDatabase.databaseResetEvents.collect {
+                Timber.d("Database reset detected, recreating repositories")
+                recreateRepositories()
+            }
+        }
+    }
+
     private fun initializeTheme() {
         val prefs = try {
             val masterKey = MasterKey.Builder(this)
@@ -131,20 +139,32 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    internal lateinit var repository: MealPlanRepository
+    internal lateinit var grocerySyncRepository: GrocerySyncRepository
+
     private fun initializeDependencies() {
         if (!::repository.isInitialized) {
-            val database = AppetijtDatabase.getDatabase(this)
-            repository = MealPlanRepositoryImpl(
-                recipeDao = database.recipeDao(),
-                mealEntryDao = database.mealEntryDao(),
-                scraper = RecipeScraper(),
-                extractor = SharedTextUrlExtractor()
-            )
-            grocerySyncRepository = GrocerySyncRepositoryImpl(
-                groceryItemDao = database.groceryItemDao(),
-                contentResolver = contentResolver
-            )
-            databaseExporter = DatabaseExporter(database, this, AppetijtDatabase::class.java)
+            recreateRepositories()
+        }
+    }
+
+    private fun recreateRepositories() {
+        val database = AppetijtDatabase.getDatabase(this)
+        repository = MealPlanRepositoryImpl(
+            recipeDao = database.recipeDao(),
+            mealEntryDao = database.mealEntryDao(),
+            scraper = RecipeScraper(),
+            extractor = SharedTextUrlExtractor()
+        )
+        grocerySyncRepository = GrocerySyncRepositoryImpl(
+            groceryItemDao = database.groceryItemDao(),
+            contentResolver = contentResolver
+        )
+        databaseExporter = DatabaseExporter(database, this, AppetijtDatabase::class.java)
+        
+        // Update ViewModel with new repositories if already created
+        if (::mainViewModel.isInitialized) {
+            mainViewModel.updateRepositories(repository, grocerySyncRepository)
         }
     }
 

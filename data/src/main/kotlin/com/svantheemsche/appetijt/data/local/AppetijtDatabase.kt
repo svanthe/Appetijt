@@ -33,6 +33,8 @@ import com.svantheemsche.appetijt.data.local.entity.GroceryItemEntity
 import com.svantheemsche.appetijt.data.local.entity.MealEntryEntity
 import com.svantheemsche.appetijt.data.local.entity.PurchaseLogEntity
 import com.svantheemsche.appetijt.data.local.entity.RecipeEntity
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 
 @Database(
     entities = [RecipeEntity::class, MealEntryEntity::class, GroceryItemEntity::class, PurchaseLogEntity::class],
@@ -81,6 +83,11 @@ abstract class AppetijtDatabase : RoomDatabase() {
         }
 
         private val migrations = arrayOf(MIGRATION_1_2)
+        
+        // SharedFlow to notify listeners of database reset
+        private val databaseResetFlow = MutableSharedFlow<Unit>()
+        
+        val databaseResetEvents: SharedFlow<Unit> = databaseResetFlow
 
         fun getDatabase(context: Context): AppetijtDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -114,6 +121,8 @@ abstract class AppetijtDatabase : RoomDatabase() {
                     .addMigrations(*migrations)
                     .build()
                 INSTANCE = instance
+                // Emit reset event after new instance is ready
+                databaseResetFlow.tryEmit(Unit)
                 instance
             }
         }
