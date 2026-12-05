@@ -122,8 +122,8 @@ class DatabaseExporter(
     }
 
     private fun backupDatabaseFile(sourcePath: String, outputStream: OutputStream): Long {
-        // Use VACUUM INTO for consistent snapshot (requires SQLite 3.27+, API 28+)
-        // Fallback: checkpoint + temporary journal_mode=DELETE + file copy
+        // Use VACUUM INTO for consistent snapshot (requires SQLite 3.27.0+)
+        // Fallback: checkpoint + temporary journal_mode=DELETE + file copy (on a copy, not live DB)
         val sourceDb = android.database.sqlite.SQLiteDatabase.openDatabase(
             sourcePath,
             null,
@@ -133,29 +133,42 @@ class DatabaseExporter(
         val tempFile = File(context.cacheDir, "backup_${dbFileName}_${System.currentTimeMillis()}.db")
         
         try {
-            // Try VACUUM INTO first (API 28+)
-            if (android.os.Build.VERSION.SDK_INT >= 28) {
+            // Check SQLite version for VACUUM INTO support (SQLite 3.27.0+)
+            val sqliteVersion = getSqliteVersion(sourceDb)
+            val supportsVacuumInto = sqliteVersion >= 3027000 // 3.27.0 = 3027000
+            
+            if (supportsVacuumInto) {
                 sourceDb.execSQL("VACUUM INTO '${tempFile.absolutePath}'")
             } else {
-                // Fallback for older API: checkpoint, disable WAL, copy, re-enable WAL
+                // Fallback: create a copy of the database file first, then modify the copy
+                val copyPath = tempFile.absolutePath + ".copy"
+                val copyFile = File(copyPath)
+                FileInputStream(sourcePath).use { input ->
+                    FileOutputStream(copyFile).use { output ->
+                        input.copyTo(output)
+                    }
+                }
+                
                 val writableDb = android.database.sqlite.SQLiteDatabase.openDatabase(
-                    sourcePath,
+                    copyPath,
                     null,
                     android.database.sqlite.SQLiteDatabase.OPEN_READWRITE
                 )
                 try {
-                    writableDb.execSQL("PRAGMA wal_checkpoint(FULL)")
-                    writableDb.execSQL("PRAGMA journal_mode=DELETE")
-                    // Copy file directly since WAL is disabled
-                    FileInputStream(sourcePath).use { input ->
+                    // Use query API for PRAGMA statements
+                    checkpointDatabase(writableDb)
+                    setJournalMode(writableDb, "DELETE")
+                    // Copy file directly since WAL is disabled on the copy
+                    FileInputStream(copyPath).use { input ->
                         FileOutputStream(tempFile).use { output ->
                             input.copyTo(output)
                         }
                     }
-                    writableDb.execSQL("PRAGMA journal_mode=WAL")
+                    setJournalMode(writableDb, "WAL")
                 } finally {
                     writableDb.close()
                 }
+                copyFile.delete()
             }
             sourceDb.close()
             
@@ -167,6 +180,46 @@ class DatabaseExporter(
             }
         } finally {
             tempFile.delete()
+        }
+    }
+
+    private fun getSqliteVersion(db: android.database.sqlite.SQLiteDatabase): Int {
+        return try {
+            db.rawQuery("SELECT sqlite_version()", null).use { cursor ->
+                if (cursor.moveToFirst()) {
+                    parseSqliteVersion(cursor.getString(0) ?: "0")
+                } else 0
+            }
+        } catch (e: Exception) {
+            0
+        }
+    }
+
+    private fun parseSqliteVersion(versionString: String): Int {
+        // Parse "3.42.0" -> 3042000
+        val parts = versionString.split(".")
+        if (parts.size >= 3) {
+            val major = parts[0].toIntOrNull() ?: 0
+            val minor = parts[1].toIntOrNull() ?: 0
+            val patch = parts[2].toIntOrNull() ?: 0
+            return major * 1000000 + minor * 1000 + patch
+        }
+        return 0
+    }
+
+    private fun checkpointDatabase(db: android.database.sqlite.SQLiteDatabase) {
+        db.rawQuery("PRAGMA wal_checkpoint(FULL)", null).use { cursor ->
+            cursor.use {
+                // Read result but don't need to act on it
+            }
+        }
+    }
+
+    private fun setJournalMode(db: android.database.sqlite.SQLiteDatabase, mode: String) {
+        db.rawQuery("PRAGMA journal_mode=$mode", null).use { cursor ->
+            cursor.use {
+                // Read result but don't need to act on it
+            }
         }
     }
 

@@ -58,10 +58,32 @@ interface GroceryItemDao {
                 if (isSame) {
                     unchanged++
                 } else {
-                    // Update existing item, preserving its skuId
-                    val updatedItem = item.copy(skuId = existingBySku.skuId)
-                    updateGroceryItem(updatedItem)
-                    updated++
+                    // Check if incoming TAN conflicts with another SKU
+                    val incomingTan = item.technicalArticleNumber
+                    val existingTan = existingBySku.technicalArticleNumber
+                    if (incomingTan != existingTan) {
+                        val tanOwner = getGroceryItemByTechnicalArticleNumber(incomingTan)
+                        if (tanOwner != null && tanOwner.skuId != existingBySku.skuId) {
+                            // TAN is owned by a different SKU - reject this update to preserve identity
+                            // Keep the original TAN, only update other fields
+                            val updatedItem = item.copy(
+                                skuId = existingBySku.skuId,
+                                technicalArticleNumber = existingTan
+                            )
+                            updateGroceryItem(updatedItem)
+                            updated++
+                        } else {
+                            // Safe to update TAN
+                            val updatedItem = item.copy(skuId = existingBySku.skuId)
+                            updateGroceryItem(updatedItem)
+                            updated++
+                        }
+                    } else {
+                        // TAN unchanged, safe to update other fields
+                        val updatedItem = item.copy(skuId = existingBySku.skuId)
+                        updateGroceryItem(updatedItem)
+                        updated++
+                    }
                 }
             } else {
                 // Check for TAN conflict - lookup inside loop to see rows inserted earlier in batch

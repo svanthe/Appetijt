@@ -32,7 +32,7 @@ data class PageResult(
 
 data class IngestionProgress(
     val syncResult: SyncResult,
-    val lastSuccessfulSkip: Int,
+    val nextSkip: Int,
     val hasMore: Boolean
 )
 
@@ -77,9 +77,9 @@ class ColruytIngestionServiceImpl(
                 if (progress.hasMore) {
                     // Incomplete ingestion - return failure but include partial counts
                     Result.failure(SyncError.IoError(
-                        "Incomplete ingestion: stopped at skip=${progress.lastSuccessfulSkip}, " +
+                        "Incomplete ingestion: stopped at skip=${progress.nextSkip}, " +
                         "inserted=${progress.syncResult.inserted}, updated=${progress.syncResult.updated}, " +
-                        "unchanged=${progress.syncResult.unchanged}. Resume from skip=${progress.lastSuccessfulSkip + defaultPageSize}"
+                        "unchanged=${progress.syncResult.unchanged}. Resume from skip=${progress.nextSkip}"
                     ))
                 } else {
                     Result.success(progress.syncResult)
@@ -138,20 +138,19 @@ class ColruytIngestionServiceImpl(
         var totalUpdated = 0
         var totalUnchanged = 0
         var hasMore = true
-        var lastSuccessfulSkip = skip
 
         while (hasMore) {
             val pageResult = ingestPage(branchId, currentSkip, defaultPageSize)
             
             if (pageResult.isFailure) {
-                // Return progress so caller can resume from lastSuccessfulSkip
+                // Return progress so caller can resume from currentSkip (the offset that failed)
                 return Result.success(IngestionProgress(
                     syncResult = SyncResult(
                         inserted = totalInserted,
                         updated = totalUpdated,
                         unchanged = totalUnchanged
                     ),
-                    lastSuccessfulSkip = lastSuccessfulSkip,
+                    nextSkip = currentSkip,
                     hasMore = true
                 ))
             }
@@ -167,14 +166,14 @@ class ColruytIngestionServiceImpl(
             try {
                 syncResult = grocerySyncRepository.upsertAll(page.products)
             } catch (e: Exception) {
-                // Return progress so caller can resume from lastSuccessfulSkip
+                // Return progress so caller can resume from currentSkip (the page that failed to write)
                 return Result.success(IngestionProgress(
                     syncResult = SyncResult(
                         inserted = totalInserted,
                         updated = totalUpdated,
                         unchanged = totalUnchanged
                     ),
-                    lastSuccessfulSkip = lastSuccessfulSkip,
+                    nextSkip = currentSkip,
                     hasMore = true
                 ))
             }
@@ -182,7 +181,6 @@ class ColruytIngestionServiceImpl(
             totalInserted += syncResult.inserted
             totalUpdated += syncResult.updated
             totalUnchanged += syncResult.unchanged
-            lastSuccessfulSkip = currentSkip
 
             Timber.d("Ingested page: skip=$currentSkip, got=${page.products.size}, totalFound=${page.totalFound}")
 
@@ -196,7 +194,7 @@ class ColruytIngestionServiceImpl(
                 updated = totalUpdated,
                 unchanged = totalUnchanged
             ),
-            lastSuccessfulSkip = lastSuccessfulSkip,
+            nextSkip = currentSkip,
             hasMore = false
         ))
     }
