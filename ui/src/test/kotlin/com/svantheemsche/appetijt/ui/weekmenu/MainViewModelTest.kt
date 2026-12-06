@@ -1,4 +1,5 @@
 package com.svantheemsche.appetijt.ui.weekmenu
+import com.svantheemsche.appetijt.data.export.DatabaseExporter
 
 import com.svantheemsche.appetijt.domain.model.Recipe
 import com.svantheemsche.appetijt.domain.repository.MealPlanRepository
@@ -39,6 +40,7 @@ class MainViewModelTest {
     private val mockAddSharedUseCase: AddSharedRecipeUseCase = mockk()
     private val mockGetLibraryUseCase: GetLibraryRecipesUseCase = mockk()
     private val mockAddLibraryUseCase: AddLibraryRecipeToDateUseCase = mockk()
+    private val mockDatabaseExporter: DatabaseExporter = mockk()
     
     private lateinit var viewModel: MainViewModel
 
@@ -52,7 +54,8 @@ class MainViewModelTest {
             getRecipesForDateUseCase = mockGetRecipesUseCase,
             addSharedRecipeUseCase = mockAddSharedUseCase,
             getLibraryRecipesUseCase = mockGetLibraryUseCase,
-            addLibraryRecipeToDateUseCase = mockAddLibraryUseCase
+            addLibraryRecipeToDateUseCase = mockAddLibraryUseCase,
+            databaseExporter = mockDatabaseExporter
         )
     }
 
