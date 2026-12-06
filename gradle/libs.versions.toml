@@ -23,6 +23,7 @@ turbine = "1.0.0"
 mockk = "1.13.9"
 compose-test = "1.6.7"
 espresso = "3.5.1"
+truth = "1.1.5"
 extensionsXr = "1.3.0"
 okhttp = "4.12.0"
 material = "1.12.0"
@@ -68,6 +69,7 @@ mockk = { group = "io.mockk", name = "mockk", version.ref = "mockk" }
 androidx-compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4", version.ref = "compose-test" }
 androidx-compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest", version.ref = "compose-test" }
 androidx-test-espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espresso" }
+truth = { group = "com.google.truth", name = "truth", version.ref = "truth" }
 extensions1-xr = { group = "com.android.extensions.xr", name = "extensions-xr", version.ref = "extensionsXr" }
 material = { group = "com.google.android.material", name = "material", version.ref = "material" }
 androidx-security-crypto = { group = "androidx.security", name = "security-crypto", version = "1.1.0" }

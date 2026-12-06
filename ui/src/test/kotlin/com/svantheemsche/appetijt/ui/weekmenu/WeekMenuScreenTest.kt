@@ -1,4 +1,5 @@
 package com.svantheemsche.appetijt.ui.weekmenu
+import com.svantheemsche.appetijt.data.export.DatabaseExporter
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.*
@@ -36,6 +37,7 @@ class WeekMenuScreenTest {
     private val mockAddSharedUseCase: AddSharedRecipeUseCase = mockk()
     private val mockGetLibraryUseCase: GetLibraryRecipesUseCase = mockk(relaxed = true)
     private val mockAddLibraryUseCase: AddLibraryRecipeToDateUseCase = mockk(relaxed = true)
+    private val mockDatabaseExporter: DatabaseExporter = mockk()
     
     private lateinit var viewModel: MainViewModel
 
@@ -50,7 +52,8 @@ class WeekMenuScreenTest {
             getRecipesForDateUseCase = mockGetRecipesUseCase,
             addSharedRecipeUseCase = mockAddSharedUseCase,
             getLibraryRecipesUseCase = mockGetLibraryUseCase,
-            addLibraryRecipeToDateUseCase = mockAddLibraryUseCase
+            addLibraryRecipeToDateUseCase = mockAddLibraryUseCase,
+            databaseExporter = mockDatabaseExporter
         )
     }
 
