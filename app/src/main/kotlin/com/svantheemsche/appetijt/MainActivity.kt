@@ -147,7 +147,7 @@ class MainActivity : ComponentActivity() {
                 scraper = RecipeScraper(),
                 extractor = SharedTextUrlExtractor()
             )
-            databaseExporter = DatabaseExporter(database, this)
+            databaseExporter = DatabaseExporter(database, applicationContext)
         }
     }
 
