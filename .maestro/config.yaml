@@ -1,0 +1,10 @@
+executionOrder:
+  continueOnFailure: false
+  flowsOrder:
+    - day_selector
+    - crud_after_seed
+    - launch_and_empty_state
+    - add_recipe_dialog
+    - archive_library
+    - navigation_week_switching
+    - export_database

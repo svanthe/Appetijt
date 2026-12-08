@@ -91,7 +91,7 @@
 | # | Steps | Expected |
 |---|-------|----------|
 | 1 | Tap download icon → system file picker → choose location | `DatabaseExporter.exportToUri` returns true; .db file written |
-| 2 | Open exported .db with SQLite browser | Tables: `recipe`, `meal_entry`; data intact |
+| 2 | Open exported .db with SQLite browser | Tables: `recipes`, `meal_plan`; data intact |
 
 #### F. Theme & Persistence
 | # | Steps | Expected |

@@ -13,20 +13,17 @@ appId: com.svantheemsche.appetijt
 - assertVisible: "Tue 08"
 - assertVisible: "Wed 09"
 - tapOn: "Wed 09"
-- extendedWaitUntil:
-    visible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
-    timeout: 5000
-# --- UI REFRESH WORKAROUND: Tap Tue to force refresh, then back to Wed ---
-- tapOn: "Tue"
+# After a successful move, moveRecipe refreshes the source day (Tue), which is now empty.
 - extendedWaitUntil:
     visible: "No recipes planned for this day."
     timeout: 5000
+# --- VERIFY: the recipe now lives on the target day (Wed) ---
 - tapOn: "Wed"
 - extendedWaitUntil:
     visible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
     timeout: 5000
 - assertVisible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
-# --- VERIFY: Source day (Tue) is now empty after refresh ---
+# --- VERIFY: the source day (Tue) remains empty ---
 - tapOn: "Tue"
 - extendedWaitUntil:
     visible: "No recipes planned for this day."

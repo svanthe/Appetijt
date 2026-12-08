@@ -34,7 +34,7 @@ The Room database schema version is **2** on the device (from a previous install
 - `data/src/main/kotlin/com/svantheemsche/appetijt/data/local/AppetijtDatabase.kt` — defines database version
 
 ## Reproduction Steps
-1. Install app from `feature/phase1-database-export` branch (database version 2)
+1. Install app from `feature/database-export` branch (database version 2 — includes grocery entities)
 2. Run app, create some data
 3. Switch to `master` branch (database version 1)
 4. Build and install debug APK
@@ -62,6 +62,7 @@ Add `.fallbackToDestructiveMigration()` to RoomDatabase.Builder for debug builds
 ```kotlin
 Room.databaseBuilder(context, AppetijtDatabase::class.java, "appetijt_database")
     .fallbackToDestructiveMigration() // Only for debug!
+    .addMigrations(MIGRATION_2_1)
     .build()
 ```
 

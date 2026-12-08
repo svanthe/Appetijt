@@ -3,7 +3,9 @@ appId: com.svantheemsche.appetijt
 - launchApp
 - assertVisible: "Appetijt"
 - tapOn: "Export database"
-- extendedWaitUntil:
-    visible: "Export database"
-    timeout: 3000
+# Tapping "Export database" launches the system CreateDocument picker.
+# Wait for it to open, then cancel it to return to the app.
+- waitForAnimationToEnd:
+    timeout: 5000
+- back
 - assertVisible: "Appetijt"
