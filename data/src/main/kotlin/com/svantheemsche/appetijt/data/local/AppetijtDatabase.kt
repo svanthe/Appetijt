@@ -21,6 +21,8 @@ package com.svantheemsche.appetijt.data.local
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.svantheemsche.appetijt.data.local.converter.DateConverters
 import com.svantheemsche.appetijt.data.local.dao.MealEntryDao
 import com.svantheemsche.appetijt.data.local.dao.RecipeDao
@@ -41,13 +43,23 @@ abstract class AppetijtDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AppetijtDatabase? = null
 
+        // Migration from v2 to v1 (downgrade) - drops tables added in v2
+        private val MIGRATION_2_1 = object : Migration(2, 1) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("DROP TABLE IF EXISTS purchase_log")
+                database.execSQL("DROP TABLE IF EXISTS grocery_items")
+            }
+        }
+
         fun getDatabase(context: android.content.Context): AppetijtDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = androidx.room.Room.databaseBuilder(
                     context.applicationContext,
                     AppetijtDatabase::class.java,
                     "appetijt_database"
-                ).build()
+                )
+                    .addMigrations(MIGRATION_2_1)
+                    .build()
                 INSTANCE = instance
                 instance
             }

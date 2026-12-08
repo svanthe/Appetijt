@@ -1,5 +1,6 @@
 package com.svantheemsche.appetijt.ui.weekmenu
 
+import androidx.lifecycle.viewModelScope
 import com.svantheemsche.appetijt.domain.model.Recipe
 import com.svantheemsche.appetijt.domain.repository.MealPlanRepository
 import com.svantheemsche.appetijt.domain.usecase.AddSharedRecipeUseCase
@@ -8,7 +9,9 @@ import com.svantheemsche.appetijt.domain.model.WorkResult
 import com.svantheemsche.appetijt.domain.model.ErrorCodes
 import com.svantheemsche.appetijt.ui.test.MainDispatcherRule
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -18,6 +21,7 @@ import java.time.LocalDate
 import com.svantheemsche.appetijt.domain.usecase.AddLibraryRecipeToDateUseCase
 import com.svantheemsche.appetijt.domain.usecase.GetLibraryRecipesUseCase
 import io.mockk.*
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -39,12 +43,14 @@ class MainViewModelTest {
     private val mockAddSharedUseCase: AddSharedRecipeUseCase = mockk()
     private val mockGetLibraryUseCase: GetLibraryRecipesUseCase = mockk()
     private val mockAddLibraryUseCase: AddLibraryRecipeToDateUseCase = mockk()
+    private val todayRecipes = MutableStateFlow<List<Recipe>>(emptyList())
     
     private lateinit var viewModel: MainViewModel
 
     @Before
     fun setup() {
         every { mockGetRecipesUseCase(any()) } returns flowOf(emptyList())
+        every { mockGetRecipesUseCase(LocalDate.now()) } returns todayRecipes
         every { mockGetLibraryUseCase(any()) } returns flowOf(emptyList())
 
         viewModel = MainViewModel(
@@ -54,6 +60,11 @@ class MainViewModelTest {
             getLibraryRecipesUseCase = mockGetLibraryUseCase,
             addLibraryRecipeToDateUseCase = mockAddLibraryUseCase
         )
+    }
+
+    @After
+    fun tearDown() {
+        viewModel.viewModelScope.cancel()
     }
 
     @Test
@@ -73,6 +84,33 @@ class MainViewModelTest {
         assertEquals(testDate, viewModel.state.value.selectedDate)
         assertEquals(recipes, viewModel.state.value.recipesForSelectedDay)
         assertNull(viewModel.state.value.errorMessage)
+    }
+
+    @Test
+    fun selectDay_ignoresUpdatesFromPreviouslySelectedDates() = runTest {
+        val firstDate = viewModel.state.value.selectedDate.plusDays(1)
+        val secondDate = firstDate.plusDays(1)
+        val recipe = Recipe(id = 1, url = "u", title = "T", imageUrl = null, sourceApp = "S")
+        val firstDateRecipes = MutableStateFlow<List<Recipe>>(emptyList())
+        val secondDateRecipes = MutableStateFlow<List<Recipe>>(emptyList())
+        every { mockGetRecipesUseCase(firstDate) } returns firstDateRecipes
+        every { mockGetRecipesUseCase(secondDate) } returns secondDateRecipes
+
+        viewModel.selectDay(firstDate)
+        advanceUntilIdle()
+        viewModel.selectDay(secondDate)
+        advanceUntilIdle()
+
+        todayRecipes.value = listOf(recipe)
+        firstDateRecipes.value = listOf(recipe)
+        advanceUntilIdle()
+        assertEquals(secondDate, viewModel.state.value.selectedDate)
+        assertTrue(viewModel.state.value.recipesForSelectedDay.isEmpty())
+
+        val selectedDayRecipes = listOf(recipe.copy(id = 2))
+        secondDateRecipes.value = selectedDayRecipes
+        advanceUntilIdle()
+        assertEquals(selectedDayRecipes, viewModel.state.value.recipesForSelectedDay)
     }
 
     @Test
@@ -126,16 +164,23 @@ class MainViewModelTest {
     }
 
     @Test
-    fun moveRecipe_callsRepositoryAndRefreshesSourceDate() = runTest {
-        val from = LocalDate.now()
+    fun moveRecipe_selectsDestinationAndPreservesDisplayedWeek() = runTest {
+        viewModel.shiftWeeks(1)
+        val displayedWeek = viewModel.state.value.weekDates
+        val from = displayedWeek.first()
         val to = from.plusDays(1)
+        viewModel.selectDay(from)
+        val recipe = Recipe(id = 1, url = "u", title = "T", imageUrl = null, sourceApp = "S")
+        every { mockGetRecipesUseCase(to) } returns flowOf(listOf(recipe))
         coEvery { mockRepository.updateRecipeDate(1L, from, to) } returns WorkResult.Success(Unit)
 
         viewModel.moveRecipe(1L, from, to)
         advanceUntilIdle()
 
         coVerify { mockRepository.updateRecipeDate(1L, from, to) }
-        verify { mockGetRecipesUseCase(from) }
+        assertEquals(to, viewModel.state.value.selectedDate)
+        assertEquals(displayedWeek, viewModel.state.value.weekDates)
+        assertEquals(listOf(recipe), viewModel.state.value.recipesForSelectedDay)
     }
 
     @Test

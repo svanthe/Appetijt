@@ -25,6 +25,7 @@ import com.svantheemsche.appetijt.domain.model.WorkResult
 import com.svantheemsche.appetijt.domain.repository.MealPlanRepository
 import com.svantheemsche.appetijt.domain.usecase.AddSharedRecipeUseCase
 import com.svantheemsche.appetijt.domain.usecase.GetRecipesForDateUseCase
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,31 +54,13 @@ class MainViewModel(
     val state: StateFlow<AppetijtState> = _state
 
     private var displayedWeekStart: LocalDate = LocalDate.now()
+    private var selectedDayJob: Job? = null
 
     init {
-        loadWeekState()
+        val weekDates = (0 until 7).map { displayedWeekStart.plusDays(it.toLong()) }
+        _state.update { it.copy(weekDates = weekDates) }
+        selectDay(displayedWeekStart)
         loadLibrary()
-    }
-
-    private fun loadWeekState() {
-        val today = LocalDate.now()
-        displayedWeekStart = today
-        val weekDates = (0 until 7).map { today.plusDays(it.toLong()) }
-
-        _state.update { currentState ->
-            currentState.copy(
-                weekDates = weekDates,
-                selectedDate = today,
-                isLoading = true,
-                errorMessage = null
-            )
-        }
-
-        viewModelScope.launch {
-            getRecipesForDateUseCase(today).collect { recipes ->
-                _state.update { it.copy(recipesForSelectedDay = recipes, isLoading = false) }
-            }
-        }
     }
 
     fun shiftWeeks(weeks: Long) {
@@ -91,6 +74,7 @@ class MainViewModel(
     }
 
     fun selectDay(date: LocalDate) {
+        selectedDayJob?.cancel()
         _state.update { currentState ->
             currentState.copy(
                 selectedDate = date,
@@ -99,7 +83,7 @@ class MainViewModel(
             )
         }
 
-        viewModelScope.launch {
+        selectedDayJob = viewModelScope.launch {
             getRecipesForDateUseCase(date).collect { recipes ->
                 _state.update { it.copy(recipesForSelectedDay = recipes, isLoading = false) }
             }
@@ -137,12 +121,14 @@ class MainViewModel(
     fun moveRecipe(recipeId: Long, fromDate: LocalDate, toDate: LocalDate) {
         viewModelScope.launch {
             val result = mealPlanRepository.updateRecipeDate(recipeId, fromDate, toDate)
-            if (result is WorkResult.Success) {
-                selectDay(fromDate) // Refresh current view
+            when (result) {
+                is WorkResult.Success -> selectDay(toDate)
+                is WorkResult.Failure -> {
+                    _state.update { it.copy(errorMessage = result.message ?: "Failed to move recipe") }
+                }
             }
         }
     }
-
     fun searchLibrary(query: String) {
         _state.update { it.copy(librarySearchQuery = query) }
         loadLibrary()

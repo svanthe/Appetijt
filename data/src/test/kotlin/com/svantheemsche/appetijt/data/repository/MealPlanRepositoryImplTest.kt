@@ -160,6 +160,7 @@ class MealPlanRepositoryImplTest {
         // Given
         val from = LocalDate.now()
         val to = from.plusDays(1)
+        coEvery { mealEntryDao.recipeExistsOnDate(1L, to) } returns false
         coEvery { mealEntryDao.updateMealEntryDate(1L, from, to) } returns 1
 
         // When

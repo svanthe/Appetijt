@@ -36,4 +36,7 @@ interface MealPlanRepository {
     fun getAllUniqueRecipes(): Flow<List<Recipe>>
     fun searchInLibrary(query: String): Flow<List<Recipe>>
     suspend fun addRecipeToDate(recipe: Recipe, date: LocalDate): WorkResult<Unit>
+    
+    // Check if recipe already exists on a specific date
+    suspend fun recipeExistsOnDate(recipeId: Long, date: LocalDate): Boolean
 }
