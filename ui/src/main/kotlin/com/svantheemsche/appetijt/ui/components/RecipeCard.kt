@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.testTag
 import coil.compose.SubcomposeAsyncImage
 import com.svantheemsche.appetijt.data.utils.HtmlSanitizer
 import com.svantheemsche.appetijt.domain.model.Recipe
@@ -64,7 +65,8 @@ fun RecipeCard(
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
-            ),
+            )
+            .testTag("recipe_card_${recipe.id}"),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.outlinedCardColors(
             containerColor = MaterialTheme.colorScheme.surface,

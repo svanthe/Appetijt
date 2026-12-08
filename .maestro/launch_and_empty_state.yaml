@@ -1,0 +1,9 @@
+appId: com.svantheemsche.appetijt
+---
+- launchApp
+- assertVisible: "Appetijt"
+- assertVisible: "'t Archief"
+- assertVisible: "No recipes planned for this day."
+- extendedWaitUntil:
+    visible: "No recipes planned for this day."
+    timeout: 10000

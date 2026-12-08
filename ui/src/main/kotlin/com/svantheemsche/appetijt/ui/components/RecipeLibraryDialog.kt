@@ -80,7 +80,7 @@ fun RecipeLibraryDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                         ) 
                     },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search recipes", tint = MaterialTheme.colorScheme.primary) },
                     singleLine = true
                 )
                 
@@ -109,7 +109,10 @@ fun RecipeLibraryDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("library_close_button")
+            ) {
                 Text(
                     "Close",
                     style = MaterialTheme.typography.labelLarge,

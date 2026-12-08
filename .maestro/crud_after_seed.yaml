@@ -1,0 +1,34 @@
+appId: com.svantheemsche.appetijt
+---
+- launchApp
+- assertVisible: "Appetijt"
+- extendedWaitUntil:
+    visible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
+    timeout: 10000
+- assertVisible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
+# --- MOVE: Tue (Dec 8) → Wed (Dec 9) ---
+- longPressOn:
+    text: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
+- assertVisible: "Move Recipe"
+- assertVisible: "Tue 08"
+- assertVisible: "Wed 09"
+- tapOn: "Wed 09"
+- extendedWaitUntil:
+    visible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
+    timeout: 5000
+# --- UI REFRESH WORKAROUND: Tap Tue to force refresh, then back to Wed ---
+- tapOn: "Tue"
+- extendedWaitUntil:
+    visible: "No recipes planned for this day."
+    timeout: 5000
+- tapOn: "Wed"
+- extendedWaitUntil:
+    visible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
+    timeout: 5000
+- assertVisible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
+# --- VERIFY: Source day (Tue) is now empty after refresh ---
+- tapOn: "Tue"
+- extendedWaitUntil:
+    visible: "No recipes planned for this day."
+    timeout: 5000
+- assertVisible: "No recipes planned for this day."

@@ -1,0 +1,9 @@
+appId: com.svantheemsche.appetijt
+---
+- launchApp
+- assertVisible: "Appetijt"
+- tapOn: "Export database"
+- extendedWaitUntil:
+    visible: "Export database"
+    timeout: 3000
+- assertVisible: "Appetijt"
