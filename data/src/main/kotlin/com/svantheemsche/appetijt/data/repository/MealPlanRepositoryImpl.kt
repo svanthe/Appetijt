@@ -134,6 +134,14 @@ class MealPlanRepositoryImpl(
 
     override suspend fun updateRecipeDate(recipeId: Long, fromDate: LocalDate, toDate: LocalDate): WorkResult<Unit> {
         return try {
+            // Check if recipe already exists on target date
+            if (recipeExistsOnDate(recipeId, toDate)) {
+                return WorkResult.Failure(
+                    ErrorCodes.DATABASE_ERROR,
+                    "Recipe already exists on target date"
+                )
+            }
+            
             val rows = mealEntryDao.updateMealEntryDate(recipeId, fromDate, toDate)
             if (rows > 0) WorkResult.Success(Unit) 
             else WorkResult.Failure(ErrorCodes.DATABASE_ERROR, "Recipe entry not found for the given date")
@@ -144,6 +152,10 @@ class MealPlanRepositoryImpl(
 
     override fun hasRecipesForDate(date: LocalDate): Flow<Boolean> {
         return mealEntryDao.hasEntriesForDate(date)
+    }
+
+    override suspend fun recipeExistsOnDate(recipeId: Long, date: LocalDate): Boolean {
+        return mealEntryDao.recipeExistsOnDate(recipeId, date)
     }
 
     override fun getAllUniqueRecipes(): Flow<List<Recipe>> {

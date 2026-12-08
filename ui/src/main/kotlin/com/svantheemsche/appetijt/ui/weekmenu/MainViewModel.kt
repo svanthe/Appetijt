@@ -134,15 +134,20 @@ class MainViewModel(
         }
     }
 
-    fun moveRecipe(recipeId: Long, fromDate: LocalDate, toDate: LocalDate) {
+                fun moveRecipe(recipeId: Long, fromDate: LocalDate, toDate: LocalDate) {
         viewModelScope.launch {
             val result = mealPlanRepository.updateRecipeDate(recipeId, fromDate, toDate)
-            if (result is WorkResult.Success) {
-                selectDay(fromDate) // Refresh current view
+            when (result) {
+                is WorkResult.Success -> {
+                    selectDay(toDate)  // Refresh target date view
+                    loadWeekState() // Refresh week view to show updated planned dates
+                }
+                is WorkResult.Failure -> {
+                    _state.update { it.copy(errorMessage = result.message ?: "Failed to move recipe") }
+                }
             }
         }
     }
-
     fun searchLibrary(query: String) {
         _state.update { it.copy(librarySearchQuery = query) }
         loadLibrary()
