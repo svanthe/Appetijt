@@ -20,10 +20,12 @@ package com.svantheemsche.appetijt
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +38,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.svantheemsche.appetijt.data.export.DatabaseExporter
 import com.svantheemsche.appetijt.data.local.AppetijtDatabase
 import com.svantheemsche.appetijt.data.repository.MealPlanRepositoryImpl
 import com.svantheemsche.appetijt.data.scraper.RecipeScraper
@@ -58,6 +61,13 @@ class MainActivity : ComponentActivity() {
 
     lateinit var repository: MealPlanRepository
     private lateinit var mainViewModel: MainViewModel
+    internal lateinit var databaseExporter: DatabaseExporter
+
+    private val createDocumentLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/x-sqlite3")) { uri: Uri? ->
+        uri?.let {
+            mainViewModel.exportDatabase(it)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,7 +83,8 @@ class MainActivity : ComponentActivity() {
                     getRecipesForDateUseCase = GetRecipesForDateUseCase(repository),
                     addSharedRecipeUseCase = AddSharedRecipeUseCase(repository),
                     getLibraryRecipesUseCase = GetLibraryRecipesUseCase(repository),
-                    addLibraryRecipeToDateUseCase = AddLibraryRecipeToDateUseCase(repository)
+                    addLibraryRecipeToDateUseCase = AddLibraryRecipeToDateUseCase(repository),
+                    databaseExporter = databaseExporter
                 ) as T
             }
         })[MainViewModel::class.java]
@@ -84,7 +95,10 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    WeekMenuScreen(viewModel = mainViewModel)
+                    WeekMenuScreen(
+                        viewModel = mainViewModel,
+                        onExport = { triggerDatabaseExport() }
+                    )
                 }
             }
         }
@@ -133,7 +147,12 @@ class MainActivity : ComponentActivity() {
                 scraper = RecipeScraper(),
                 extractor = SharedTextUrlExtractor()
             )
+            databaseExporter = DatabaseExporter(database, applicationContext)
         }
+    }
+
+    fun triggerDatabaseExport() {
+        createDocumentLauncher.launch("appetijt_backup_${System.currentTimeMillis()}.db")
     }
 
     fun handleShareIntent(intent: Intent) {

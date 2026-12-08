@@ -20,6 +20,7 @@ package com.svantheemsche.appetijt.ui.weekmenu
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.svantheemsche.appetijt.data.export.DatabaseExporter
 import com.svantheemsche.appetijt.domain.model.Recipe
 import com.svantheemsche.appetijt.domain.model.WorkResult
 import com.svantheemsche.appetijt.domain.repository.MealPlanRepository
@@ -47,7 +48,8 @@ class MainViewModel(
     private val getRecipesForDateUseCase: GetRecipesForDateUseCase,
     private val addSharedRecipeUseCase: AddSharedRecipeUseCase,
     private val getLibraryRecipesUseCase: com.svantheemsche.appetijt.domain.usecase.GetLibraryRecipesUseCase,
-    private val addLibraryRecipeToDateUseCase: com.svantheemsche.appetijt.domain.usecase.AddLibraryRecipeToDateUseCase
+    private val addLibraryRecipeToDateUseCase: com.svantheemsche.appetijt.domain.usecase.AddLibraryRecipeToDateUseCase,
+    private val databaseExporter: DatabaseExporter
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(AppetijtState())
@@ -152,6 +154,17 @@ class MainViewModel(
                 }
             } else if (result is WorkResult.Failure) {
                 _state.update { it.copy(errorMessage = result.message) }
+            }
+        }
+    }
+
+    fun exportDatabase(uri: android.net.Uri) {
+        _state.update { it.copy(isLoading = true, errorMessage = null) }
+        viewModelScope.launch {
+            val success = databaseExporter.exportToUri(uri)
+            _state.update { it.copy(isLoading = false) }
+            if (!success) {
+                _state.update { it.copy(errorMessage = "Failed to export database") }
             }
         }
     }

@@ -1,6 +1,7 @@
 package com.svantheemsche.appetijt
 
 import android.content.Intent
+import com.svantheemsche.appetijt.data.export.DatabaseExporter
 import com.svantheemsche.appetijt.domain.model.ErrorCodes
 import com.svantheemsche.appetijt.domain.model.WorkResult
 import com.svantheemsche.appetijt.domain.repository.MealPlanRepository
@@ -21,6 +22,7 @@ class MainActivityTest {
 
     // Mock dependencies
     private val mockRepository: MealPlanRepository = mockk()
+    private val mockDatabaseExporter: DatabaseExporter = mockk()
 
     private lateinit var activity: MainActivity
 
@@ -30,8 +32,9 @@ class MainActivityTest {
         val controller = Robolectric.buildActivity(MainActivity::class.java)
         activity = controller.get()
         
-        // Inject the mock repository before onCreate runs
+        // Inject the mock repository and exporter before onCreate runs
         activity.repository = mockRepository
+        activity.databaseExporter = mockDatabaseExporter
         
         // Now call create, which will trigger ViewModel initialization with our mock
         controller.create()

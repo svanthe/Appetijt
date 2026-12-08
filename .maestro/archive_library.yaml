@@ -1,0 +1,10 @@
+appId: com.svantheemsche.appetijt
+---
+- launchApp
+- assertVisible: "Appetijt"
+- tapOn: "'t Archief"
+- assertVisible: "Culinair archief"
+- assertVisible: "Overzicht van al mijn recepten"
+- assertVisible: "Search your history..."
+- tapOn: "Close"
+- assertVisible: "Appetijt"

@@ -1,0 +1,28 @@
+appId: com.svantheemsche.appetijt
+---
+- launchApp:
+    stopApp: false
+- assertVisible: "Appetijt"
+- extendedWaitUntil:
+    visible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
+    timeout: 30000
+- assertVisible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
+# --- MOVE: today to tomorrow ---
+- longPressOn:
+    text: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
+- assertVisible: "Move Recipe"
+- assertVisible: "${SOURCE_LABEL || 'Tue 08'}"
+- assertVisible: "${TARGET_LABEL || 'Wed 09'}"
+- tapOn: "${TARGET_LABEL || 'Wed 09'}"
+# --- VERIFY: the recipe is present on the target day ---
+- tapOn: "${TARGET_DAY || 'Wed'}"
+- extendedWaitUntil:
+    visible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
+    timeout: 5000
+- assertVisible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
+# --- VERIFY: the source day remains empty ---
+- tapOn: "${SOURCE_DAY || 'Tue'}"
+- extendedWaitUntil:
+    visible: "No recipes planned for this day."
+    timeout: 5000
+- assertVisible: "No recipes planned for this day."

@@ -41,6 +41,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -61,6 +62,7 @@ import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -83,7 +85,8 @@ import java.util.Locale
 
 @Composable
 fun WeekMenuScreen(
-    viewModel: MainViewModel
+    viewModel: MainViewModel,
+    onExport: () -> Unit = {}
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val plannedDates by viewModel.getPlannedDatesFlow().collectAsState(initial = emptySet())
@@ -117,11 +120,12 @@ fun WeekMenuScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(
                             onClick = { showLibraryDialog = true },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.testTag("archive_button")
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.List,
-                                contentDescription = null,
+                                contentDescription = "Open recipe archive",
                                 modifier = Modifier.size(18.dp),
                                 tint = MaterialTheme.colorScheme.primary
                             )
@@ -135,9 +139,22 @@ fun WeekMenuScreen(
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = currentMonthLabel,
+                            modifier = Modifier.weight(1f, fill = false),
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        IconButton(
+                            onClick = onExport,
+                            modifier = Modifier.testTag("export_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Download,
+                                contentDescription = "Export database",
+                                modifier = Modifier.size(24.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
                 
@@ -146,7 +163,10 @@ fun WeekMenuScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
                 ) {
-                    IconButton(onClick = { viewModel.shiftWeeks(-1) }) {
+                    IconButton(
+                        onClick = { viewModel.shiftWeeks(-1) },
+                        modifier = Modifier.testTag("prev_week_button")
+                    ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft, 
                             contentDescription = "Previous Week"
@@ -166,7 +186,10 @@ fun WeekMenuScreen(
                         )
                     }
 
-                    IconButton(onClick = { viewModel.shiftWeeks(1) }) {
+                    IconButton(
+                        onClick = { viewModel.shiftWeeks(1) },
+                        modifier = Modifier.testTag("next_week_button")
+                    ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight, 
                             contentDescription = "Next Week"
@@ -179,7 +202,8 @@ fun WeekMenuScreen(
             FloatingActionButton(
                 onClick = { showAddDialog = true },
                 containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.testTag("add_recipe_fab")
             ) {
                 Icon(Icons.Default.Add, contentDescription = "Add Recipe")
             }
@@ -261,12 +285,16 @@ fun QuickShiftDialog(
         onDismissRequest = onDismiss,
         title = { Text("Move Recipe") },
         text = {
+            val dayFormatter = DateTimeFormatter.ofPattern("EEE_dd")
             Column {
                 Text("Move ${recipe.title} to another day this week:")
                 Spacer(modifier = Modifier.padding(vertical = 8.dp))
                 LazyRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
                     items(availableDates) { date ->
-                        Button(onClick = { onConfirm(date) }) {
+                        Button(
+                            onClick = { onConfirm(date) },
+                            modifier = Modifier.testTag("shift_dialog_day_${date.format(dayFormatter)}")
+                        ) {
                             Text(date.format(DateTimeFormatter.ofPattern("EEE dd")))
                         }
                     }
@@ -274,7 +302,10 @@ fun QuickShiftDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("shift_dialog_cancel_button")
+            ) { Text("Cancel") }
         }
     )
 }
@@ -297,7 +328,9 @@ fun AddRecipeDialog(
                     value = url,
                     onValueChange = { url = it },
                     label = { Text("Recipe URL") },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("add_recipe_url_field"),
                     singleLine = true
                 )
             }
@@ -305,13 +338,17 @@ fun AddRecipeDialog(
         confirmButton = {
             Button(
                 onClick = { onConfirm(url) },
-                enabled = url.isNotBlank()
+                enabled = url.isNotBlank(),
+                modifier = Modifier.testTag("add_recipe_confirm_button")
             ) {
                 Text("Add")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("add_recipe_cancel_button")
+            ) {
                 Text("Cancel")
             }
         }
@@ -335,10 +372,13 @@ fun WeekDaySelector(
         items(dates) { date ->
             val isSelected = date == selectedDate
             val isPlanned = plannedDates.contains(date)
+            val dayLabel = date.format(dayFormatter)
+            val dateLabel = date.format(dateFormatter)
             Column(
                 modifier = Modifier
                     .padding(horizontal = 8.dp, vertical = 8.dp)
-                    .clickable { onDateSelected(date) },
+                    .clickable { onDateSelected(date) }
+                    .testTag("day_selector_$dayLabel$dateLabel"),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
@@ -391,14 +431,21 @@ fun RecipeList(
                 Text(
                     text = errorMessage,
                     color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(bottom = 16.dp)
+                    modifier = Modifier
+                        .padding(bottom = 16.dp)
+                        .testTag("error_message")
                 )
             }
         }
 
         if (recipes.isEmpty()) {
             item {
-                Box(modifier = Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .fillParentMaxSize()
+                        .testTag("empty_state_text"),
+                    contentAlignment = Alignment.Center
+                ) {
                     Text(text = "No recipes planned for this day.")
                 }
             }
