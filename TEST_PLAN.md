@@ -93,11 +93,17 @@
 | 1 | Tap download icon → system file picker → choose location | `DatabaseExporter.exportToUri` returns true; .db file written |
 | 2 | Open exported .db with SQLite browser | Tables: `recipes`, `meal_plan`; data intact |
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:92bde00872181f90c19d4975a30ca67e3152d8c731241bbf8a570e9a576a97fd -->
+
 #### F. Theme & Persistence
 | # | Steps | Expected |
 |---|-------|----------|
 | 1 | Toggle system dark/light mode | App follows system (default) |
-| 2 | Force-close app → reopen | Selected week, selected day, library search query restored via StateFlow |
+| 2 | Force-stop app → reopen | The displayed week starts at today, today is selected, and the library search query is empty |
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 #### G. Edge Cases / Stress
 | # | Steps | Expected |

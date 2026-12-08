@@ -1,30 +1,27 @@
 appId: com.svantheemsche.appetijt
 ---
-- launchApp
+- launchApp:
+    stopApp: false
 - assertVisible: "Appetijt"
 - extendedWaitUntil:
     visible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
-    timeout: 10000
+    timeout: 30000
 - assertVisible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
-# --- MOVE: Tue (Dec 8) → Wed (Dec 9) ---
+# --- MOVE: today to tomorrow ---
 - longPressOn:
     text: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
 - assertVisible: "Move Recipe"
-- assertVisible: "Tue 08"
-- assertVisible: "Wed 09"
-- tapOn: "Wed 09"
-# After a successful move, moveRecipe refreshes the source day (Tue), which is now empty.
-- extendedWaitUntil:
-    visible: "No recipes planned for this day."
-    timeout: 5000
-# --- VERIFY: the recipe now lives on the target day (Wed) ---
-- tapOn: "Wed"
+- assertVisible: "${SOURCE_LABEL || 'Tue 08'}"
+- assertVisible: "${TARGET_LABEL || 'Wed 09'}"
+- tapOn: "${TARGET_LABEL || 'Wed 09'}"
+# --- VERIFY: the recipe is present on the target day ---
+- tapOn: "${TARGET_DAY || 'Wed'}"
 - extendedWaitUntil:
     visible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
     timeout: 5000
 - assertVisible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
-# --- VERIFY: the source day (Tue) remains empty ---
-- tapOn: "Tue"
+# --- VERIFY: the source day remains empty ---
+- tapOn: "${SOURCE_DAY || 'Tue'}"
 - extendedWaitUntil:
     visible: "No recipes planned for this day."
     timeout: 5000

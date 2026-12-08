@@ -3,17 +3,17 @@ appId: com.svantheemsche.appetijt
 - launchApp
 - assertVisible: "Appetijt"
 - extendedWaitUntil:
-    visible: "Tue"
+    visible: "${SOURCE_DAY || 'Tue'}"
     timeout: 5000
-- tapOn: "Wed"
+- tapOn: "${TARGET_DAY || 'Wed'}"
 - extendedWaitUntil:
     visible: "No recipes planned for this day."
     timeout: 5000
-- tapOn: "Thu"
+- tapOn: "${THIRD_DAY || 'Thu'}"
 - extendedWaitUntil:
     visible: "No recipes planned for this day."
     timeout: 5000
-- tapOn: "Fri"
+- tapOn: "${FOURTH_DAY || 'Fri'}"
 - extendedWaitUntil:
     visible: "No recipes planned for this day."
     timeout: 5000

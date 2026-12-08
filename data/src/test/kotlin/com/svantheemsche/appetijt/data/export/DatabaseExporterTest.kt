@@ -1,23 +1,35 @@
 package com.svantheemsche.appetijt.data.export
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
+import androidx.room.Room
 import androidx.room.RoomDatabase
-import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.svantheemsche.appetijt.data.local.AppetijtDatabase
 import io.mockk.coEvery
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.SQLiteMode
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
-import timber.log.Timber
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 class DatabaseExporterTest {
@@ -36,7 +48,7 @@ class DatabaseExporterTest {
 
         val appContext = ApplicationProvider.getApplicationContext<Context>()
         testDbDir = File(appContext.cacheDir, "test_databases").apply { mkdirs() }
-        
+
         dbFile = File(testDbDir, "appetijt_database")
 
         // Create dummy database file
@@ -44,19 +56,7 @@ class DatabaseExporterTest {
 
         coEvery { mockContext.contentResolver } returns mockContentResolver
         coEvery { mockContext.getDatabasePath("appetijt_database") } returns dbFile
-        
-        // Mock the openHelper.writableDatabase
-        val mockDb = mockk<SupportSQLiteDatabase>(relaxed = true)
-        val mockCursor = mockk<android.database.Cursor>(relaxed = true)
-        coEvery { mockCursor.moveToFirst() } returns true
-        coEvery { mockCursor.getInt(0) } returns 0
-        coEvery { mockCursor.close() } returns Unit
-        coEvery { mockDb.query("PRAGMA wal_checkpoint(FULL)") } returns mockCursor
-        coEvery { mockDb.execSQL(any()) } returns Unit
-        coEvery { mockDatabase.openHelper.writableDatabase } returns mockDb
-        
-        // Mock getDatabasePath parent for snapshot
-        coEvery { mockContext.getDatabasePath(any()) } returns dbFile
+
         coEvery { mockContext.cacheDir } returns testDbDir
     }
 
@@ -64,31 +64,31 @@ class DatabaseExporterTest {
     fun `exportToUri writes database content to output stream`() = runTest {
         val outputUri = Uri.parse("file://${testDbDir}/exported.db")
         val outputFile = File(testDbDir, "exported.db")
-        
-        coEvery { mockContentResolver.openOutputStream(outputUri) } returns FileOutputStream(outputFile)
+
+        coEvery { mockContentResolver.openOutputStream(outputUri, "wt") } returns FileOutputStream(outputFile)
 
         // Use a test snapshot strategy that just copies the source file
         val testStrategy = TestSnapshotStrategy()
         val exporter = DatabaseExporter(mockDatabase, mockContext, testStrategy)
-        
+
         val result = exporter.exportToUri(outputUri)
 
         assertThat(result).isTrue()
         assertThat(outputFile.exists()).isTrue()
         assertThat(outputFile.readText()).isEqualTo("test db content")
-        
+
         // Verify the output stream was opened
-        verify { mockContentResolver.openOutputStream(outputUri) }
+        verify { mockContentResolver.openOutputStream(outputUri, "wt") }
     }
 
     @Test
     fun `exportToUri returns false on exception`() = runTest {
         val outputUri = Uri.parse("file:///invalid/path/exported.db")
-        
-        coEvery { mockContentResolver.openOutputStream(outputUri) } throws IOException("Permission denied")
 
-        val exporter = DatabaseExporter(mockDatabase, mockContext)
-        
+        coEvery { mockContentResolver.openOutputStream(outputUri, "wt") } throws IOException("Permission denied")
+
+        val exporter = DatabaseExporter(mockDatabase, mockContext, TestSnapshotStrategy())
+
         val result = exporter.exportToUri(outputUri)
 
         assertThat(result).isFalse()
@@ -97,60 +97,116 @@ class DatabaseExporterTest {
     @Test
     fun `exportToUri returns false when output stream is null`() = runTest {
         val outputUri = Uri.parse("file://${testDbDir}/exported.db")
-        
-        coEvery { mockContentResolver.openOutputStream(outputUri) } returns null
 
-        val exporter = DatabaseExporter(mockDatabase, mockContext)
-        
+        coEvery { mockContentResolver.openOutputStream(outputUri, "wt") } returns null
+
+        val exporter = DatabaseExporter(mockDatabase, mockContext, TestSnapshotStrategy())
+
         val result = exporter.exportToUri(outputUri)
 
         assertThat(result).isFalse()
     }
 
     @Test
-    fun `exportToUri fails when WAL checkpoint is incomplete`() = runTest {
-        val outputUri = Uri.parse("file://${testDbDir}/exported.db")
-        val outputFile = File(testDbDir, "exported.db")
-        
-        coEvery { mockContentResolver.openOutputStream(outputUri) } returns FileOutputStream(outputFile)
-        
-        // Create a test strategy that uses checkpoint logic and fails on incomplete checkpoint
-        val incompleteMockDatabase = mockk<RoomDatabase>(relaxed = true)
-        val incompleteMockDb = mockk<SupportSQLiteDatabase>(relaxed = true)
-        val incompleteMockCursor = mockk<android.database.Cursor>(relaxed = true)
-        coEvery { incompleteMockCursor.moveToFirst() } returns true
-        coEvery { incompleteMockCursor.getInt(0) } returns 1  // Incomplete checkpoint
-        coEvery { incompleteMockCursor.close() } returns Unit
-        coEvery { incompleteMockDb.query("PRAGMA wal_checkpoint(FULL)") } returns incompleteMockCursor
-        coEvery { incompleteMockDb.execSQL(any()) } returns Unit
-        coEvery { incompleteMockDatabase.openHelper.writableDatabase } returns incompleteMockDb
-        
-        // Use a test strategy that directly tests checkpoint logic
-        val strategy = IncompleteCheckpointTestStrategy(incompleteMockDatabase)
-        val exporter = DatabaseExporter(incompleteMockDatabase, mockContext, strategy)
-        
-        val result = exporter.exportToUri(outputUri)
+    fun `exportToUri removes a partial snapshot without opening the destination`() = runTest {
+        val uri = Uri.parse("file://${testDbDir}/exported.db")
+        lateinit var partialSnapshot: File
+        val failingStrategy = object : SnapshotStrategy {
+            override fun createSnapshot(sourceDb: File, targetSnapshot: File) {
+                partialSnapshot = targetSnapshot
+                targetSnapshot.writeText("partial snapshot")
+                throw IOException("Snapshot failed")
+            }
+        }
+        val exporter = DatabaseExporter(mockDatabase, mockContext, failingStrategy)
 
-        assertThat(result).isFalse()
-        // Verify that checkpoint was checked (getInt(0) was read)
-        verify { incompleteMockCursor.getInt(0) }
+        assertThat(exporter.exportToUri(uri)).isFalse()
+        assertThat(partialSnapshot.exists()).isFalse()
+        verify(exactly = 0) { mockContentResolver.openOutputStream(uri, "wt") }
     }
 
     @Test
-    fun `exportToUri deletes snapshot file after export`() = runTest {
-        val outputUri = Uri.parse("file://${testDbDir}/exported.db")
+    @Config(sdk = [29, 33])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `production snapshot contains committed WAL data and the Room schema`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
         val outputFile = File(testDbDir, "exported.db")
-        
-        coEvery { mockContentResolver.openOutputStream(outputUri) } returns FileOutputStream(outputFile)
+        val uri = Uri.fromFile(outputFile)
+        coEvery { mockContentResolver.openOutputStream(uri, "wt") } answers { FileOutputStream(outputFile) }
 
-        val testStrategy = TestSnapshotStrategy()
-        val exporter = DatabaseExporter(mockDatabase, mockContext, testStrategy)
-        
-        val result = exporter.exportToUri(outputUri)
+        val room = Room.databaseBuilder(context, AppetijtDatabase::class.java, "export-source.db")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            val source = room.openHelper.writableDatabase
+            source.execSQL("INSERT INTO recipes (id, url, title) VALUES (7, 'https://example.com', 'Merguez')")
+            source.execSQL("INSERT INTO meal_plan (date, recipeId) VALUES ('2026-12-08', 7)")
+            source.execSQL("INSERT INTO recipes (id, url, title) VALUES (12, 'https://example.com', 'Deleted')")
+            source.execSQL("DELETE FROM recipes WHERE id = 12")
+            assertThat(File(source.path + "-wal").length()).isGreaterThan(0L)
 
-        assertThat(result).isTrue()
-        // Snapshot file should be deleted (it's in cacheDir with timestamp name)
-        // We can't easily verify the exact file, but we verify no exception occurs
+            assertThat(DatabaseExporter(room, mockContext).exportToUri(uri)).isTrue()
+        } finally {
+            room.close()
+        }
+
+        SQLiteDatabase.openDatabase(outputFile.path, null, SQLiteDatabase.OPEN_READONLY).use { exported ->
+            assertThat(exported.version).isEqualTo(1)
+            exported.rawQuery("PRAGMA integrity_check", null).use {
+                assertThat(it.moveToFirst()).isTrue()
+                assertThat(it.getString(0)).isEqualTo("ok")
+            }
+            exported.rawQuery("SELECT title FROM recipes JOIN meal_plan ON recipes.id = meal_plan.recipeId", null).use {
+                assertThat(it.moveToFirst()).isTrue()
+                assertThat(it.getString(0)).isEqualTo("Merguez")
+                assertThat(it.moveToNext()).isFalse()
+            }
+            exported.rawQuery("SELECT seq FROM sqlite_sequence WHERE name = 'recipes'", null).use {
+                assertThat(it.moveToFirst()).isTrue()
+                assertThat(it.getLong(0)).isEqualTo(12)
+            }
+        }
+    }
+
+    @Test
+    fun `exports wait for the previous destination to close even across exporter instances`() = runTest {
+        val firstUri = Uri.parse("content://test/first")
+        val secondUri = Uri.parse("content://test/second")
+        val firstClosing = CompletableDeferred<Unit>()
+        val allowFirstClose = CountDownLatch(1)
+        val secondStarted = CompletableDeferred<Unit>()
+        coEvery { mockContentResolver.openOutputStream(firstUri, "wt") } returns
+            object : ByteArrayOutputStream() {
+                override fun close() {
+                    firstClosing.complete(Unit)
+                    check(allowFirstClose.await(5, TimeUnit.SECONDS))
+                    throw IOException("Provider could not finish writing")
+                }
+            }
+        coEvery { mockContentResolver.openOutputStream(secondUri, "wt") } returns ByteArrayOutputStream()
+        val firstExporter = DatabaseExporter(mockDatabase, mockContext, TestSnapshotStrategy())
+        val secondExporter = DatabaseExporter(mockDatabase, mockContext, object : SnapshotStrategy {
+            override fun createSnapshot(sourceDb: File, targetSnapshot: File) {
+                secondStarted.complete(Unit)
+                TestSnapshotStrategy().createSnapshot(sourceDb, targetSnapshot)
+            }
+        })
+
+        val first = async { firstExporter.exportToUri(firstUri) }
+        firstClosing.await()
+        val second = async(start = CoroutineStart.UNDISPATCHED) { secondExporter.exportToUri(secondUri) }
+        try {
+            val startedDuringClose = withContext(Dispatchers.Default) {
+                withTimeoutOrNull(250) { secondStarted.await() }
+            }
+            assertThat(startedDuringClose).isNull()
+            assertThat(first.isCompleted).isFalse()
+        } finally {
+            allowFirstClose.countDown()
+        }
+        assertThat(first.await()).isFalse()
+        assertThat(second.await()).isTrue()
+        assertThat(testDbDir.listFiles().orEmpty().none { it.name.startsWith("appetijt_database_snapshot_") }).isTrue()
     }
 
     /**
@@ -165,55 +221,6 @@ class DatabaseExporterTest {
             }
             java.io.FileInputStream(sourceDb).use { input ->
                 java.io.FileOutputStream(targetSnapshot).use { output ->
-                    input.copyTo(output)
-                }
-            }
-        }
-    }
-
-    /**
-     * Test strategy that simulates incomplete WAL checkpoint.
-     * Used to test the checkpoint validation logic.
-     */
-    private class IncompleteCheckpointTestStrategy(
-        private val database: RoomDatabase
-    ) : SnapshotStrategy {
-        override fun createSnapshot(sourceDb: File, targetSnapshot: File) {
-            val db = database.openHelper.writableDatabase
-            try {
-                db.query("PRAGMA locking_mode=EXCLUSIVE").use { it.moveToFirst() }
-                
-                val result = checkpointWal(db)
-                if (result != 0) {
-                    throw IllegalStateException("WAL checkpoint incomplete (result=$result)")
-                }
-                copyFile(sourceDb, targetSnapshot)
-            } finally {
-                try {
-                    db.query("PRAGMA locking_mode=NORMAL").use { it.moveToFirst() }
-                } catch (e: Exception) {
-                    Timber.w(e, "Failed to reset locking mode")
-                }
-            }
-        }
-
-        private fun checkpointWal(db: SupportSQLiteDatabase): Int {
-            var result = -1
-            db.query("PRAGMA wal_checkpoint(FULL)").use { cursor: android.database.Cursor ->
-                if (cursor.moveToFirst()) {
-                    result = cursor.getInt(0)
-                }
-            }
-            Timber.d("WAL checkpoint result: $result")
-            return result
-        }
-
-        private fun copyFile(source: File, target: File) {
-            if (!source.exists()) {
-                throw IllegalStateException("Source file does not exist: ${source.absolutePath}")
-            }
-            java.io.FileInputStream(source).use { input ->
-                java.io.FileOutputStream(target).use { output ->
                     input.copyTo(output)
                 }
             }

@@ -1,7 +1,14 @@
 # Bug Report: Room Database Migration Missing (v2 → v1)
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c7d4afc9fe369e8fd5ef8333d46212eb3004f537c2d309c1a823b6082c8a352b -->
+
 ## Summary
-App crashes on launch with `IllegalStateException: A migration from 2 to 1 was required but not found` when running on a clean install with an existing database at version 2.
+
+The affected build crashes on launch with `IllegalStateException: A migration from 2 to 1 was required but not found` when an existing version 2 database is retained.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Environment
 - **App**: com.svantheemsche.appetijt (Appetijt)
@@ -27,56 +34,43 @@ E AndroidRuntime:     at androidx.room.RoomDatabase.query(RoomDatabase.kt:480)
 E AndroidRuntime:     at androidx.room.CoroutinesRoom$Companion$createFlow$1$1$1.invokeSuspend(CoroutinesRoom.kt:129)
 ```
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:9b22f6b541134faa075e4c9aa0c05feec7fdfc7b330fc04c24f2428e4d4f2638 -->
+
 ## Root Cause
-The Room database schema version is **2** on the device (from a previous install of the `feature/phase1-database-export` branch), but the `master` branch code defines the database at **version 1**. Room requires an explicit migration path for downgrades (v2 → v1), which is not provided.
+
+The device already held a Room database with schema version **2**. Debug build `72eee9b` opens that database as **version 1** and does not register a downgrade migration.
 
 ## Files Involved
-- `data/src/main/kotlin/com/svantheemsche/appetijt/data/local/AppetijtDatabase.kt` — defines database version
+
+- `data/src/main/kotlin/com/svantheemsche/appetijt/data/local/AppetijtDatabase.kt` defines the schema version and registers migrations.
 
 ## Reproduction Steps
-1. Install app from `feature/database-export` branch (database version 2 — includes grocery entities)
-2. Run app, create some data
-3. Switch to `master` branch (database version 1)
-4. Build and install debug APK
-5. Launch app → crash on `MainActivity.onCreate()`
+
+1. Use a test device with an existing `appetijt_database` whose SQLite `PRAGMA user_version` is `2`. The APK that produced the original database was not recorded. No checked-in revision of `AppetijtDatabase.kt` in the available branch history declares version 2.
+2. Install the debug APK built from `72eee9b` over the existing app with the same package ID and signing key. Keep its app data.
+3. Launch Appetijt and open the database. Room reports that a migration from version 2 to 1 is required.
+
+A clean install of `72eee9b` creates a version 1 database and does not reproduce this crash.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Impact
 - **Severity**: Critical (app crashes on launch)
 - **Affects**: Any user downgrading from a version with higher DB schema version
 - **Blocker**: Prevents testing on `master` branch after using feature branches
 
-## Suggested Fixes
+<!-- coderabbit-ai-generated:v1 -->
 
-### Option 1: Add Migration (Recommended)
-Add a migration from v2 → v1 in `AppetijtDatabase.kt`:
-```kotlin
-val MIGRATION_2_1 = object : Migration(2, 1) {
-    override fun migrate(database: SupportSQLiteDatabase) {
-        // Handle schema changes from v2 to v1 (likely dropping columns/tables added in v2)
-    }
-}
-```
-
-### Option 2: Fallback to Destructive Migration (Development Only)
-Add `.fallbackToDestructiveMigration()` to RoomDatabase.Builder for debug builds:
-```kotlin
-Room.databaseBuilder(context, AppetijtDatabase::class.java, "appetijt_database")
-    .fallbackToDestructiveMigration() // Only for debug!
-    .addMigrations(MIGRATION_2_1)
-    .build()
-```
-
-### Option 3: Align Versions
-Ensure all branches use the same database version number, or always increment versions forward.
+<!-- coderabbit-ai-generated-section:v1:2be5fcaa973923df708bdd4c693d1f855a04a751802efb40d81a2c8cf9322ae2 -->
 
 ## Status
-- **Discovered**: 2026-12-08 during Maestro test setup
-- **Branch**: `master` (commit 72eee9b)
-- **Workaround**: Clear app data (`adb shell pm clear com.svantheemsche.appetijt`) before testing on `master`
 
-## Related
-- Room documentation: https://developer.android.com/training/data-storage/room/migrating-db-versions
-- Feature branch `feature/phase1-database-export` likely has DB version 2
+- **Fixed in**: `3197ce8` registers `MIGRATION_2_1` in the Room builder and drops the two tables attributed to the v2 schema, `purchase_log` and `grocery_items`.
+- **Affected build**: `master` debug APK at `72eee9b` with an existing version 2 database.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ---
 
