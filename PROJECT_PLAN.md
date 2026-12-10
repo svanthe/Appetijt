@@ -1,4 +1,4 @@
-# Appetijt — Project Plan (Revised 2026-12-08)
+# Appetijt — Project Plan (Revised 2026-12-10)
 
 ## Current State Summary
 
@@ -8,10 +8,33 @@
 - **Move Recipe Bug** — Fixed `selectDay(toDate)` + `loadWeekState()`, added `recipeExistsOnDate` check
 - **Maestro/QA Fixes** (PR #3) — All CodeRabbit findings addressed
 
-### 🔄 Phase 1.2: Import/Restore (NEXT PRIORITY)
-**Not yet implemented** — `DatabaseExporter.importFromUri(uri)`:
-- Close DB, delete WAL/SHM, copy via `ContentResolver.openInputStream`, clean WAL/SHM after
-- SAF `OpenDocument` + `*/*` (or `application/x-sqlite3`)
+### ✅ Phase 1.2: Import/Restore — **COMPLETED**
+**Implemented** — `DatabaseExporter.importFromUri(uri)`:
+- Validates database integrity (PRAGMA integrity_check)
+- Validates Appetijt schema (recipes, meal_plan tables)
+- Validates Room compatibility (user_version = 1, identity_hash from room_master_table)
+- Validates complete column structure (recipes, meal_plan tables)
+- All validation happens BEFORE closing original database
+- Atomic file replacement with proper recovery on failure
+- Temp file cleanup in finally block
+
+- UI Integration:
+  - Hamburger menu with Export/Import options
+  - Import uses GetContent with */* MIME type
+  - Export uses CreateDocument with application/x-sqlite3
+
+- ViewModel Integration:
+  - suspend importDatabase(uri) with proper async handling
+  - onImportSuccess callback surviving activity recreation
+  - updateDependencies() recreates all use cases after import
+  - Library job tracking with proper cancellation
+
+- Error Handling & Recovery:
+  - Validation happens BEFORE closing original database
+  - Atomic file replacement with renameTo()
+  - Recovery on rename failure (reopens original DB)
+  - Temp file cleanup in finally block
+  - Comprehensive logging for debugging
 
 ---
 
