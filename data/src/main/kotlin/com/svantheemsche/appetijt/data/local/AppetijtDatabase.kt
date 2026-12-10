@@ -43,6 +43,11 @@ abstract class AppetijtDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AppetijtDatabase? = null
 
+        /** Resets the cached database instance. Call after restoring a database file. */
+        fun clearInstance() {
+            INSTANCE = null
+        }
+
         // Migration from v2 to v1 (downgrade) - drops tables added in v2
         private val MIGRATION_2_1 = object : Migration(2, 1) {
             override fun migrate(database: SupportSQLiteDatabase) {

@@ -26,7 +26,11 @@ import com.svantheemsche.appetijt.domain.model.WorkResult
 import com.svantheemsche.appetijt.domain.repository.MealPlanRepository
 import com.svantheemsche.appetijt.domain.usecase.AddSharedRecipeUseCase
 import com.svantheemsche.appetijt.domain.usecase.GetRecipesForDateUseCase
+import com.svantheemsche.appetijt.domain.usecase.GetLibraryRecipesUseCase
+import com.svantheemsche.appetijt.domain.usecase.AddLibraryRecipeToDateUseCase
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,19 +48,28 @@ import java.time.temporal.ChronoUnit
  * It handles loading the week, tracking the selected day, and executing recipe saving actions.
  */
 class MainViewModel(
-    private val mealPlanRepository: MealPlanRepository,
-    private val getRecipesForDateUseCase: GetRecipesForDateUseCase,
-    private val addSharedRecipeUseCase: AddSharedRecipeUseCase,
-    private val getLibraryRecipesUseCase: com.svantheemsche.appetijt.domain.usecase.GetLibraryRecipesUseCase,
-    private val addLibraryRecipeToDateUseCase: com.svantheemsche.appetijt.domain.usecase.AddLibraryRecipeToDateUseCase,
-    private val databaseExporter: DatabaseExporter
+    private var mealPlanRepository: MealPlanRepository,
+    private var getRecipesForDateUseCase: GetRecipesForDateUseCase,
+    private var addSharedRecipeUseCase: AddSharedRecipeUseCase,
+    private var getLibraryRecipesUseCase: com.svantheemsche.appetijt.domain.usecase.GetLibraryRecipesUseCase,
+    private var addLibraryRecipeToDateUseCase: com.svantheemsche.appetijt.domain.usecase.AddLibraryRecipeToDateUseCase,
+    private var databaseExporter: DatabaseExporter
 ) : ViewModel() {
+
+    // Callback to be invoked after successful database import
+    // This survives activity recreation because it's stored in the ViewModel
+    private var onImportSuccess: (() -> Unit)? = null
+
+    fun setOnImportSuccess(callback: () -> Unit) {
+        this.onImportSuccess = callback
+    }
 
     private val _state = MutableStateFlow(AppetijtState())
     val state: StateFlow<AppetijtState> = _state
 
     private var displayedWeekStart: LocalDate = LocalDate.now()
     private var selectedDayJob: Job? = null
+    private var libraryJob: Job? = null
 
     init {
         val weekDates = (0 until 7).map { displayedWeekStart.plusDays(it.toLong()) }
@@ -138,7 +151,8 @@ class MainViewModel(
 
     private fun loadLibrary() {
         val query = _state.value.librarySearchQuery
-        viewModelScope.launch {
+        libraryJob?.cancel()
+        libraryJob = viewModelScope.launch {
             getLibraryRecipesUseCase(query).collect { recipes ->
                 _state.update { it.copy(libraryRecipes = recipes) }
             }
@@ -161,12 +175,63 @@ class MainViewModel(
     fun exportDatabase(uri: android.net.Uri) {
         _state.update { it.copy(isLoading = true, errorMessage = null) }
         viewModelScope.launch {
-            val success = databaseExporter.exportToUri(uri)
-            _state.update { it.copy(isLoading = false) }
-            if (!success) {
-                _state.update { it.copy(errorMessage = "Failed to export database") }
+            try {
+                val success = databaseExporter.exportToUri(uri)
+                if (!success) {
+                    _state.update { it.copy(errorMessage = "Failed to export database") }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Export database failed")
+                _state.update { it.copy(errorMessage = "Failed to export database: ${e.message}") }
+            } finally {
+                _state.update { it.copy(isLoading = false) }
             }
         }
+    }
+
+    suspend fun importDatabase(uri: android.net.Uri): Boolean {
+        Timber.d("MainViewModel.importDatabase called with uri: $uri")
+        _state.update { it.copy(isLoading = true, errorMessage = null) }
+        return viewModelScope.async {
+            try {
+                val success = databaseExporter.importFromUri(uri)
+                Timber.d("Import database result: $success")
+                if (!success) {
+                    _state.update { it.copy(isLoading = false, errorMessage = "Failed to import database") }
+                    return@async false
+                }
+                
+                _state.update { it.copy(isLoading = false) }
+                // Invoke the success callback to trigger reinitialization
+                onImportSuccess?.invoke()
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Import database failed")
+                _state.update { it.copy(isLoading = false, errorMessage = "Failed to import database: ${e.message}") }
+                false
+            }
+        }.await()
+    }
+
+    fun updateDependencies(repository: MealPlanRepository, databaseExporter: DatabaseExporter) {
+        // This method is called after database import to update the repository and exporter
+        this.mealPlanRepository = repository
+        this.databaseExporter = databaseExporter
+        // Recreate use cases that depend on the repository
+        this.getRecipesForDateUseCase = GetRecipesForDateUseCase(repository)
+        this.getLibraryRecipesUseCase = com.svantheemsche.appetijt.domain.usecase.GetLibraryRecipesUseCase(repository)
+        this.addSharedRecipeUseCase = AddSharedRecipeUseCase(repository)
+        this.addLibraryRecipeToDateUseCase = com.svantheemsche.appetijt.domain.usecase.AddLibraryRecipeToDateUseCase(repository)
+        // Restart the selected day collector to use the new repository
+        val selectedDate = _state.value.selectedDate
+        selectDay(selectedDate)
+        // Restart the library collector with the new repository
+        loadLibrary()
+        Timber.d("Updated ViewModel dependencies after database import")
     }
 
     /**

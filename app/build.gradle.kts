@@ -14,6 +14,7 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -37,6 +38,17 @@ android {
             all {
                 it.jvmArgs("-noverify")
             }
+        }
+    }
+
+    packaging {
+        resources {
+            excludes.add("META-INF/LICENSE.md")
+            excludes.add("META-INF/LICENSE")
+            excludes.add("META-INF/NOTICE.md")
+            excludes.add("META-INF/NOTICE")
+            excludes.add("META-INF/LICENSE-notice.md")
+            excludes.add("META-INF/NOTICE.txt")
         }
     }
 }
@@ -81,6 +93,11 @@ dependencies {
     androidTestImplementation(libs.androidx.test.espresso.core)
     androidTestImplementation(libs.robolectric)
     androidTestImplementation(libs.androidx.test.core)
-    androidTestImplementation(libs.mockk) // <-- ADDED THIS LINE
+    androidTestImplementation(libs.mockk.android)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+    
+    // Exclude JVM mockk from androidTest to avoid conflicts
+    androidTestImplementation(libs.mockk) {
+        exclude(group = "io.mockk", module = "mockk")
+    }
 }

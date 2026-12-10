@@ -69,6 +69,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val importDocumentLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        Timber.d("Import document launcher callback fired, uri: $uri")
+        uri?.let {
+            Timber.d("Calling importDatabase with uri: $it")
+            lifecycleScope.launch {
+                val success = mainViewModel.importDatabase(it)
+                if (success) {
+                    reinitializeAfterImport()
+                }
+            }
+        } ?: run {
+            Timber.w("Import document launcher returned null uri")
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Timber.d("onCreate called")
@@ -88,6 +103,12 @@ class MainActivity : ComponentActivity() {
                 ) as T
             }
         })[MainViewModel::class.java]
+
+        // Set callback to reinitialize dependencies after successful import
+        // This callback survives activity recreation because it's stored in the ViewModel
+        mainViewModel.setOnImportSuccess {
+            reinitializeAfterImport()
+        }
         
         setContent {
             AppetijtTheme {
@@ -97,7 +118,8 @@ class MainActivity : ComponentActivity() {
                 ) {
                     WeekMenuScreen(
                         viewModel = mainViewModel,
-                        onExport = { triggerDatabaseExport() }
+                        onExport = { triggerDatabaseExport() },
+                        onImport = { importDocumentLauncher.launch("*/*") }
                     )
                 }
             }
@@ -138,7 +160,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun initializeDependencies() {
+    open fun initializeDependencies() {
         if (!::repository.isInitialized) {
             val database = AppetijtDatabase.getDatabase(this)
             repository = MealPlanRepositoryImpl(
@@ -149,6 +171,22 @@ class MainActivity : ComponentActivity() {
             )
             databaseExporter = DatabaseExporter(database, applicationContext)
         }
+    }
+
+    fun reinitializeAfterImport() {
+        // Called after database import to reinitialize dependencies with the new database
+        val database = AppetijtDatabase.getDatabase(this)
+        repository = MealPlanRepositoryImpl(
+            recipeDao = database.recipeDao(),
+            mealEntryDao = database.mealEntryDao(),
+            scraper = RecipeScraper(),
+            extractor = SharedTextUrlExtractor()
+        )
+        databaseExporter = DatabaseExporter(database, applicationContext)
+        
+        // Update ViewModel with new repository and exporter
+        mainViewModel.updateDependencies(repository, databaseExporter)
+        Timber.d("Reinitialized database dependencies after import")
     }
 
     fun triggerDatabaseExport() {

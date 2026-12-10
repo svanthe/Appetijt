@@ -18,7 +18,6 @@
 
 package com.svantheemsche.appetijt.ui.weekmenu
 
-import android.R
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
@@ -40,14 +39,18 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -86,7 +89,8 @@ import java.util.Locale
 @Composable
 fun WeekMenuScreen(
     viewModel: MainViewModel,
-    onExport: () -> Unit = {}
+    onExport: () -> Unit = {},
+    onImport: () -> Unit = {}
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val plannedDates by viewModel.getPlannedDatesFlow().collectAsState(initial = emptySet())
@@ -144,17 +148,10 @@ fun WeekMenuScreen(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        IconButton(
-                            onClick = onExport,
-                            modifier = Modifier.testTag("export_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Download,
-                                contentDescription = "Export database",
-                                modifier = Modifier.size(24.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
+                        OverflowMenu(
+                            onExport = onExport,
+                            onImport = onImport
+                        )
                     }
                 }
                 
@@ -482,6 +479,61 @@ fun RecipeList(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun OverflowMenu(
+    onExport: () -> Unit,
+    onImport: () -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    
+    Box {
+        IconButton(
+            onClick = { expanded = !expanded },
+            modifier = Modifier.testTag("overflow_menu_button")
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Menu,
+                contentDescription = "More options",
+                modifier = Modifier.size(24.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+        }
+        
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            properties = androidx.compose.ui.window.PopupProperties(focusable = true)
+        ) {
+            DropdownMenuItem(
+                text = { Text("Export Database") },
+                leadingIcon = { Icon(
+                    imageVector = Icons.Filled.Download,
+                    contentDescription = "Export",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                ) },
+                onClick = {
+                    onExport()
+                    expanded = false
+                }
+            )
+            DropdownMenuItem(
+                text = { Text("Import Database") },
+                leadingIcon = { Icon(
+                    imageVector = Icons.Filled.CloudDownload,
+                    contentDescription = "Import",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                ) },
+                onClick = {
+                    onImport()
+                    expanded = false
+                }
+            )
         }
     }
 }
