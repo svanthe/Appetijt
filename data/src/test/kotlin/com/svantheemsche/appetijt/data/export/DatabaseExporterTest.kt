@@ -1,6 +1,7 @@
 package com.svantheemsche.appetijt.data.export
 
 import android.content.Context
+import android.content.res.AssetFileDescriptor
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import androidx.room.Room
@@ -24,7 +25,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.SQLiteMode
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -56,7 +56,6 @@ class DatabaseExporterTest {
 
         coEvery { mockContext.contentResolver } returns mockContentResolver
         coEvery { mockContext.getDatabasePath("appetijt_database") } returns dbFile
-
         coEvery { mockContext.cacheDir } returns testDbDir
     }
 
@@ -76,7 +75,6 @@ class DatabaseExporterTest {
         assertThat(result).isTrue()
         assertThat(outputFile.exists()).isTrue()
         assertThat(outputFile.readText()).isEqualTo("test db content")
-
         // Verify the output stream was opened
         verify { mockContentResolver.openOutputStream(outputUri, "wt") }
     }
@@ -176,14 +174,14 @@ class DatabaseExporterTest {
         val allowFirstClose = CountDownLatch(1)
         val secondStarted = CompletableDeferred<Unit>()
         coEvery { mockContentResolver.openOutputStream(firstUri, "wt") } returns
-            object : ByteArrayOutputStream() {
+            object : java.io.ByteArrayOutputStream() {
                 override fun close() {
                     firstClosing.complete(Unit)
                     check(allowFirstClose.await(5, TimeUnit.SECONDS))
                     throw IOException("Provider could not finish writing")
                 }
             }
-        coEvery { mockContentResolver.openOutputStream(secondUri, "wt") } returns ByteArrayOutputStream()
+        coEvery { mockContentResolver.openOutputStream(secondUri, "wt") } returns java.io.ByteArrayOutputStream()
         val firstExporter = DatabaseExporter(mockDatabase, mockContext, TestSnapshotStrategy())
         val secondExporter = DatabaseExporter(mockDatabase, mockContext, object : SnapshotStrategy {
             override fun createSnapshot(sourceDb: File, targetSnapshot: File) {
@@ -207,6 +205,320 @@ class DatabaseExporterTest {
         assertThat(first.await()).isFalse()
         assertThat(second.await()).isTrue()
         assertThat(testDbDir.listFiles().orEmpty().none { it.name.startsWith("appetijt_database_snapshot_") }).isTrue()
+    }
+
+    // =========================================================================
+    // IMPORT TESTS - Priority 3: Schema validation tests
+    // =========================================================================
+
+    @Test
+    fun `importFromUri returns false when input stream is null`() = runTest {
+        val inputUri = Uri.parse("content://test/input.db")
+        coEvery { mockContext.contentResolver.openInputStream(inputUri) } returns null
+
+        val exporter = DatabaseExporter(mockDatabase, mockContext)
+
+        val result = exporter.importFromUri(inputUri)
+
+        assertThat(result).isFalse()
+    }
+
+    @Test
+    fun `importFromUri returns false on IOException`() = runTest {
+        val inputUri = Uri.parse("content://test/input.db")
+        val tempFile = File(testDbDir, "temp_import.db")
+        tempFile.writeText("corrupt data")
+
+        coEvery { mockContext.contentResolver.openInputStream(inputUri) } throws IOException("Read failed")
+        coEvery { mockContext.cacheDir } returns testDbDir
+        coEvery { mockContext.getDatabasePath("appetijt_database") } returns File(testDbDir, "appetijt_database")
+
+        val exporter = DatabaseExporter(mockDatabase, mockContext)
+
+        val result = exporter.importFromUri(inputUri)
+
+        assertThat(result).isFalse()
+    }
+
+    @Test
+    @Config(sdk = [29, 33])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `importFromUri rejects database with failed integrity check`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val inputFile = File(testDbDir, "corrupt.db")
+        val inputUri = Uri.fromFile(inputFile)
+
+        // Create a corrupt SQLite file
+        SQLiteDatabase.openDatabase(inputFile.path, null, SQLiteDatabase.CREATE_IF_NECESSARY).use { db ->
+            db.execSQL("CREATE TABLE corrupt (id INTEGER)")
+            // Corrupt the database by writing garbage
+        }
+        // Actually corrupt the file
+        inputFile.writeBytes("not a sqlite database".toByteArray())
+
+        coEvery { mockContext.contentResolver.openInputStream(inputUri) } answers {
+            context.contentResolver.openInputStream(inputUri)
+        }
+        coEvery { mockContext.cacheDir } returns testDbDir
+        coEvery { mockContext.getDatabasePath("appetijt_database") } returns File(testDbDir, "appetijt_database")
+
+        val exporter = DatabaseExporter(mockDatabase, mockContext)
+
+        val result = exporter.importFromUri(inputUri)
+
+        assertThat(result).isFalse()
+    }
+
+    @Test
+    @Config(sdk = [29, 33])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `importFromUri rejects database missing required tables`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val inputFile = File(testDbDir, "missing_tables.db")
+        val inputUri = Uri.fromFile(inputFile)
+
+        // Create a valid SQLite database but without required tables
+        SQLiteDatabase.openDatabase(inputFile.path, null, SQLiteDatabase.CREATE_IF_NECESSARY).use { db ->
+            db.execSQL("CREATE TABLE other_table (id INTEGER)")
+            db.execSQL("PRAGMA user_version = 1")
+        }
+
+        coEvery { mockContext.contentResolver.openInputStream(inputUri) } answers {
+            context.contentResolver.openInputStream(inputUri)
+        }
+        coEvery { mockContext.cacheDir } returns testDbDir
+        coEvery { mockContext.getDatabasePath("appetijt_database") } returns File(testDbDir, "appetijt_database")
+
+        val exporter = DatabaseExporter(mockDatabase, mockContext)
+
+        val result = exporter.importFromUri(inputUri)
+
+        assertThat(result).isFalse()
+    }
+
+    @Test
+    @Config(sdk = [29, 33])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `importFromUri rejects database with wrong user_version`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val inputFile = File(testDbDir, "wrong_version.db")
+        val inputUri = Uri.fromFile(inputFile)
+
+        // Create a valid SQLite database with wrong version
+        SQLiteDatabase.openDatabase(inputFile.path, null, SQLiteDatabase.CREATE_IF_NECESSARY).use { db ->
+            db.execSQL("CREATE TABLE recipes (id INTEGER PRIMARY KEY, url TEXT, title TEXT, imageUrl TEXT, sourceApp TEXT)")
+            db.execSQL("CREATE TABLE meal_plan (id INTEGER PRIMARY KEY, date TEXT, recipeId INTEGER)")
+            db.execSQL("PRAGMA user_version = 99")
+        }
+
+        coEvery { mockContext.contentResolver.openInputStream(inputUri) } answers {
+            context.contentResolver.openInputStream(inputUri)
+        }
+        coEvery { mockContext.cacheDir } returns testDbDir
+        coEvery { mockContext.getDatabasePath("appetijt_database") } returns File(testDbDir, "appetijt_database")
+
+        val exporter = DatabaseExporter(mockDatabase, mockContext)
+
+        val result = exporter.importFromUri(inputUri)
+
+        assertThat(result).isFalse()
+    }
+
+    @Test
+    @Config(sdk = [29, 33])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `importFromUri rejects database missing required columns in recipes`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val inputFile = File(testDbDir, "missing_columns.db")
+        val inputUri = Uri.fromFile(inputFile)
+
+        // Create a valid SQLite database but missing required columns
+        SQLiteDatabase.openDatabase(inputFile.path, null, SQLiteDatabase.CREATE_IF_NECESSARY).use { db ->
+            db.execSQL("CREATE TABLE recipes (id INTEGER PRIMARY KEY, url TEXT)") // missing title, imageUrl, sourceApp
+            db.execSQL("CREATE TABLE meal_plan (id INTEGER PRIMARY KEY, date TEXT, recipeId INTEGER)")
+            db.execSQL("PRAGMA user_version = 1")
+        }
+
+        coEvery { mockContext.contentResolver.openInputStream(inputUri) } answers {
+            context.contentResolver.openInputStream(inputUri)
+        }
+        coEvery { mockContext.cacheDir } returns testDbDir
+        coEvery { mockContext.getDatabasePath("appetijt_database") } returns File(testDbDir, "appetijt_database")
+
+        val exporter = DatabaseExporter(mockDatabase, mockContext)
+
+        val result = exporter.importFromUri(inputUri)
+
+        assertThat(result).isFalse()
+    }
+
+    @Test
+    @Config(sdk = [29, 33])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `importFromUri rejects database missing required columns in meal_plan`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val inputFile = File(testDbDir, "missing_mealplan_columns.db")
+        val inputUri = Uri.fromFile(inputFile)
+
+        // Create a valid SQLite database but missing required columns in meal_plan
+        SQLiteDatabase.openDatabase(inputFile.path, null, SQLiteDatabase.CREATE_IF_NECESSARY).use { db ->
+            db.execSQL("CREATE TABLE recipes (id INTEGER PRIMARY KEY, url TEXT, title TEXT, imageUrl TEXT, sourceApp TEXT)")
+            db.execSQL("CREATE TABLE meal_plan (id INTEGER PRIMARY KEY, date TEXT)") // missing recipeId
+            db.execSQL("PRAGMA user_version = 1")
+        }
+
+        coEvery { mockContext.contentResolver.openInputStream(inputUri) } answers {
+            context.contentResolver.openInputStream(inputUri)
+        }
+        coEvery { mockContext.cacheDir } returns testDbDir
+        coEvery { mockContext.getDatabasePath("appetijt_database") } returns File(testDbDir, "appetijt_database")
+
+        val exporter = DatabaseExporter(mockDatabase, mockContext)
+
+        val result = exporter.importFromUri(inputUri)
+
+        assertThat(result).isFalse()
+    }
+
+    @Test
+    @Config(sdk = [29, 33])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `importFromUri rejects database with mismatched Room schema hash`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val inputFile = File(testDbDir, "wrong_schema_hash.db")
+        val inputUri = Uri.fromFile(inputFile)
+
+        // Create a database with correct tables but different schema hash
+        // We'll create a database with an extra column which changes the schema hash
+        SQLiteDatabase.openDatabase(inputFile.path, null, SQLiteDatabase.CREATE_IF_NECESSARY).use { db ->
+            db.execSQL("CREATE TABLE recipes (id INTEGER PRIMARY KEY, url TEXT, title TEXT, imageUrl TEXT, sourceApp TEXT, extra_column TEXT)")
+            db.execSQL("CREATE TABLE meal_plan (id INTEGER PRIMARY KEY, date TEXT, recipeId INTEGER)")
+            db.execSQL("PRAGMA user_version = 1")
+            // Add room_master_table with a different hash
+            db.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
+            db.execSQL("INSERT INTO room_master_table (id, identity_hash) VALUES (42, 'different_hash')")
+        }
+
+        // Use a real Room database as the CURRENT database (not the mock)
+        // so that getExpectedIdentityHash() reads a real hash from room_master_table
+        // This ensures the comparison step is what rejects the import
+        val currentRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "current-db")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            coEvery { mockContext.contentResolver.openInputStream(inputUri) } answers {
+                context.contentResolver.openInputStream(inputUri)
+            }
+            coEvery { mockContext.cacheDir } returns testDbDir
+            coEvery { mockContext.getDatabasePath("appetijt_database") } returns File(testDbDir, "appetijt_database")
+
+            val exporter = DatabaseExporter(currentRoom, mockContext)
+
+            val result = exporter.importFromUri(inputUri)
+
+            assertThat(result).isFalse()
+        } finally {
+            currentRoom.close()
+        }
+    }
+
+    @Test
+    @Config(sdk = [29])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `importFromUri accepts database with matching Room schema hash`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val inputFile = File(testDbDir, "matching_schema_hash.db")
+        val inputUri = Uri.fromFile(inputFile)
+
+        // Create a database by exporting from a real Room database
+        // This will have the CORRECT schema hash (matching the current database)
+        // Use the same database name as the import test to ensure matching identity_hash
+        val sourceRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "import-source.db")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            val source = sourceRoom.openHelper.writableDatabase
+            source.execSQL("INSERT INTO recipes (id, url, title, imageUrl, sourceApp) VALUES (1, 'https://example.com', 'Test Recipe', 'https://img.com', 'test')")
+            source.execSQL("INSERT INTO meal_plan (id, date, recipeId) VALUES (1, '2026-12-08', 1)")
+
+            // Export to file - this will have the correct identity_hash
+            val outputFile = File(testDbDir, "exported_for_matching_hash.db")
+            val uri = Uri.fromFile(outputFile)
+            assertThat(DatabaseExporter(sourceRoom, context).exportToUri(uri)).isTrue()
+
+            // Copy to input file
+            java.io.FileInputStream(outputFile).use { input ->
+                java.io.FileOutputStream(inputFile).use { output ->
+                    input.copyTo(output)
+                }
+            }
+        } finally {
+            sourceRoom.close()
+        }
+
+        // Use a NEW Room database instance as the CURRENT database
+        // It will have the same schema hash as the exported file (same db name)
+        val currentRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "import-source.db")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            // Use real context for import (mock doesn't support close())
+            val exporter = DatabaseExporter(currentRoom, context)
+
+            val result = exporter.importFromUri(inputUri)
+
+            assertThat(result).isTrue()
+        } finally {
+            currentRoom.close()
+        }
+    }
+
+    @Test
+    @Config(sdk = [29])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `importFromUri accepts valid database with correct schema`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val inputFile = File(testDbDir, "valid_import.db")
+        val inputUri = Uri.fromFile(inputFile)
+
+        // Create a valid database by exporting from a real Room database
+        val room = Room.databaseBuilder(context, AppetijtDatabase::class.java, "import-source.db")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            val source = room.openHelper.writableDatabase
+            source.execSQL("INSERT INTO recipes (id, url, title, imageUrl, sourceApp) VALUES (1, 'https://example.com', 'Test Recipe', 'https://img.com', 'test')")
+            source.execSQL("INSERT INTO meal_plan (id, date, recipeId) VALUES (1, '2026-12-08', 1)")
+
+            // Export to file
+            val outputFile = File(testDbDir, "exported_for_import.db")
+            val uri = Uri.fromFile(outputFile)
+            assertThat(DatabaseExporter(room, context).exportToUri(uri)).isTrue()
+
+            // Copy to input file
+            java.io.FileInputStream(outputFile).use { input ->
+                java.io.FileOutputStream(inputFile).use { output ->
+                    input.copyTo(output)
+                }
+            }
+        } finally {
+            room.close()
+        }
+
+        // Create a NEW database instance for import (the old one was closed)
+        val importRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "import-source.db")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            // Use real context for import (mock doesn't support close())
+            val exporter = DatabaseExporter(importRoom, context)
+
+            val result = exporter.importFromUri(inputUri)
+
+            assertThat(result).isTrue()
+        } finally {
+            importRoom.close()
+        }
     }
 
     /**

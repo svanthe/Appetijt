@@ -1,97 +1,153 @@
 package com.svantheemsche.appetijt
 
+import android.content.ComponentName
 import android.content.Intent
 import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.svantheemsche.appetijt.data.local.AppetijtDatabase
-import com.svantheemsche.appetijt.data.repository.MealPlanRepositoryImpl
-import com.svantheemsche.appetijt.data.scraper.RecipeScraper
-import com.svantheemsche.appetijt.data.share.SharedTextUrlExtractor
+import com.svantheemsche.appetijt.data.export.DatabaseExporter
 import com.svantheemsche.appetijt.domain.model.WorkResult
+import com.svantheemsche.appetijt.domain.repository.MealPlanRepository
+import com.svantheemsche.appetijt.ui.weekmenu.MainViewModel
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.time.LocalDate
+import io.mockk.mockk
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.clearAllMocks
 
 @RunWith(AndroidJUnit4::class)
 class ShareActivityTest {
 
-    private lateinit var testDatabase: AppetijtDatabase
-    private lateinit var testRepository: MealPlanRepositoryImpl
-    private val testIntent = Intent().apply {
-        action = Intent.ACTION_SEND
-        type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, "https://example.com/recipe-1")
-    }
+    private lateinit var mockRepository: MealPlanRepository
 
     @Before
-    fun setup() {
-        // Use in-memory database for testing
-        testDatabase = androidx.room.Room.inMemoryDatabaseBuilder(
-            androidx.test.core.app.ApplicationProvider.getApplicationContext(),
-            AppetijtDatabase::class.java
-        ).allowMainThreadQueries().build()
-        
-        testRepository = MealPlanRepositoryImpl(
-            recipeDao = testDatabase.recipeDao(),
-            mealEntryDao = testDatabase.mealEntryDao(),
-            scraper = RecipeScraper(),
-            extractor = SharedTextUrlExtractor()
-        )
+    fun setUp() {
+        mockRepository = mockk(relaxed = true)
+        // Stub hasRecipesForDate to return flowOf(false) to avoid NoSuchElementException in getPlannedDatesFlow
+        coEvery { mockRepository.hasRecipesForDate(any()) } returns flowOf(false)
     }
 
     @After
     fun tearDown() {
-        testDatabase.close()
+        clearAllMocks()
     }
 
-    @Test
-    fun testShareIntent_Success() = runBlocking {
-        val scenario = ActivityScenario.launch(TestMainActivity::class.java)
-        scenario.onActivity { activity ->
-            activity.testRepository = testRepository
-            activity.handleShareIntent(testIntent)
-        }
-        
-        // Verify the recipe was added by checking the repository
-        val recipes = testRepository.getRecipesForDate(LocalDate.now()).first()
-        assert(recipes.isNotEmpty())
+    // Helper to inject mock repository into activity and update ViewModel
+    // Keep the activity's real DatabaseExporter (it's final, cannot be mocked on API 24-27)
+    private fun injectMockRepositoryAndUpdateViewModel(activity: MainActivity) {
+        val repoField = MainActivity::class.java.getDeclaredField("repository")
+        repoField.isAccessible = true
+        repoField.set(activity, mockRepository)
+
+        val viewModelField = MainActivity::class.java.getDeclaredField("mainViewModel")
+        viewModelField.isAccessible = true
+        val viewModel = viewModelField.get(activity) as MainViewModel
+        viewModel.updateDependencies(mockRepository, activity.databaseExporter)
     }
 
-    @Test
-    fun testShareIntent_Failure() = runBlocking {
-        // Use a URL that will fail scraping
-        val failureIntent = Intent().apply {
-            action = Intent.ACTION_SEND
+    private fun invokeHandleShareIntent(activity: MainActivity, intent: Intent) {
+        val method = MainActivity::class.java.getDeclaredMethod("handleShareIntent", Intent::class.java)
+        method.isAccessible = true
+        method.invoke(activity, intent)
+    }
+
+    private fun invokeOnNewIntent(activity: MainActivity, intent: Intent) {
+        val method = MainActivity::class.java.getDeclaredMethod("onNewIntent", Intent::class.java)
+        method.isAccessible = true
+        method.invoke(activity, intent)
+    }
+
+    private fun createShareIntent(text: String?): Intent {
+        return Intent(Intent.ACTION_SEND).apply {
+            component = ComponentName(ApplicationProvider.getApplicationContext(), MainActivity::class.java)
             type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, "not a valid url")
+            putExtra(Intent.EXTRA_TEXT, text)
         }
-        
-        val scenario = ActivityScenario.launch(TestMainActivity::class.java)
-        scenario.onActivity { activity ->
-            activity.testRepository = testRepository
-            activity.handleShareIntent(failureIntent)
-        }
-        
-        // Should not crash, just show error
     }
-}
 
-// Test-specific MainActivity that allows repository injection
-class TestMainActivity : MainActivity() {
-    lateinit var testRepository: MealPlanRepositoryImpl
-    
-    override fun initializeDependencies() {
-        if (!::repository.isInitialized) {
-            repository = testRepository
-            databaseExporter = com.svantheemsche.appetijt.data.export.DatabaseExporter(
-                testDatabase, applicationContext
-            )
+    @Test
+    fun shareIntent_withValidUrl_triggersRepositoryCall() = runBlocking {
+        // Arrange
+        val sharedUrl = "https://example.com/recipe/123"
+        val intent = createShareIntent(sharedUrl)
+
+        coEvery { mockRepository.addRecipeFromSharedText(sharedUrl, any(), any()) } returns WorkResult.Success(Unit)
+
+        // Act - Launch activity WITHOUT intent first, then inject mocks, then call handleShareIntent
+        ActivityScenario.launch<MainActivity>(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity: MainActivity ->
+                injectMockRepositoryAndUpdateViewModel(activity)
+                invokeHandleShareIntent(activity, intent)
+            }
         }
+
+        // Assert - mock receives the only share-intent handling
+        coVerify { mockRepository.addRecipeFromSharedText(sharedUrl, any(), any()) }
     }
-    
-    private val testDatabase: AppetijtDatabase
-        get() = (repository as MealPlanRepositoryImpl).recipeDao().coroutineContext[androidx.room.RoomDatabase] as AppetijtDatabase
+
+    @Test
+    fun shareIntent_withInvalidUrl_showsError() = runBlocking {
+        // Arrange
+        val invalidText = "not a valid url"
+        val intent = createShareIntent(invalidText)
+
+        val errorResult = WorkResult.Failure(
+            code = "INVALID_URL",
+            message = "Invalid URL format"
+        )
+        coEvery { mockRepository.addRecipeFromSharedText(invalidText, any(), any()) } returns errorResult
+
+        // Act - Launch activity WITHOUT intent first, then inject mocks, then call handleShareIntent
+        ActivityScenario.launch<MainActivity>(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity: MainActivity ->
+                injectMockRepositoryAndUpdateViewModel(activity)
+                invokeHandleShareIntent(activity, intent)
+            }
+        }
+
+        // Assert
+        coVerify(exactly = 1) { mockRepository.addRecipeFromSharedText(invalidText, any(), any()) }
+    }
+
+    @Test
+    fun shareIntent_withNoText_doesNotCallRepository() = runBlocking {
+        // Arrange
+        val intent = createShareIntent(null)
+
+        // Act - Launch activity WITHOUT intent first, then inject mocks, then call handleShareIntent
+        ActivityScenario.launch<MainActivity>(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity: MainActivity ->
+                injectMockRepositoryAndUpdateViewModel(activity)
+                invokeHandleShareIntent(activity, intent)
+            }
+        }
+
+        // Assert
+        coVerify(exactly = 0) { mockRepository.addRecipeFromSharedText(any(), any(), any()) }
+    }
+
+    @Test
+    fun onNewIntent_withValidUrl_triggersRepositoryCall() = runBlocking {
+        // Arrange
+        val sharedUrl = "https://example.com/recipe/onNewIntent"
+        val intent = createShareIntent(sharedUrl)
+
+        coEvery { mockRepository.addRecipeFromSharedText(sharedUrl, any(), any()) } returns WorkResult.Success(Unit)
+
+        // Act - Launch activity first, then send new intent
+        ActivityScenario.launch<MainActivity>(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity: MainActivity ->
+                injectMockRepositoryAndUpdateViewModel(activity)
+                invokeOnNewIntent(activity, intent)
+            }
+        }
+
+        // Assert
+        coVerify { mockRepository.addRecipeFromSharedText(sharedUrl, any(), any()) }
+    }
 }
