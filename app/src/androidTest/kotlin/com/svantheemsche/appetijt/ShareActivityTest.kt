@@ -9,6 +9,7 @@ import com.svantheemsche.appetijt.data.export.DatabaseExporter
 import com.svantheemsche.appetijt.domain.model.WorkResult
 import com.svantheemsche.appetijt.domain.repository.MealPlanRepository
 import com.svantheemsche.appetijt.ui.weekmenu.MainViewModel
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -29,6 +30,8 @@ class ShareActivityTest {
     fun setUp() {
         mockRepository = mockk(relaxed = true)
         mockDatabaseExporter = mockk(relaxed = true)
+        // Stub hasRecipesForDate to return flowOf(false) to avoid NoSuchElementException in getPlannedDatesFlow
+        coEvery { mockRepository.hasRecipesForDate(any()) } returns flowOf(false)
     }
 
     @After
@@ -81,10 +84,11 @@ class ShareActivityTest {
         coEvery { mockRepository.addRecipeFromSharedText(sharedUrl, any(), any()) } returns WorkResult.Success(Unit)
 
         // Act - Launch activity WITHOUT intent first, then inject mocks, then call handleShareIntent
-        val scenario = ActivityScenario.launch<MainActivity>(MainActivity::class.java)
-        scenario.onActivity { activity: MainActivity ->
-            injectMocksAndUpdateViewModel(activity)
-            invokeHandleShareIntent(activity, intent)
+        ActivityScenario.launch<MainActivity>(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity: MainActivity ->
+                injectMocksAndUpdateViewModel(activity)
+                invokeHandleShareIntent(activity, intent)
+            }
         }
 
         // Assert - mock receives the only share-intent handling
@@ -104,10 +108,11 @@ class ShareActivityTest {
         coEvery { mockRepository.addRecipeFromSharedText(invalidText, any(), any()) } returns errorResult
 
         // Act - Launch activity WITHOUT intent first, then inject mocks, then call handleShareIntent
-        val scenario = ActivityScenario.launch<MainActivity>(MainActivity::class.java)
-        scenario.onActivity { activity: MainActivity ->
-            injectMocksAndUpdateViewModel(activity)
-            invokeHandleShareIntent(activity, intent)
+        ActivityScenario.launch<MainActivity>(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity: MainActivity ->
+                injectMocksAndUpdateViewModel(activity)
+                invokeHandleShareIntent(activity, intent)
+            }
         }
 
         // Assert
@@ -120,10 +125,11 @@ class ShareActivityTest {
         val intent = createShareIntent(null)
 
         // Act - Launch activity WITHOUT intent first, then inject mocks, then call handleShareIntent
-        val scenario = ActivityScenario.launch<MainActivity>(MainActivity::class.java)
-        scenario.onActivity { activity: MainActivity ->
-            injectMocksAndUpdateViewModel(activity)
-            invokeHandleShareIntent(activity, intent)
+        ActivityScenario.launch<MainActivity>(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity: MainActivity ->
+                injectMocksAndUpdateViewModel(activity)
+                invokeHandleShareIntent(activity, intent)
+            }
         }
 
         // Assert
@@ -139,10 +145,11 @@ class ShareActivityTest {
         coEvery { mockRepository.addRecipeFromSharedText(sharedUrl, any(), any()) } returns WorkResult.Success(Unit)
 
         // Act - Launch activity first, then send new intent
-        val scenario = ActivityScenario.launch<MainActivity>(MainActivity::class.java)
-        scenario.onActivity { activity: MainActivity ->
-            injectMocksAndUpdateViewModel(activity)
-            invokeOnNewIntent(activity, intent)
+        ActivityScenario.launch<MainActivity>(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity: MainActivity ->
+                injectMocksAndUpdateViewModel(activity)
+                invokeOnNewIntent(activity, intent)
+            }
         }
 
         // Assert
