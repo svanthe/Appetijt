@@ -24,12 +24,10 @@ import io.mockk.clearAllMocks
 class ShareActivityTest {
 
     private lateinit var mockRepository: MealPlanRepository
-    private lateinit var mockDatabaseExporter: DatabaseExporter
 
     @Before
     fun setUp() {
         mockRepository = mockk(relaxed = true)
-        mockDatabaseExporter = mockk(relaxed = true)
         // Stub hasRecipesForDate to return flowOf(false) to avoid NoSuchElementException in getPlannedDatesFlow
         coEvery { mockRepository.hasRecipesForDate(any()) } returns flowOf(false)
     }
@@ -39,20 +37,17 @@ class ShareActivityTest {
         clearAllMocks()
     }
 
-    // Helper to inject mock repository and exporter into activity and update ViewModel
-    private fun injectMocksAndUpdateViewModel(activity: MainActivity) {
+    // Helper to inject mock repository into activity and update ViewModel
+    // Keep the activity's real DatabaseExporter (it's final, cannot be mocked on API 24-27)
+    private fun injectMockRepositoryAndUpdateViewModel(activity: MainActivity) {
         val repoField = MainActivity::class.java.getDeclaredField("repository")
         repoField.isAccessible = true
         repoField.set(activity, mockRepository)
 
-        val exporterField = MainActivity::class.java.getDeclaredField("databaseExporter")
-        exporterField.isAccessible = true
-        exporterField.set(activity, mockDatabaseExporter)
-
         val viewModelField = MainActivity::class.java.getDeclaredField("mainViewModel")
         viewModelField.isAccessible = true
         val viewModel = viewModelField.get(activity) as MainViewModel
-        viewModel.updateDependencies(mockRepository, mockDatabaseExporter)
+        viewModel.updateDependencies(mockRepository, activity.databaseExporter)
     }
 
     private fun invokeHandleShareIntent(activity: MainActivity, intent: Intent) {
@@ -86,7 +81,7 @@ class ShareActivityTest {
         // Act - Launch activity WITHOUT intent first, then inject mocks, then call handleShareIntent
         ActivityScenario.launch<MainActivity>(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity: MainActivity ->
-                injectMocksAndUpdateViewModel(activity)
+                injectMockRepositoryAndUpdateViewModel(activity)
                 invokeHandleShareIntent(activity, intent)
             }
         }
@@ -110,7 +105,7 @@ class ShareActivityTest {
         // Act - Launch activity WITHOUT intent first, then inject mocks, then call handleShareIntent
         ActivityScenario.launch<MainActivity>(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity: MainActivity ->
-                injectMocksAndUpdateViewModel(activity)
+                injectMockRepositoryAndUpdateViewModel(activity)
                 invokeHandleShareIntent(activity, intent)
             }
         }
@@ -127,7 +122,7 @@ class ShareActivityTest {
         // Act - Launch activity WITHOUT intent first, then inject mocks, then call handleShareIntent
         ActivityScenario.launch<MainActivity>(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity: MainActivity ->
-                injectMocksAndUpdateViewModel(activity)
+                injectMockRepositoryAndUpdateViewModel(activity)
                 invokeHandleShareIntent(activity, intent)
             }
         }
@@ -147,7 +142,7 @@ class ShareActivityTest {
         // Act - Launch activity first, then send new intent
         ActivityScenario.launch<MainActivity>(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity: MainActivity ->
-                injectMocksAndUpdateViewModel(activity)
+                injectMockRepositoryAndUpdateViewModel(activity)
                 invokeOnNewIntent(activity, intent)
             }
         }
