@@ -1,0 +1,49 @@
+appId: com.svantheemsche.appetijt
+---
+# Add Recipe error handling via the FAB dialog; setup_and_test.sh clears app data first
+- launchApp
+- assertVisible: "Appetijt"
+- assertVisible: "No recipes planned for this day."
+# Empty URL: confirm button stays disabled
+- tapOn:
+    id: "add_recipe_fab"
+- assertVisible: "Add Recipe URL"
+- assertVisible:
+    id: "add_recipe_confirm_button"
+    enabled: false
+# Malformed URL: URL extraction fails, error message appears, and no recipe is saved
+- tapOn:
+    id: "add_recipe_url_field"
+- inputText: "not-a-url"
+- tapOn:
+    id: "add_recipe_confirm_button"
+    waitToSettleTimeoutMs: 0
+- extendedWaitUntil:
+    visible:
+      id: "error_message"
+    timeout: 10000
+- assertVisible: "No valid URL found in shared text"
+- assertNotVisible:
+    id: "loading_spinner"
+- assertVisible: "No recipes planned for this day."
+# Valid URL but non-recipe page: scraping fallback still adds the page title without error
+- tapOn:
+    id: "add_recipe_fab"
+- assertVisible:
+    id: "add_recipe_confirm_button"
+    enabled: false
+- tapOn:
+    id: "add_recipe_url_field"
+- inputText: "https://example.com/not-a-recipe"
+- tapOn:
+    id: "add_recipe_confirm_button"
+    waitToSettleTimeoutMs: 0
+- extendedWaitUntil:
+    visible: "Example Domain"
+    timeout: 30000
+- assertVisible: "Example Domain"
+- assertNotVisible:
+    id: "loading_spinner"
+- assertNotVisible:
+    id: "error_message"
+- assertNotVisible: "No recipes planned for this day."
