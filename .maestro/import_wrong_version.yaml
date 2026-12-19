@@ -7,7 +7,7 @@ appId: com.svantheemsche.appetijt
 - assertVisible: "Appetijt"
 # Verify import fails with appropriate error
 - extendedWaitUntil:
-    visible: "Appetijt"
+    visible: "Failed to import database"
     timeout: 10000
 - assertVisible:
     text: "Failed to import database"
