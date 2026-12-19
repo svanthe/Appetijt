@@ -81,6 +81,18 @@ maestro_test() {
   fi
 }
 
+# Helper: Deliver an ACTION_SEND text/plain intent to MainActivity.
+# Literal quotes preserve values containing spaces/multiple URLs through adb shell.
+send_share_intent() {
+  local text=$1
+  local subject=${2:-}
+  local args=(-a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "'$text'")
+  if [ -n "$subject" ]; then
+    args+=(--es android.intent.extra.SUBJECT "'$subject'")
+  fi
+  $ADB shell am start -W "${args[@]}" -n "$APP_ID/.MainActivity" >/dev/null
+}
+
 # Helper: Push test databases to device via /data/local/tmp (works around scoped storage)
 push_test_databases() {
   echo "Pushing test databases to device..."
@@ -181,6 +193,35 @@ $ADB shell pm clear "$APP_ID"
 maestro_test .maestro/launch_and_empty_state.yaml
 maestro_test -e "SOURCE_DAY=$SOURCE_DAY" -e "TARGET_DAY=$TARGET_DAY" \
   -e "THIRD_DAY=${THIRD_LABEL%% *}" -e "FOURTH_DAY=${FOURTH_LABEL%% *}" .maestro/day_selector.yaml
+
+# Share Intent flows (each starts from clean app data; run before staging DB fixtures)
+echo "Running share intent flows..."
+$ADB shell pm clear "$APP_ID"
+send_share_intent "$RECIPE_URL"
+maestro_test ".maestro/share_intent_recipe.yaml"
+
+# Resume via onNewIntent: launch normally, background the app, then deliver share intent
+$ADB shell pm clear "$APP_ID"
+$ADB shell am start -W -n "$APP_ID/.MainActivity" >/dev/null
+$ADB shell input keyevent KEYCODE_HOME
+sleep 1
+send_share_intent "$RECIPE_URL"
+maestro_test ".maestro/share_intent_on_new_intent.yaml"
+
+$ADB shell pm clear "$APP_ID"
+send_share_intent "$RECIPE_URL https://example.invalid/second-recipe"
+maestro_test ".maestro/share_intent_multiple_urls.yaml"
+
+$ADB shell pm clear "$APP_ID"
+send_share_intent "This is plain text without a recipe URL"
+maestro_test ".maestro/share_intent_non_recipe_text.yaml"
+
+$ADB shell pm clear "$APP_ID"
+send_share_intent "https://nonexistent.invalid/recipe" "Subject Fallback Recipe"
+maestro_test ".maestro/share_intent_subject_fallback.yaml"
+
+# Return to a clean empty DB before fixture staging/export tests
+$ADB shell pm clear "$APP_ID"
 
 # Generate and push test databases for export/import tests
 echo "Generating test databases..."

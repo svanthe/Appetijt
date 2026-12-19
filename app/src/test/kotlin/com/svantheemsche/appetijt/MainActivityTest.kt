@@ -6,6 +6,7 @@ import com.svantheemsche.appetijt.domain.model.ErrorCodes
 import com.svantheemsche.appetijt.domain.model.WorkResult
 import com.svantheemsche.appetijt.domain.repository.MealPlanRepository
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.After
 import org.junit.Before
@@ -14,6 +15,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
 import io.mockk.*
 
 @RunWith(RobolectricTestRunner::class)
@@ -28,6 +30,7 @@ class MainActivityTest {
 
     @Before
     fun setup() {
+        ShadowToast.reset()
         // Build the activity but don't call 'create' yet so we can inject mocks
         val controller = Robolectric.buildActivity(MainActivity::class.java)
         activity = controller.get()
@@ -135,6 +138,10 @@ class MainActivityTest {
 
         // ASSERT: Verify that the repository method was never called
         coVerify(exactly = 0) { mockRepository.addRecipeFromSharedText(any(), any(), any()) }
+        assertEquals(
+            "No text content found in the shared link.",
+            ShadowToast.getTextOfLatestToast()
+        )
     }
 
     @Test

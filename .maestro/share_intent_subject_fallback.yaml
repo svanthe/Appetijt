@@ -1,0 +1,8 @@
+appId: com.svantheemsche.appetijt
+---
+# EXTRA_SUBJECT title fallback: scraping fails for .invalid host, so subject is used as title
+- assertVisible: "Appetijt"
+- extendedWaitUntil:
+    visible: "Subject Fallback Recipe"
+    timeout: 30000
+- assertVisible: "Subject Fallback Recipe"

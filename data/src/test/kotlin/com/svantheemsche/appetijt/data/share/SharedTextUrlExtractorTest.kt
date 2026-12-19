@@ -61,6 +61,15 @@ class SharedTextUrlExtractorTest {
     }
 
     @Test
+    fun `extractUrl handles multiple URLs by choosing the first`() {
+        val text = "First https://www.example.com/first then https://www.example.com/second"
+        val result = extractor.extractUrl(text)
+
+        assertTrue(result is WorkResult.Success)
+        assertEquals("https://www.example.com/first", (result as WorkResult.Success).data)
+    }
+
+    @Test
     fun `extractTitleGuess cleans XTRA intro sentences`() {
         val text = "Stefan wil een recept met je delen. Open deze link om het recept te bekijken: Lasagne - https://xtra.be/1"
         val url = "https://xtra.be/1"
