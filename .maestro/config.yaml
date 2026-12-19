@@ -7,4 +7,21 @@ executionOrder:
     - add_recipe_dialog
     - archive_library
     - navigation_week_switching
-    - export_database
+    - export_database_happy_path
+    - export_database_cancel
+    - export_database_empty
+    - export_database_with_data
+    - export_database_error
+    - import_database_happy_path
+    - import_database_cancel
+    - import_database_complete
+    - import_wrong_version
+    - import_missing_tables
+    - import_wrong_columns
+    - import_wrong_hash
+    - import_corrupt_file
+    - import_missing_room_master
+    - import_missing_mealplan_columns
+    - export_import_roundtrip_export
+    - export_import_roundtrip_import
+    - export_import_roundtrip_verify

@@ -1,0 +1,133 @@
+#!/bin/bash
+# Helper script to generate valid test databases for Maestro test double
+# Run this on the host machine to create test databases, then push to device
+# Schema matches AppetijtDatabase_Impl.java exactly:
+# - recipes: id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, url TEXT NOT NULL, title TEXT NOT NULL, imageUrl TEXT, sourceApp TEXT
+# - meal_plan: id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, date TEXT NOT NULL, recipeId INTEGER NOT NULL, FOREIGN KEY(recipeId) REFERENCES recipes(id) ON UPDATE NO ACTION ON DELETE CASCADE
+# - room_master_table: id INTEGER PRIMARY KEY, identity_hash TEXT (id=42, hash=e862937afb3e3cefd658a492cfbf1513)
+# - indexes: index_meal_plan_date (date), index_meal_plan_date_recipeId (date, recipeId UNIQUE)
+
+set -euo pipefail
+
+OUTPUT_DIR="${1:-/tmp/appetijt_test_dbs}"
+mkdir -p "$OUTPUT_DIR"
+
+echo "Generating test databases in $OUTPUT_DIR"
+
+# Room schema identity hash from AppetijtDatabase_Impl.java
+IDENTITY_HASH="e862937afb3e3cefd658a492cfbf1513"
+
+# Helper: create a base database with exact Room schema
+# Removes any existing generator-owned file first so re-runs don't hit "table already exists"
+create_base_db() {
+    local db_file="$1"
+    rm -f "$db_file"
+    sqlite3 "$db_file" << EOF
+PRAGMA user_version = 1;
+CREATE TABLE recipes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+    url TEXT NOT NULL,
+    title TEXT NOT NULL,
+    imageUrl TEXT,
+    sourceApp TEXT
+);
+CREATE TABLE meal_plan (
+    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+    date TEXT NOT NULL,
+    recipeId INTEGER NOT NULL,
+    FOREIGN KEY(recipeId) REFERENCES recipes(id) ON UPDATE NO ACTION ON DELETE CASCADE
+);
+CREATE INDEX index_meal_plan_date ON meal_plan (date);
+CREATE UNIQUE INDEX index_meal_plan_date_recipeId ON meal_plan (date, recipeId);
+CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT);
+INSERT INTO room_master_table (id, identity_hash) VALUES (42, '$IDENTITY_HASH');
+EOF
+}
+
+# Note: Export targets (export_test.db, export_empty.db, export_with_data.db, roundtrip_export.db)
+# are intentionally NOT pre-created here so verify_export proves the app created them.
+
+# 3. Valid database with test data (for import happy path)
+create_base_db "$OUTPUT_DIR/import_test.db"
+sqlite3 "$OUTPUT_DIR/import_test.db" << EOF
+INSERT INTO recipes (id, url, title, imageUrl, sourceApp) VALUES
+  (1, 'https://example.com/recipe1', 'Imported Recipe 1', 'https://img1.com', 'test'),
+  (2, 'https://example.com/recipe2', 'Imported Recipe 2', 'https://img2.com', 'test'),
+  (3, 'https://example.com/recipe3', 'Imported Recipe 3', 'https://img3.com', 'test');
+INSERT INTO meal_plan (id, date, recipeId) VALUES
+  (1, '2026-12-14', 1),
+  (2, '2026-12-15', 2);
+EOF
+echo "Created import_test.db"
+
+# 4. Valid database with more data (for import complete / round-trip)
+create_base_db "$OUTPUT_DIR/import_complete.db"
+sqlite3 "$OUTPUT_DIR/import_complete.db" << EOF
+INSERT INTO recipes (id, url, title, imageUrl, sourceApp) VALUES
+  (1, 'https://example.com/recipe1', 'Imported Recipe 1', 'https://img1.com', 'test'),
+  (2, 'https://example.com/recipe2', 'Imported Recipe 2', 'https://img2.com', 'test'),
+  (3, 'https://example.com/recipe3', 'Imported Recipe 3', 'https://img3.com', 'test');
+INSERT INTO meal_plan (id, date, recipeId) VALUES
+  (1, '2026-12-14', 1),
+  (2, '2026-12-15', 2);
+EOF
+echo "Created import_complete.db"
+
+# Import fixtures only; export targets are created by the app under test.
+
+# 7. Wrong user_version (should be 1, not 2)
+create_base_db "$OUTPUT_DIR/import_wrong_version.db"
+sqlite3 "$OUTPUT_DIR/import_wrong_version.db" "PRAGMA user_version = 2;"
+echo "Created import_wrong_version.db"
+
+# 8. Missing required tables (only room_master_table)
+rm -f "$OUTPUT_DIR/import_missing_tables.db"
+sqlite3 "$OUTPUT_DIR/import_missing_tables.db" << EOF
+PRAGMA user_version = 1;
+CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT);
+INSERT INTO room_master_table (id, identity_hash) VALUES (42, '$IDENTITY_HASH');
+EOF
+echo "Created import_missing_tables.db"
+
+# 9. Wrong columns in recipes (missing required columns)
+create_base_db "$OUTPUT_DIR/import_wrong_columns.db"
+sqlite3 "$OUTPUT_DIR/import_wrong_columns.db" << EOF
+-- Drop and recreate recipes with wrong schema
+DROP TABLE recipes;
+CREATE TABLE recipes (id INTEGER PRIMARY KEY, name TEXT, description TEXT);
+EOF
+echo "Created import_wrong_columns.db"
+
+# 10. Wrong identity_hash (this one SHOULD have wrong hash)
+create_base_db "$OUTPUT_DIR/import_wrong_hash.db"
+sqlite3 "$OUTPUT_DIR/import_wrong_hash.db" "UPDATE room_master_table SET identity_hash = 'wrong-identity-hash-12345' WHERE id = 42;"
+echo "Created import_wrong_hash.db"
+
+# 11. Corrupt file (not SQLite)
+echo "This is not a valid SQLite database" > "$OUTPUT_DIR/import_corrupt.db"
+echo "Created import_corrupt.db"
+
+# 12. Missing room_master_table
+create_base_db "$OUTPUT_DIR/import_missing_room_master.db"
+sqlite3 "$OUTPUT_DIR/import_missing_room_master.db" "DROP TABLE room_master_table;"
+echo "Created import_missing_room_master.db"
+
+# 13. Missing meal_plan columns (missing recipeId)
+create_base_db "$OUTPUT_DIR/import_missing_mealplan_columns.db"
+sqlite3 "$OUTPUT_DIR/import_missing_mealplan_columns.db" << EOF
+DROP TABLE meal_plan;
+CREATE TABLE meal_plan (id INTEGER PRIMARY KEY, date TEXT); -- missing recipeId
+EOF
+echo "Created import_missing_mealplan_columns.db"
+
+echo ""
+echo "Test databases generated:"
+ls -la "$OUTPUT_DIR"/*.db
+
+echo ""
+echo "To push to device for Maestro tests:"
+echo "  adb shell mkdir -p /data/data/com.svantheemsche.appetijt/cache/test_files"
+for f in "$OUTPUT_DIR"/*.db; do
+  fname=$(basename "$f")
+  echo "  adb push $f /data/data/com.svantheemsche.appetijt/cache/test_files/$fname"
+done

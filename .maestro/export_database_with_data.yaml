@@ -1,0 +1,17 @@
+appId: com.svantheemsche.appetijt
+---
+# Export with Existing Data - Test export flow with data already in database
+# Pre-req: Test flag must be set before running (done in setup_and_test.sh)
+# This test MUST run after crud_after_seed has seeded the database
+- launchApp:
+    stopApp: true
+- assertVisible: "Appetijt"
+# Verify export completed successfully
+- extendedWaitUntil:
+    visible: "Appetijt"
+    timeout: 15000
+- assertNotVisible:
+    text: "Failed to export database"
+- tapOn: "'t Archief"
+- assertVisible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
+- tapOn: "Close"

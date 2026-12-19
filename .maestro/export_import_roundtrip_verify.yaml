@@ -1,0 +1,22 @@
+appId: com.svantheemsche.appetijt
+---
+# Round-Trip Test Step 3: Verify data restored after import
+# This test assumes import has completed and app is running
+- launchApp:
+    stopApp: false
+- assertVisible: "Appetijt"
+# Verify library has the recipe
+- tapOn: "'t Archief"
+- extendedWaitUntil:
+    visible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
+    timeout: 5000
+- assertVisible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
+# Close the library dialog before interacting with day selector
+- tapOn: "Close"
+- assertVisible: "Appetijt"
+# Verify meal plan restored on the target day where crud_after_seed placed it
+- tapOn: "${TARGET_DAY}"
+- extendedWaitUntil:
+    visible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
+    timeout: 5000
+- assertVisible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"

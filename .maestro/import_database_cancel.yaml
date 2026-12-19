@@ -1,0 +1,28 @@
+appId: com.svantheemsche.appetijt
+---
+# Import Cancellation - User cancels at real SAF picker
+# This test uses the real system picker to verify cancellation behavior
+- launchApp:
+    stopApp: false
+- assertVisible: "Appetijt"
+- tapOn: "More options"
+- assertVisible: "Import Database"
+- tapOn: "Import Database"
+# Real SAF GetContent picker opens - wait for it
+- waitForAnimationToEnd:
+    timeout: 5000
+# Cancel the picker (press back)
+- back
+- assertVisible: "Appetijt"
+# Verify app remains functional
+- tapOn: "Next Week"
+- extendedWaitUntil:
+    visible: "Appetijt"
+    timeout: 5000
+- tapOn: "Previous Week"
+- extendedWaitUntil:
+    visible: "Appetijt"
+    timeout: 5000
+# Verify no error message shown after cancellation
+- assertNotVisible:
+    text: "Failed to import database"
