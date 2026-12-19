@@ -93,6 +93,24 @@ class MealPlanRepositoryImplTest {
     }
 
     @Test
+    fun `addRecipeFromSharedText uses EXTRA_SUBJECT title fallback when scraping fails`() = runBlocking {
+        val text = "https://nonexistent.invalid/recipe"
+        val url = "https://nonexistent.invalid/recipe"
+        val subject = "Subject Fallback Recipe"
+        val date = LocalDate.now()
+
+        every { extractor.extractUrl(text) } returns WorkResult.Success(url)
+        coEvery { scraper.scrape(url) } returns WorkResult.Failure(ErrorCodes.NETWORK_ERROR, "Unknown host")
+        coEvery { recipeDao.insertRecipe(any()) } returns 1L
+        coEvery { mealEntryDao.insertMealEntry(any()) } returns Unit
+
+        val result = repository.addRecipeFromSharedText(text, subject, date)
+
+        assertTrue(result is WorkResult.Success)
+        coVerify { recipeDao.insertRecipe(match { it.title == subject }) }
+    }
+
+    @Test
     fun `addRecipeFromSharedText returns DATABASE_ERROR when saving fails`() = runBlocking {
         // Given
         val text = "https://example.com"

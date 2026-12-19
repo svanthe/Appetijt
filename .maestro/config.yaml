@@ -8,6 +8,11 @@ executionOrder:
     - crud_after_seed
     - launch_and_empty_state
     - add_recipe_dialog
+    - share_intent_recipe
+    - share_intent_on_new_intent
+    - share_intent_multiple_urls
+    - share_intent_non_recipe_text
+    - share_intent_subject_fallback
     - archive_library
     - navigation_week_switching
     - export_database_happy_path

@@ -1,0 +1,9 @@
+appId: com.svantheemsche.appetijt
+---
+# Non-recipe shared text with no URL: shows validation error and keeps empty state
+- assertVisible: "Appetijt"
+- extendedWaitUntil:
+    visible: "No valid URL found in shared text"
+    timeout: 10000
+- assertVisible: "No valid URL found in shared text"
+- assertVisible: "No recipes planned for this day."

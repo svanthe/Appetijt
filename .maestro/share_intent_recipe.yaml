@@ -1,0 +1,8 @@
+appId: com.svantheemsche.appetijt
+---
+# Cold-start share intent: setup_and_test.sh launches the app with ACTION_SEND text/plain
+- assertVisible: "Appetijt"
+- extendedWaitUntil:
+    visible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
+    timeout: 30000
+- assertVisible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
