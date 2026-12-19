@@ -25,6 +25,7 @@ import com.svantheemsche.appetijt.domain.model.ErrorCodes
 import com.svantheemsche.appetijt.domain.model.Recipe
 import com.svantheemsche.appetijt.domain.model.WorkResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.Call
@@ -44,7 +45,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 
 class RecipeScraper(
-    customConnectionSpecs: List<ConnectionSpec>? = null
+    customConnectionSpecs: List<ConnectionSpec>? = null,
+    private val scrapeDelayMs: Long = 0L
 ) {
 
     private val loggingInterceptor = HttpLoggingInterceptor { message ->
@@ -85,6 +87,10 @@ class RecipeScraper(
                     code = ErrorCodes.INVALID_URL,
                     message = "Invalid link format. Please provide a valid website URL."
                 )
+            }
+
+            if (scrapeDelayMs > 0) {
+                delay(scrapeDelayMs)
             }
 
             val request = Request.Builder()
