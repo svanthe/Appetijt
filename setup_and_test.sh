@@ -208,6 +208,10 @@ set_test_export_flag "export_empty.db"
 maestro_test ".maestro/export_database_empty.yaml"
 verify_export "export_empty.db"
 
+# Export error handling (nonexistent content URI authority)
+set_test_export_flag "content://nonexistent.authority.export/export.db"
+maestro_test ".maestro/export_database_error.yaml"
+
 # Export with data - must run AFTER seeding data (crud_after_seed)
 # We run this later, after the CRUD flow seeds the database
 

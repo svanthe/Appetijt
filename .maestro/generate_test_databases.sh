@@ -9,8 +9,14 @@
 
 set -euo pipefail
 
-OUTPUT_DIR="${1:-/tmp/appetijt_test_dbs}"
-mkdir -p "$OUTPUT_DIR"
+if [ -n "${1:-}" ]; then
+    OUTPUT_DIR="$1"
+    mkdir -p "$OUTPUT_DIR"
+else
+    # Use a private directory so another local user cannot precreate the path
+    # or plant symlinks (e.g. for import_corrupt.db) in a shared location.
+    OUTPUT_DIR=$(mktemp -d)
+fi
 
 echo "Generating test databases in $OUTPUT_DIR"
 
