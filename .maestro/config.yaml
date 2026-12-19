@@ -1,3 +1,6 @@
+# Flow order used by setup_and_test.sh. That script provisions per-flow
+# databases and one-shot test flags before invoking each flow individually;
+# running `maestro test .maestro` directly does not set up those fixtures.
 executionOrder:
   continueOnFailure: false
   flowsOrder:

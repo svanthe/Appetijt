@@ -14,6 +14,10 @@ appId: com.svantheemsche.appetijt
 # Cancel the picker (press back)
 - back
 - assertVisible: "Appetijt"
+# Verify no error message shown after cancellation
+# Check before navigating: week navigation clears errorMessage
+- assertNotVisible:
+    text: "Failed to import database"
 # Verify app remains functional
 - tapOn: "Next Week"
 - extendedWaitUntil:
@@ -23,6 +27,3 @@ appId: com.svantheemsche.appetijt
 - extendedWaitUntil:
     visible: "Appetijt"
     timeout: 5000
-# Verify no error message shown after cancellation
-- assertNotVisible:
-    text: "Failed to import database"

@@ -125,9 +125,12 @@ echo "Test databases generated:"
 ls -la "$OUTPUT_DIR"/*.db
 
 echo ""
-echo "To push to device for Maestro tests:"
-echo "  adb shell mkdir -p /data/data/com.svantheemsche.appetijt/cache/test_files"
+echo "To push to device for Maestro tests (works on non-rooted devices):"
+echo "  adb shell run-as com.svantheemsche.appetijt mkdir -p cache/test_files"
 for f in "$OUTPUT_DIR"/*.db; do
   fname=$(basename "$f")
-  echo "  adb push $f /data/data/com.svantheemsche.appetijt/cache/test_files/$fname"
+  echo "  adb push $f /data/local/tmp/$fname"
+  echo "  adb shell run-as com.svantheemsche.appetijt sh -c \"'cat /data/local/tmp/$fname > cache/test_files/$fname'\""
 done
+echo ""
+echo "Or run setup_and_test.sh, which generates and stages fixtures automatically."
