@@ -31,7 +31,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -57,6 +60,7 @@ import kotlinx.coroutines.launch
 import timber.log.Timber
 import java.time.LocalDate
 
+@OptIn(ExperimentalComposeUiApi::class)
 class MainActivity : ComponentActivity() {
 
     lateinit var repository: MealPlanRepository
@@ -138,7 +142,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             AppetijtTheme {
                 Surface(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .semantics { testTagsAsResourceId = true },
                     color = MaterialTheme.colorScheme.background
                 ) {
                     WeekMenuScreen(
@@ -205,13 +211,24 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun createRecipeScraper(): RecipeScraper {
+        if (!BuildConfig.DEBUG) return RecipeScraper()
+        val prefs = getSharedPreferences("test_flags", Context.MODE_PRIVATE)
+        val delayMs = prefs.getString("test_scrape_delay_ms", null)?.toLongOrNull() ?: 0L
+        if (delayMs > 0) {
+            // One-shot test flag so the loading state can be asserted deterministically.
+            prefs.edit().remove("test_scrape_delay_ms").apply()
+        }
+        return RecipeScraper(scrapeDelayMs = delayMs.coerceAtLeast(0L))
+    }
+
     open fun initializeDependencies() {
         if (!::repository.isInitialized) {
             val database = AppetijtDatabase.getDatabase(this)
             repository = MealPlanRepositoryImpl(
                 recipeDao = database.recipeDao(),
                 mealEntryDao = database.mealEntryDao(),
-                scraper = RecipeScraper(),
+                scraper = createRecipeScraper(),
                 extractor = SharedTextUrlExtractor()
             )
             databaseExporter = DatabaseExporter(database, applicationContext)

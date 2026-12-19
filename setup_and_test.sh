@@ -125,6 +125,16 @@ set_test_export_flag() {
   $ADB exec-out run-as "$APP_ID" sh -c "printf '<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?><map><string name=\"test_export_uri\">$uri</string></map>' > shared_prefs/test_flags.xml"
 }
 
+# Helper: Add a one-shot delay before scraping so Maestro can assert the loading spinner.
+# The value is consumed by MainActivity in debug builds on next launch.
+set_test_scrape_delay() {
+  local delay_ms=$1
+  echo "Setting test scrape delay to ${delay_ms}ms..."
+  $ADB shell am force-stop "$APP_ID"
+  $ADB shell run-as "$APP_ID" mkdir -p shared_prefs
+  $ADB exec-out run-as "$APP_ID" sh -c "printf '<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?><map><string name=\"test_scrape_delay_ms\">$delay_ms</string></map>' > shared_prefs/test_flags.xml"
+}
+
 # Helper: Set test flag for auto-import on next launch (consumed by MainActivity)
 set_test_import_flag() {
   local filename=$1
@@ -219,6 +229,11 @@ maestro_test ".maestro/share_intent_non_recipe_text.yaml"
 $ADB shell pm clear "$APP_ID"
 send_share_intent "https://nonexistent.invalid/recipe" "Subject Fallback Recipe"
 maestro_test ".maestro/share_intent_subject_fallback.yaml"
+
+# Add Recipe from valid URL via the FAB dialog (clean app data)
+$ADB shell pm clear "$APP_ID"
+set_test_scrape_delay 2000
+maestro_test -e "RECIPE_URL=$RECIPE_URL" ".maestro/add_recipe_valid_url.yaml"
 
 # Return to a clean empty DB before fixture staging/export tests
 $ADB shell pm clear "$APP_ID"

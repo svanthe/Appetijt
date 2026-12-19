@@ -1,0 +1,25 @@
+appId: com.svantheemsche.appetijt
+---
+# Add Recipe from a valid URL via the FAB dialog; setup_and_test.sh clears app data first
+- launchApp
+- assertVisible: "Appetijt"
+- tapOn:
+    id: "add_recipe_fab"
+- assertVisible: "Add Recipe URL"
+- tapOn:
+    id: "add_recipe_url_field"
+- inputText: "${RECIPE_URL || 'https://dagelijksekost.vrt.be/gerechten/merguez-zoete-aardappelpuree-broccolini'}"
+- tapOn:
+    id: "add_recipe_confirm_button"
+    waitToSettleTimeoutMs: 0
+- assertVisible:
+    id: "loading_spinner"
+- extendedWaitUntil:
+    visible: "${EXPECTED_RECIPE_TITLE || 'Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki'}"
+    timeout: 30000
+- assertVisible: "${EXPECTED_RECIPE_TITLE || 'Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki'}"
+- assertVisible: "Thumbnail for ${EXPECTED_RECIPE_TITLE || 'Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki'}"
+- assertNotVisible:
+    id: "loading_spinner"
+- assertNotVisible:
+    id: "error_message"
