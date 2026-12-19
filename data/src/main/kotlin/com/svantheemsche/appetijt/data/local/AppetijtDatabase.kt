@@ -45,6 +45,7 @@ abstract class AppetijtDatabase : RoomDatabase() {
 
         /** Resets the cached database instance. Call after restoring a database file. */
         fun clearInstance() {
+            INSTANCE?.close()
             INSTANCE = null
         }
 

@@ -1,0 +1,15 @@
+appId: com.svantheemsche.appetijt
+---
+# Round-Trip Test Step 2: Import the exported database on fresh install
+# Pre-req: Test flag must be set before running (done in setup_and_test.sh)
+# adb exec-out run-as com.svantheemsche.appetijt sh -c 'printf "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?><map><string name=\"test_import_uri\">content://com.svantheemsche.appetijt.test.files/roundtrip_export.db</string></map>" > shared_prefs/test_flags.xml'
+# This test assumes app data was cleared (pm clear) before launch
+- launchApp
+- assertVisible: "Appetijt"
+- assertVisible: "No recipes planned for this day."
+# Verify import completed successfully
+- extendedWaitUntil:
+    visible: "Appetijt"
+    timeout: 15000
+- assertNotVisible:
+    text: "Failed to import database"

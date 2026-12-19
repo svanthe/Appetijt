@@ -1,0 +1,14 @@
+appId: com.svantheemsche.appetijt
+---
+# Export with Empty Database - Fresh install (no recipes)
+# Pre-req: Test flag must be set before running (done in setup_and_test.sh)
+# adb exec-out run-as com.svantheemsche.appetijt sh -c 'printf "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?><map><string name=\"test_export_uri\">content://com.svantheemsche.appetijt.test.files/export_empty.db</string></map>" > shared_prefs/test_flags.xml'
+- launchApp
+- assertVisible: "Appetijt"
+- assertVisible: "No recipes planned for this day."
+# Verify export completed successfully (empty database is valid)
+- extendedWaitUntil:
+    visible: "Appetijt"
+    timeout: 15000
+- assertNotVisible:
+    text: "Failed to export database"

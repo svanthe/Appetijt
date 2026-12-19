@@ -87,7 +87,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Timber.d("onCreate called")
-        
+
         initializeTheme()
         initializeDependencies()
 
@@ -109,7 +109,32 @@ class MainActivity : ComponentActivity() {
         mainViewModel.setOnImportSuccess {
             reinitializeAfterImport()
         }
-        
+
+        // Test-mode: Check for auto-trigger flags (debug only, simple prefs for adb access)
+        // Flags are consumed (removed) immediately after reading so they never leak across tests.
+        if (BuildConfig.DEBUG) {
+            val testPrefs = getSharedPreferences("test_flags", Context.MODE_PRIVATE)
+            val editor = testPrefs.edit()
+
+            // Auto-trigger import (one-shot flag - consumed after reading)
+            val importUri = testPrefs.getString("test_import_uri", null)
+            if (importUri != null) {
+                Timber.d("Test mode: Auto-triggering import from $importUri")
+                editor.remove("test_import_uri")
+                triggerTestImport(Uri.parse(importUri))
+            }
+
+            // Auto-trigger export (one-shot flag - consumed after reading)
+            val exportUri = testPrefs.getString("test_export_uri", null)
+            if (exportUri != null) {
+                Timber.d("Test mode: Auto-triggering export to $exportUri")
+                editor.remove("test_export_uri")
+                triggerTestExport(Uri.parse(exportUri))
+            }
+
+            editor.apply()
+        }
+
         setContent {
             AppetijtTheme {
                 Surface(
@@ -157,6 +182,26 @@ class MainActivity : ComponentActivity() {
         Timber.d("onNewIntent called - Reusing existing instance")
         if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             handleShareIntent(intent)
+        } else if (BuildConfig.DEBUG) {
+            // Handle test flags in onNewIntent as well (for test double imports/exports)
+            val testPrefs = getSharedPreferences("test_flags", Context.MODE_PRIVATE)
+            val editor = testPrefs.edit()
+
+            val importUri = testPrefs.getString("test_import_uri", null)
+            if (importUri != null) {
+                Timber.d("Test mode (onNewIntent): Auto-triggering import from $importUri")
+                editor.remove("test_import_uri")
+                triggerTestImport(Uri.parse(importUri))
+            }
+
+            val exportUri = testPrefs.getString("test_export_uri", null)
+            if (exportUri != null) {
+                Timber.d("Test mode (onNewIntent): Auto-triggering export to $exportUri")
+                editor.remove("test_export_uri")
+                triggerTestExport(Uri.parse(exportUri))
+            }
+
+            editor.apply()
         }
     }
 
@@ -183,7 +228,7 @@ class MainActivity : ComponentActivity() {
             extractor = SharedTextUrlExtractor()
         )
         databaseExporter = DatabaseExporter(database, applicationContext)
-        
+
         // Update ViewModel with new repository and exporter
         mainViewModel.updateDependencies(repository, databaseExporter)
         Timber.d("Reinitialized database dependencies after import")
@@ -193,12 +238,45 @@ class MainActivity : ComponentActivity() {
         createDocumentLauncher.launch("appetijt_backup_${System.currentTimeMillis()}.db")
     }
 
+    /**
+     * Test-only: Trigger database export to a specific URI (bypasses SAF picker)
+     * Only available in debug builds.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun triggerTestExport(uri: android.net.Uri) {
+        if (BuildConfig.DEBUG) {
+            Timber.d("Test export triggered to: $uri")
+            mainViewModel.exportDatabase(uri)
+        } else {
+            Timber.w("Test export called in non-debug build")
+        }
+    }
+
+    /**
+     * Test-only: Trigger database import from a specific URI (bypasses SAF picker)
+     * Only available in debug builds.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun triggerTestImport(uri: android.net.Uri) {
+        if (BuildConfig.DEBUG) {
+            Timber.d("Test import triggered from: $uri")
+            lifecycleScope.launch {
+                val success = mainViewModel.importDatabase(uri)
+                if (success) {
+                    reinitializeAfterImport()
+                }
+            }
+        } else {
+            Timber.w("Test import called in non-debug build")
+        }
+    }
+
     fun handleShareIntent(intent: Intent) {
         val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
         val sharedSubject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
-        
+
         Timber.d("Shared text and subject received")
-        
+
         if (sharedText != null) {
             val date = mainViewModel.state.value.selectedDate
             mainViewModel.saveSharedRecipe(sharedText, sharedSubject, date)

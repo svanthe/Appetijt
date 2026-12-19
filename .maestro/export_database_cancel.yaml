@@ -1,0 +1,30 @@
+appId: com.svantheemsche.appetijt
+---
+# Export Cancellation - User cancels at real SAF picker (not test double)
+# This test uses the real system picker to verify cancellation behavior
+- launchApp:
+    stopApp: false
+- assertVisible: "Appetijt"
+- tapOn: "More options"
+- assertVisible: "Export Database"
+- tapOn: "Export Database"
+# Real SAF CreateDocument picker opens - wait for it
+- extendedWaitUntil:
+    visible: "SAVE"
+    timeout: 5000
+# Cancel the picker (press back)
+- back
+- assertVisible: "Appetijt"
+# Verify no error message shown after cancellation
+# Check before navigating: week navigation clears errorMessage
+- assertNotVisible:
+    text: "Failed to export database"
+# Verify app remains functional - can still navigate
+- tapOn: "Next Week"
+- extendedWaitUntil:
+    visible: "Appetijt"
+    timeout: 5000
+- tapOn: "Previous Week"
+- extendedWaitUntil:
+    visible: "Appetijt"
+    timeout: 5000

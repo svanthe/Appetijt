@@ -1,0 +1,13 @@
+appId: com.svantheemsche.appetijt
+---
+# Import Missing room_master_table - Should fail gracefully
+# Pre-req: Test flag must be set before running (done in setup_and_test.sh)
+# adb exec-out run-as com.svantheemsche.appetijt sh -c 'printf "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?><map><string name=\"test_import_uri\">content://com.svantheemsche.appetijt.test.files/import_missing_room_master.db</string></map>" > shared_prefs/test_flags.xml'
+- launchApp
+- assertVisible: "Appetijt"
+# Verify import fails
+- extendedWaitUntil:
+    visible: "Failed to import database"
+    timeout: 10000
+- assertVisible:
+    text: "Failed to import database"

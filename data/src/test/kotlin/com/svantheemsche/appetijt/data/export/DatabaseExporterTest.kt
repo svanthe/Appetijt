@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.sqlite.db.SimpleSQLiteQuery
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.svantheemsche.appetijt.data.local.AppetijtDatabase
@@ -208,7 +209,7 @@ class DatabaseExporterTest {
     }
 
     // =========================================================================
-    // IMPORT TESTS - Priority 3: Schema validation tests
+    // IMPORT TESTS - Schema validation tests
     // =========================================================================
 
     @Test
@@ -251,7 +252,6 @@ class DatabaseExporterTest {
         // Create a corrupt SQLite file
         SQLiteDatabase.openDatabase(inputFile.path, null, SQLiteDatabase.CREATE_IF_NECESSARY).use { db ->
             db.execSQL("CREATE TABLE corrupt (id INTEGER)")
-            // Corrupt the database by writing garbage
         }
         // Actually corrupt the file
         inputFile.writeBytes("not a sqlite database".toByteArray())
@@ -277,9 +277,11 @@ class DatabaseExporterTest {
         val inputFile = File(testDbDir, "missing_tables.db")
         val inputUri = Uri.fromFile(inputFile)
 
-        // Create a valid SQLite database but without required tables
+        // Create a valid SQLite database but without required tables (only room_master_table)
+        // Include valid identity_hash so schema hash check doesn't mask the table check
         SQLiteDatabase.openDatabase(inputFile.path, null, SQLiteDatabase.CREATE_IF_NECESSARY).use { db ->
-            db.execSQL("CREATE TABLE other_table (id INTEGER)")
+            db.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
+            db.execSQL("INSERT INTO room_master_table (id, identity_hash) VALUES (42, 'e862937afb3e3cefd658a492cfbf1513')")
             db.execSQL("PRAGMA user_version = 1")
         }
 
@@ -301,27 +303,39 @@ class DatabaseExporterTest {
     @SQLiteMode(SQLiteMode.Mode.NATIVE)
     fun `importFromUri rejects database with wrong user_version`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
+
+        // Create a valid SQLite database with correct tables and identity_hash but wrong user_version
         val inputFile = File(testDbDir, "wrong_version.db")
         val inputUri = Uri.fromFile(inputFile)
 
-        // Create a valid SQLite database with wrong version
+        // Create a valid SQLite database with correct tables and identity_hash but wrong user_version
         SQLiteDatabase.openDatabase(inputFile.path, null, SQLiteDatabase.CREATE_IF_NECESSARY).use { db ->
             db.execSQL("CREATE TABLE recipes (id INTEGER PRIMARY KEY, url TEXT, title TEXT, imageUrl TEXT, sourceApp TEXT)")
             db.execSQL("CREATE TABLE meal_plan (id INTEGER PRIMARY KEY, date TEXT, recipeId INTEGER)")
+            db.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
+            db.execSQL("INSERT INTO room_master_table (id, identity_hash) VALUES (42, 'e862937afb3e3cefd658a492cfbf1513')")
             db.execSQL("PRAGMA user_version = 99")
         }
 
-        coEvery { mockContext.contentResolver.openInputStream(inputUri) } answers {
-            context.contentResolver.openInputStream(inputUri)
+        // Use a real current Room database for expected hash
+        val currentRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "current-db")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            coEvery { mockContext.contentResolver.openInputStream(inputUri) } answers {
+                context.contentResolver.openInputStream(inputUri)
+            }
+            coEvery { mockContext.cacheDir } returns testDbDir
+            coEvery { mockContext.getDatabasePath("appetijt_database") } returns File(testDbDir, "appetijt_database")
+
+            val exporter = DatabaseExporter(currentRoom, mockContext)
+
+            val result = exporter.importFromUri(inputUri)
+
+            assertThat(result).isFalse()
+        } finally {
+            currentRoom.close()
         }
-        coEvery { mockContext.cacheDir } returns testDbDir
-        coEvery { mockContext.getDatabasePath("appetijt_database") } returns File(testDbDir, "appetijt_database")
-
-        val exporter = DatabaseExporter(mockDatabase, mockContext)
-
-        val result = exporter.importFromUri(inputUri)
-
-        assertThat(result).isFalse()
     }
 
     @Test
@@ -332,10 +346,12 @@ class DatabaseExporterTest {
         val inputFile = File(testDbDir, "missing_columns.db")
         val inputUri = Uri.fromFile(inputFile)
 
-        // Create a valid SQLite database but missing required columns
+        // Create a valid SQLite database but missing required columns in recipes
         SQLiteDatabase.openDatabase(inputFile.path, null, SQLiteDatabase.CREATE_IF_NECESSARY).use { db ->
             db.execSQL("CREATE TABLE recipes (id INTEGER PRIMARY KEY, url TEXT)") // missing title, imageUrl, sourceApp
             db.execSQL("CREATE TABLE meal_plan (id INTEGER PRIMARY KEY, date TEXT, recipeId INTEGER)")
+            db.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
+            db.execSQL("INSERT INTO room_master_table (id, identity_hash) VALUES (42, 'e862937afb3e3cefd658a492cfbf1513')")
             db.execSQL("PRAGMA user_version = 1")
         }
 
@@ -345,11 +361,20 @@ class DatabaseExporterTest {
         coEvery { mockContext.cacheDir } returns testDbDir
         coEvery { mockContext.getDatabasePath("appetijt_database") } returns File(testDbDir, "appetijt_database")
 
-        val exporter = DatabaseExporter(mockDatabase, mockContext)
+        // Use a real current Room database so getExpectedIdentityHash() reads a real hash
+        // from room_master_table, ensuring the column check is what rejects the import.
+        val currentRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "current-db")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            val exporter = DatabaseExporter(currentRoom, mockContext)
 
-        val result = exporter.importFromUri(inputUri)
+            val result = exporter.importFromUri(inputUri)
 
-        assertThat(result).isFalse()
+            assertThat(result).isFalse()
+        } finally {
+            currentRoom.close()
+        }
     }
 
     @Test
@@ -364,6 +389,8 @@ class DatabaseExporterTest {
         SQLiteDatabase.openDatabase(inputFile.path, null, SQLiteDatabase.CREATE_IF_NECESSARY).use { db ->
             db.execSQL("CREATE TABLE recipes (id INTEGER PRIMARY KEY, url TEXT, title TEXT, imageUrl TEXT, sourceApp TEXT)")
             db.execSQL("CREATE TABLE meal_plan (id INTEGER PRIMARY KEY, date TEXT)") // missing recipeId
+            db.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
+            db.execSQL("INSERT INTO room_master_table (id, identity_hash) VALUES (42, 'e862937afb3e3cefd658a492cfbf1513')")
             db.execSQL("PRAGMA user_version = 1")
         }
 
@@ -373,11 +400,20 @@ class DatabaseExporterTest {
         coEvery { mockContext.cacheDir } returns testDbDir
         coEvery { mockContext.getDatabasePath("appetijt_database") } returns File(testDbDir, "appetijt_database")
 
-        val exporter = DatabaseExporter(mockDatabase, mockContext)
+        // Use a real current Room database so getExpectedIdentityHash() reads a real hash
+        // from room_master_table, ensuring the column check is what rejects the import.
+        val currentRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "current-db")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            val exporter = DatabaseExporter(currentRoom, mockContext)
 
-        val result = exporter.importFromUri(inputUri)
+            val result = exporter.importFromUri(inputUri)
 
-        assertThat(result).isFalse()
+            assertThat(result).isFalse()
+        } finally {
+            currentRoom.close()
+        }
     }
 
     @Test
@@ -388,15 +424,13 @@ class DatabaseExporterTest {
         val inputFile = File(testDbDir, "wrong_schema_hash.db")
         val inputUri = Uri.fromFile(inputFile)
 
-        // Create a database with correct tables but different schema hash
-        // We'll create a database with an extra column which changes the schema hash
+        // Create a database with correct tables but different schema hash (extra column changes hash)
         SQLiteDatabase.openDatabase(inputFile.path, null, SQLiteDatabase.CREATE_IF_NECESSARY).use { db ->
             db.execSQL("CREATE TABLE recipes (id INTEGER PRIMARY KEY, url TEXT, title TEXT, imageUrl TEXT, sourceApp TEXT, extra_column TEXT)")
             db.execSQL("CREATE TABLE meal_plan (id INTEGER PRIMARY KEY, date TEXT, recipeId INTEGER)")
-            db.execSQL("PRAGMA user_version = 1")
-            // Add room_master_table with a different hash
             db.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
             db.execSQL("INSERT INTO room_master_table (id, identity_hash) VALUES (42, 'different_hash')")
+            db.execSQL("PRAGMA user_version = 1")
         }
 
         // Use a real Room database as the CURRENT database (not the mock)
@@ -518,6 +552,79 @@ class DatabaseExporterTest {
             assertThat(result).isTrue()
         } finally {
             importRoom.close()
+        }
+    }
+
+    @Test
+    @Config(sdk = [29])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `importFromUri replaces existing database and original data is gone`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        // Create source database with distinct data
+        val sourceRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "import-source.db")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        val inputFile = File(testDbDir, "import_replace.db")
+        val inputUri = Uri.fromFile(inputFile)
+        try {
+            val source = sourceRoom.openHelper.writableDatabase
+            source.execSQL("INSERT INTO recipes (id, url, title, imageUrl, sourceApp) VALUES (100, 'https://import.com', 'Imported Recipe', 'https://img.com', 'import')")
+            source.execSQL("INSERT INTO meal_plan (id, date, recipeId) VALUES (100, '2026-12-20', 100)")
+
+            val outputFile = File(testDbDir, "exported_for_replace.db")
+            val uri = Uri.fromFile(outputFile)
+            assertThat(DatabaseExporter(sourceRoom, context).exportToUri(uri)).isTrue()
+
+            java.io.FileInputStream(outputFile).use { input ->
+                java.io.FileOutputStream(inputFile).use { output ->
+                    input.copyTo(output)
+                }
+            }
+        } finally {
+            sourceRoom.close()
+        }
+
+        // Create target database with DIFFERENT pre-existing data
+        val targetRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "appetijt_database")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            val target = targetRoom.openHelper.writableDatabase
+            target.execSQL("INSERT INTO recipes (id, url, title, imageUrl, sourceApp) VALUES (999, 'https://old.com', 'Old Recipe', 'https://old.com', 'old')")
+            target.execSQL("INSERT INTO meal_plan (id, date, recipeId) VALUES (999, '2026-12-01', 999)")
+
+            val exporter = DatabaseExporter(targetRoom, context)
+            val result = exporter.importFromUri(inputUri)
+
+            assertThat(result).isTrue()
+        } finally {
+            targetRoom.close()
+        }
+
+        // Reopen the database and verify imported data replaced old data
+        val verifyRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "appetijt_database")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            verifyRoom.openHelper.writableDatabase.use { db ->
+                db.query(SimpleSQLiteQuery("SELECT title FROM recipes WHERE id = 100")).use { cursor ->
+                    assertThat(cursor.moveToFirst()).isTrue()
+                    assertThat(cursor.getString(0)).isEqualTo("Imported Recipe")
+                }
+                db.query(SimpleSQLiteQuery("SELECT title FROM recipes WHERE id = 999")).use { cursor ->
+                    assertThat(cursor.moveToFirst()).isFalse() // Old recipe should be gone
+                }
+                db.query(SimpleSQLiteQuery("SELECT recipeId FROM meal_plan WHERE id = 100")).use { cursor ->
+                    assertThat(cursor.moveToFirst()).isTrue()
+                    assertThat(cursor.getLong(0)).isEqualTo(100)
+                }
+                db.query(SimpleSQLiteQuery("SELECT recipeId FROM meal_plan WHERE id = 999")).use { cursor ->
+                    assertThat(cursor.moveToFirst()).isFalse() // Old meal plan should be gone
+                }
+            }
+        } finally {
+            verifyRoom.close()
         }
     }
 

@@ -1,0 +1,14 @@
+appId: com.svantheemsche.appetijt
+---
+# Export Error Handling - Exporting to an invalid/unwritable URI fails gracefully
+# Pre-req: Test flag pointing to nonexistent authority set in setup_and_test.sh
+- launchApp
+- assertVisible: "Appetijt"
+- extendedWaitUntil:
+    visible: "Failed to export database"
+    timeout: 15000
+# Verify app remains functional after export failure
+- tapOn: "Next Week"
+- assertVisible: "Appetijt"
+- tapOn: "Previous Week"
+- assertVisible: "Appetijt"
