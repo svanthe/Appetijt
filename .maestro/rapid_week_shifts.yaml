@@ -1,0 +1,62 @@
+appId: com.svantheemsche.appetijt
+---
+# Rapid week shifts; setup_and_test.sh imports rapid_week_shifts.db with recipes on
+# the same weekday in the previous, current and next week.
+- launchApp
+- assertVisible: "Appetijt"
+- extendedWaitUntil:
+    visible: "Current Week Pasta"
+    timeout: 15000
+- assertVisible: "Current Week Pasta"
+- assertNotVisible: "Previous Week Curry"
+- assertNotVisible: "Next Week Stoofvlees"
+- assertVisible: "${CURRENT_MONTH_LABEL || 'December 2026'}"
+- extendedWaitUntil:
+    visible:
+      id: "day_selector_${CURRENT_DAY_TAG}"
+      checked: true
+    timeout: 5000
+- assertVisible:
+    id: "day_selector_${CURRENT_WEEK_ANCHOR_TAG}"
+# --- Rapidly tap Previous Week 3 times (no waits between taps) ---
+- tapOn:
+    id: "prev_week_button"
+- tapOn:
+    id: "prev_week_button"
+- tapOn:
+    id: "prev_week_button"
+- extendedWaitUntil:
+    visible:
+      id: "day_selector_${SHIFTED_WEEK_START_TAG}"
+    timeout: 5000
+- assertVisible: "${SHIFTED_WEEK_MONTH_LABEL || 'November 2026'}"
+- assertVisible:
+    id: "day_selector_${SHIFTED_WEEK_ANCHOR_TAG}"
+- assertNotVisible:
+    id: "day_selector_${CURRENT_DAY_TAG}"
+# --- Rapidly tap Next Week 3 times (no waits between taps) ---
+- tapOn:
+    id: "next_week_button"
+- tapOn:
+    id: "next_week_button"
+- tapOn:
+    id: "next_week_button"
+- extendedWaitUntil:
+    visible:
+      id: "day_selector_${CURRENT_DAY_TAG}"
+      checked: true
+    timeout: 5000
+- assertVisible: "${CURRENT_MONTH_LABEL || 'December 2026'}"
+- assertVisible:
+    id: "day_selector_${CURRENT_WEEK_ANCHOR_TAG}"
+- assertNotVisible:
+    id: "day_selector_${SHIFTED_WEEK_START_TAG}"
+# --- Selected day recipes still load correctly after rapid shifts ---
+- extendedWaitUntil:
+    visible: "Current Week Pasta"
+    timeout: 5000
+- assertVisible: "Current Week Pasta"
+- assertNotVisible: "Previous Week Curry"
+- assertNotVisible: "Next Week Stoofvlees"
+- assertNotVisible:
+    id: "error_message"

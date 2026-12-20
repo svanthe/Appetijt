@@ -161,6 +161,35 @@ INSERT INTO meal_plan (id, date, recipeId) VALUES
 EOF
 echo "Created full_roundtrip_seed.db"
 
+offset_date() {
+    local base_date="$1"
+    local offset_days="$2"
+    local gnu_offset="$offset_days days"
+    local bsd_offset="${offset_days}d"
+    if [ "$offset_days" -ge 0 ]; then
+        gnu_offset="+$offset_days days"
+        bsd_offset="+${offset_days}d"
+    fi
+    LC_ALL=C date -u -d "$base_date $gnu_offset" '+%Y-%m-%d' 2>/dev/null ||
+        LC_ALL=C date -j -u -v"$bsd_offset" -f '%Y-%m-%d' "$base_date" '+%Y-%m-%d'
+}
+
+# 16. Rapid week shifts: recipes on the same weekday in the previous, current and next week
+RAPID_DAY_PREV=$(offset_date "$ROUNDTRIP_DAY_0" -7)
+RAPID_DAY_NEXT=$(offset_date "$ROUNDTRIP_DAY_0" 7)
+create_base_db "$OUTPUT_DIR/rapid_week_shifts.db"
+sqlite3 "$OUTPUT_DIR/rapid_week_shifts.db" << EOF
+INSERT INTO recipes (id, url, title, imageUrl, sourceApp) VALUES
+  (1, 'https://example.com/current-week', 'Current Week Pasta', 'https://img.example.com/current.jpg', 'test'),
+  (2, 'https://example.com/previous-week', 'Previous Week Curry', 'https://img.example.com/previous.jpg', 'test'),
+  (3, 'https://example.com/next-week', 'Next Week Stoofvlees', 'https://img.example.com/next.jpg', 'test');
+INSERT INTO meal_plan (id, date, recipeId) VALUES
+  (1, '$ROUNDTRIP_DAY_0', 1),
+  (2, '$RAPID_DAY_PREV', 2),
+  (3, '$RAPID_DAY_NEXT', 3);
+EOF
+echo "Created rapid_week_shifts.db"
+
 echo ""
 echo "Test databases generated:"
 ls -la "$OUTPUT_DIR"/*.db

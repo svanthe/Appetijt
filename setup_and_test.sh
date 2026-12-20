@@ -46,8 +46,24 @@ fi
 
 # Use the device's calendar date with UTC arithmetic on the host to avoid time-zone and DST shifts.
 date_label() {
-  LC_ALL=C date -u -d "$DEVICE_DATE +$1 days" '+%a %d' 2>/dev/null ||
-    LC_ALL=C date -j -u -v+"${1}d" -f '%Y-%m-%d' "$DEVICE_DATE" '+%a %d'
+  local gnu_offset="$1 days"
+  local bsd_offset="${1}d"
+  if [ "$1" -ge 0 ]; then
+    gnu_offset="+$1 days"
+    bsd_offset="+${1}d"
+  fi
+  LC_ALL=C date -u -d "$DEVICE_DATE $gnu_offset" '+%a %d' 2>/dev/null ||
+    LC_ALL=C date -j -u -v"$bsd_offset" -f '%Y-%m-%d' "$DEVICE_DATE" '+%a %d'
+}
+date_month_label() {
+  local gnu_offset="$1 days"
+  local bsd_offset="${1}d"
+  if [ "$1" -ge 0 ]; then
+    gnu_offset="+$1 days"
+    bsd_offset="+${1}d"
+  fi
+  LC_ALL=C date -u -d "$DEVICE_DATE $gnu_offset" '+%B %Y' 2>/dev/null ||
+    LC_ALL=C date -j -u -v"$bsd_offset" -f '%Y-%m-%d' "$DEVICE_DATE" '+%B %Y'
 }
 SOURCE_LABEL=$(date_label 0)
 TARGET_LABEL=$(date_label 1)
@@ -57,6 +73,15 @@ SOURCE_DAY=${SOURCE_LABEL%% *}
 TARGET_DAY=${TARGET_LABEL%% *}
 TARGET_TAG=${TARGET_LABEL// /_}
 TARGET_DAY_TAG="${TARGET_LABEL%% *}$((10#${TARGET_LABEL#* }))"
+CURRENT_DAY_TAG="${SOURCE_LABEL%% *}$((10#${SOURCE_LABEL#* }))"
+CURRENT_WEEK_ANCHOR_LABEL=$(date_label 4)
+CURRENT_WEEK_ANCHOR_TAG="${CURRENT_WEEK_ANCHOR_LABEL%% *}$((10#${CURRENT_WEEK_ANCHOR_LABEL#* }))"
+SHIFTED_WEEK_START_LABEL=$(date_label -21)
+SHIFTED_WEEK_START_TAG="${SHIFTED_WEEK_START_LABEL%% *}$((10#${SHIFTED_WEEK_START_LABEL#* }))"
+SHIFTED_WEEK_ANCHOR_LABEL=$(date_label -17)
+SHIFTED_WEEK_ANCHOR_TAG="${SHIFTED_WEEK_ANCHOR_LABEL%% *}$((10#${SHIFTED_WEEK_ANCHOR_LABEL#* }))"
+CURRENT_MONTH_LABEL=$(date_month_label 0)
+SHIFTED_WEEK_MONTH_LABEL=$(date_month_label -21)
 
 iso_date_offset() {
   LC_ALL=C date -u -d "$DEVICE_DATE +$1 days" '+%Y-%m-%d' 2>/dev/null ||
@@ -483,6 +508,20 @@ $ADB shell pm clear "$APP_ID"
 push_test_databases
 set_test_import_flag "library_search.db"
 maestro_test ".maestro/library_search_and_add.yaml"
+
+# Rapid week shifts (imported fixture with recipes in previous, current and next week)
+echo "Running rapid week shifts flow..."
+$ADB shell pm clear "$APP_ID"
+push_test_databases
+set_test_import_flag "rapid_week_shifts.db"
+maestro_test \
+  -e "CURRENT_DAY_TAG=$CURRENT_DAY_TAG" \
+  -e "CURRENT_WEEK_ANCHOR_TAG=$CURRENT_WEEK_ANCHOR_TAG" \
+  -e "SHIFTED_WEEK_START_TAG=$SHIFTED_WEEK_START_TAG" \
+  -e "SHIFTED_WEEK_ANCHOR_TAG=$SHIFTED_WEEK_ANCHOR_TAG" \
+  -e "CURRENT_MONTH_LABEL=$CURRENT_MONTH_LABEL" \
+  -e "SHIFTED_WEEK_MONTH_LABEL=$SHIFTED_WEEK_MONTH_LABEL" \
+  ".maestro/rapid_week_shifts.yaml"
 
 if [ "$($ADB shell date +%Y-%m-%d | tr -d '\r')" != "$DEVICE_DATE" ]; then
   echo "Device date changed during the clean flows. Rerun the suite." >&2
