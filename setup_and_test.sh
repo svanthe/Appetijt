@@ -388,6 +388,13 @@ maestro_test \
   ".maestro/recipe_card_interactions.yaml"
 verify_view_intent "$RECIPE_URL"
 
+# Library search and add (imported fixture with 3 recipes; covers filtering, add, duplicate)
+echo "Running library search and add flow..."
+$ADB shell pm clear "$APP_ID"
+push_test_databases
+set_test_import_flag "library_search.db"
+maestro_test ".maestro/library_search_and_add.yaml"
+
 if [ "$($ADB shell date +%Y-%m-%d | tr -d '\r')" != "$DEVICE_DATE" ]; then
   echo "Device date changed during the clean flows. Rerun the suite." >&2
   exit 1

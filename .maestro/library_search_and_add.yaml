@@ -1,0 +1,56 @@
+appId: com.svantheemsche.appetijt
+---
+# Library search & add; setup_and_test.sh imports library_search.db with 3 recipes.
+- launchApp
+- assertVisible: "Appetijt"
+- extendedWaitUntil:
+    visible: "No recipes planned for this day."
+    timeout: 15000
+- assertNotVisible: "Pasta Carbonara"
+# --- Open archive and verify search field ---
+- tapOn:
+    id: "archive_button"
+- assertVisible: "Culinair archief"
+- assertVisible:
+    id: "library_search_field"
+# --- Search filters the library list ---
+- tapOn:
+    id: "library_search_field"
+- inputText: "Pasta"
+- extendedWaitUntil:
+    visible: "Pasta Carbonara"
+    timeout: 5000
+- assertVisible: "Pasta Carbonara"
+- assertNotVisible: "Groene Curry"
+- assertNotVisible: "Merguez Stoofvlees"
+# --- Tap library recipe: added to selected day and dialog dismisses ---
+- tapOn: "Pasta Carbonara"
+- extendedWaitUntil:
+    notVisible: "Culinair archief"
+    timeout: 5000
+- extendedWaitUntil:
+    visible: "Pasta Carbonara"
+    timeout: 5000
+- assertNotVisible:
+    id: "error_message"
+# --- Duplicate: add same library recipe to same day again ---
+- tapOn:
+    id: "archive_button"
+- assertVisible: "Culinair archief"
+- tapOn:
+    id: "library_search_field"
+- eraseText: 30
+- inputText: "Pasta"
+- extendedWaitUntil:
+    visible: "Pasta Carbonara"
+    timeout: 5000
+- tapOn: "Pasta Carbonara"
+- extendedWaitUntil:
+    notVisible: "Culinair archief"
+    timeout: 5000
+- extendedWaitUntil:
+    visible: "Pasta Carbonara"
+    timeout: 5000
+- assertNotVisible:
+    id: "error_message"
+- assertNotVisible: "No recipes planned for this day."
