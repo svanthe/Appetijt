@@ -58,6 +58,13 @@ TARGET_DAY=${TARGET_LABEL%% *}
 TARGET_TAG=${TARGET_LABEL// /_}
 TARGET_DAY_TAG="${TARGET_LABEL%% *}$((10#${TARGET_LABEL#* }))"
 
+iso_date_offset() {
+  LC_ALL=C date -u -d "$DEVICE_DATE +$1 days" '+%Y-%m-%d' 2>/dev/null ||
+    LC_ALL=C date -j -u -v+"${1}d" -f '%Y-%m-%d' "$DEVICE_DATE" '+%Y-%m-%d'
+}
+ROUNDTRIP_DAY_0="$DEVICE_DATE"
+ROUNDTRIP_DAY_1=$(iso_date_offset 1)
+
 if [ -d /opt/homebrew/opt/openjdk@21 ]; then
   export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@21}"
   export PATH="$JAVA_HOME/bin:$PATH"
@@ -137,6 +144,25 @@ set_test_scrape_delay() {
   $ADB exec-out run-as "$APP_ID" sh -c "printf '<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?><map><string name=\"test_scrape_delay_ms\">$delay_ms</string></map>' > shared_prefs/test_flags.xml"
 }
 
+# Helper: Set persistent debug picker override URIs (consumed by menu Export/Import actions).
+# Pass an empty string to leave one direction without an override.
+set_test_picker_uris() {
+  local import_file=${1:-}
+  local export_file=${2:-}
+  local entries=""
+  if [ -n "$import_file" ]; then
+    entries+="<string name=\"test_import_picker_uri\">content://com.svantheemsche.appetijt.test.files/$import_file</string>"
+  fi
+  if [ -n "$export_file" ]; then
+    entries+="<string name=\"test_export_picker_uri\">content://com.svantheemsche.appetijt.test.files/$export_file</string>"
+  fi
+  echo "Setting test picker overrides (import=$import_file, export=$export_file)..."
+  # Stop the app process so the next launch starts fresh and sees the new prefs.
+  $ADB shell am force-stop "$APP_ID"
+  $ADB shell run-as "$APP_ID" mkdir -p shared_prefs
+  $ADB exec-out run-as "$APP_ID" sh -c "printf '<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?><map>$entries</map>' > shared_prefs/test_flags.xml"
+}
+
 # Helper: Set test flag for auto-import on next launch (consumed by MainActivity)
 set_test_import_flag() {
   local filename=$1
@@ -200,6 +226,37 @@ verify_export_has_data() {
   rm -f "$tmpfile"
 }
 
+# Helper: Verify the full round-trip export contains the exact seeded rows
+verify_export_roundtrip_data() {
+  local filename=$1
+  local tmpfile="$VERIFY_DIR/${filename}.roundtrip"
+  local rowsfile="$VERIFY_DIR/${filename}.roundtrip_rows"
+  $ADB exec-out run-as "$APP_ID" cat "cache/test_files/$filename" > "$tmpfile"
+
+  local recipe_count meal_plan_count
+  recipe_count=$(sqlite3 "$tmpfile" "SELECT COUNT(*) FROM recipes;")
+  meal_plan_count=$(sqlite3 "$tmpfile" "SELECT COUNT(*) FROM meal_plan;")
+  if [ "$recipe_count" -ne 3 ] || [ "$meal_plan_count" -ne 3 ]; then
+    echo "ERROR: Unexpected full round-trip counts (recipes=$recipe_count, meal_plan=$meal_plan_count)" >&2
+    rm -f "$tmpfile" "$rowsfile"
+    return 1
+  fi
+
+  sqlite3 "$tmpfile" "SELECT r.title || '|' || m.date FROM meal_plan m JOIN recipes r ON r.id = m.recipeId ORDER BY r.title;" > "$rowsfile"
+  for expected in \
+    "Pasta Carbonara|$ROUNDTRIP_DAY_0" \
+    "Groene Curry|$ROUNDTRIP_DAY_0" \
+    "Merguez Stoofvlees|$ROUNDTRIP_DAY_1"; do
+    if ! grep -Fx "$expected" "$rowsfile" >/dev/null; then
+      echo "ERROR: Missing expected round-trip row: $expected" >&2
+      rm -f "$tmpfile" "$rowsfile"
+      return 1
+    fi
+  done
+  echo "Full round-trip data verification passed for $filename"
+  rm -f "$tmpfile" "$rowsfile"
+}
+
 # Helper: Verify the recipe card tap launched an ACTION_VIEW browser intent for the URL.
 verify_view_intent() {
   local expected_url=$1
@@ -261,7 +318,7 @@ $ADB shell pm clear "$APP_ID"
 # Generate and push test databases for export/import tests
 echo "Generating test databases..."
 # FIXTURE_DIR already created by mktemp and is empty; do not rm/mkdir
-.maestro/generate_test_databases.sh "$FIXTURE_DIR"
+.maestro/generate_test_databases.sh "$FIXTURE_DIR" "$ROUNDTRIP_DAY_0" "$ROUNDTRIP_DAY_1"
 push_test_databases
 
 # UI-only flows (no test double needed)
@@ -368,6 +425,38 @@ maestro_test ".maestro/export_import_roundtrip_import.yaml"
 
 # Step 4: Verify data restored (separate test to avoid pm clear between --- blocks)
 maestro_test -e "TARGET_DAY=$TARGET_DAY" ".maestro/export_import_roundtrip_verify.yaml"
+
+# Full export/import round-trip with multi-recipe, multi-day data verification
+echo "Running full export/import round-trip flow..."
+$ADB shell pm clear "$APP_ID"
+push_test_databases
+
+# Stage 1: import seed fixture via overflow menu, verify days, export via overflow menu
+set_test_picker_uris "full_roundtrip_seed.db" "full_roundtrip_export.db"
+maestro_test \
+  -e "SOURCE_DAY=$SOURCE_DAY" \
+  -e "TARGET_DAY=$TARGET_DAY" \
+  -e "THIRD_DAY=${THIRD_LABEL%% *}" \
+  ".maestro/export_import_full_roundtrip_export.yaml"
+verify_export "full_roundtrip_export.db"
+verify_export_roundtrip_data "full_roundtrip_export.db"
+
+# Preserve exported file off-device before pm clear wipes app cache
+$ADB exec-out run-as "$APP_ID" cat "cache/test_files/full_roundtrip_export.db" > "$FIXTURE_DIR/full_roundtrip_export.db"
+
+# Clear app data and re-stage the exported file for TestFileProvider
+$ADB shell pm clear "$APP_ID"
+$ADB shell run-as "$APP_ID" mkdir -p cache/test_files
+$ADB push "$FIXTURE_DIR/full_roundtrip_export.db" /data/local/tmp/full_roundtrip_export.db >/dev/null
+$ADB shell run-as "$APP_ID" sh -c "'cat /data/local/tmp/full_roundtrip_export.db > cache/test_files/full_roundtrip_export.db'"
+
+# Stage 2: verify fresh empty state, import via overflow menu, verify restored days and archive
+set_test_picker_uris "full_roundtrip_export.db" ""
+maestro_test \
+  -e "SOURCE_DAY=$SOURCE_DAY" \
+  -e "TARGET_DAY=$TARGET_DAY" \
+  -e "THIRD_DAY=${THIRD_LABEL%% *}" \
+  ".maestro/export_import_full_roundtrip.yaml"
 
 # Recipe card interactions (fresh seeded recipe; covers move, tap-to-open, swipe-delete)
 echo "Running recipe card interactions flow..."

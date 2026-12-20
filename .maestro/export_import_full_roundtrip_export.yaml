@@ -1,0 +1,56 @@
+appId: com.svantheemsche.appetijt
+---
+# Full round-trip stage 1: seed through the Import Database menu action, verify
+# seeded days, then export through the Export Database menu action.
+# Pre-req: setup_and_test.sh clears app data, stages full_roundtrip_seed.db and
+# sets the debug picker override URIs before running this flow.
+- launchApp
+- assertVisible: "Appetijt"
+- extendedWaitUntil:
+    visible: "No recipes planned for this day."
+    timeout: 15000
+# --- Import the seed fixture through the overflow menu ---
+- tapOn:
+    id: "overflow_menu_button"
+- assertVisible: "Import Database"
+- tapOn: "Import Database"
+- extendedWaitUntil:
+    visible: "Pasta Carbonara"
+    timeout: 15000
+- assertVisible: "Groene Curry"
+- assertNotVisible: "Merguez Stoofvlees"
+- assertNotVisible:
+    id: "error_message"
+# --- Verify the seeded meal plan spans the expected days ---
+- tapOn: "${TARGET_DAY || 'Mon'}"
+- extendedWaitUntil:
+    visible: "Merguez Stoofvlees"
+    timeout: 5000
+- assertNotVisible: "Pasta Carbonara"
+- assertNotVisible: "Groene Curry"
+- tapOn: "${THIRD_DAY || 'Tue'}"
+- extendedWaitUntil:
+    visible: "No recipes planned for this day."
+    timeout: 5000
+- assertNotVisible: "Merguez Stoofvlees"
+- tapOn: "${SOURCE_DAY || 'Sun'}"
+- extendedWaitUntil:
+    visible: "Pasta Carbonara"
+    timeout: 5000
+- assertVisible: "Groene Curry"
+# --- Export through the overflow menu ---
+- tapOn:
+    id: "overflow_menu_button"
+- assertVisible: "Export Database"
+- tapOn: "Export Database"
+- extendedWaitUntil:
+    visible: "Appetijt"
+    timeout: 15000
+- extendedWaitUntil:
+    notVisible:
+      id: "loading_spinner"
+    timeout: 15000
+- assertNotVisible:
+    text: "Failed to export database"
+- assertNotVisible:
+    id: "error_message"

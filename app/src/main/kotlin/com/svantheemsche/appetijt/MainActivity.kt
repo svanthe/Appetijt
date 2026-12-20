@@ -77,14 +77,18 @@ class MainActivity : ComponentActivity() {
         Timber.d("Import document launcher callback fired, uri: $uri")
         uri?.let {
             Timber.d("Calling importDatabase with uri: $it")
-            lifecycleScope.launch {
-                val success = mainViewModel.importDatabase(it)
-                if (success) {
-                    reinitializeAfterImport()
-                }
-            }
+            importFromUri(it)
         } ?: run {
             Timber.w("Import document launcher returned null uri")
+        }
+    }
+
+    private fun importFromUri(uri: Uri) {
+        lifecycleScope.launch {
+            val success = mainViewModel.importDatabase(uri)
+            if (success) {
+                reinitializeAfterImport()
+            }
         }
     }
 
@@ -150,7 +154,7 @@ class MainActivity : ComponentActivity() {
                     WeekMenuScreen(
                         viewModel = mainViewModel,
                         onExport = { triggerDatabaseExport() },
-                        onImport = { importDocumentLauncher.launch("*/*") }
+                        onImport = { triggerDatabaseImport() }
                     )
                 }
             }
@@ -252,7 +256,30 @@ class MainActivity : ComponentActivity() {
     }
 
     fun triggerDatabaseExport() {
+        val testUri = getTestPickerOverrideUri(TEST_EXPORT_PICKER_URI_KEY)
+        if (testUri != null) {
+            Timber.d("Test mode: Bypassing SAF export picker with $testUri")
+            mainViewModel.exportDatabase(testUri)
+            return
+        }
         createDocumentLauncher.launch("appetijt_backup_${System.currentTimeMillis()}.db")
+    }
+
+    fun triggerDatabaseImport() {
+        val testUri = getTestPickerOverrideUri(TEST_IMPORT_PICKER_URI_KEY)
+        if (testUri != null) {
+            Timber.d("Test mode: Bypassing SAF import picker with $testUri")
+            importFromUri(testUri)
+            return
+        }
+        importDocumentLauncher.launch("*/*")
+    }
+
+    private fun getTestPickerOverrideUri(key: String): Uri? {
+        if (!BuildConfig.DEBUG) return null
+        val uriString = getSharedPreferences("test_flags", Context.MODE_PRIVATE)
+            .getString(key, null)
+        return uriString?.takeIf { it.isNotBlank() }?.let(Uri::parse)
     }
 
     /**
@@ -277,12 +304,7 @@ class MainActivity : ComponentActivity() {
     fun triggerTestImport(uri: android.net.Uri) {
         if (BuildConfig.DEBUG) {
             Timber.d("Test import triggered from: $uri")
-            lifecycleScope.launch {
-                val success = mainViewModel.importDatabase(uri)
-                if (success) {
-                    reinitializeAfterImport()
-                }
-            }
+            importFromUri(uri)
         } else {
             Timber.w("Test import called in non-debug build")
         }
@@ -300,5 +322,10 @@ class MainActivity : ComponentActivity() {
         } else {
             Toast.makeText(this, "No text content found in the shared link.", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    companion object {
+        private const val TEST_EXPORT_PICKER_URI_KEY = "test_export_picker_uri"
+        private const val TEST_IMPORT_PICKER_URI_KEY = "test_import_picker_uri"
     }
 }
