@@ -76,6 +76,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
@@ -232,6 +233,7 @@ fun WeekMenuScreen(
                                 addCategory(Intent.CATEGORY_BROWSABLE)
                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             }
+                            Timber.d("Recipe URL intent: action=${intent.action} data=${intent.data}")
                             context.startActivity(intent)
                         } catch (e: Exception) {
                             Timber.e(e, "Failed to open recipe URL")
@@ -278,6 +280,7 @@ fun WeekMenuScreen(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun QuickShiftDialog(
     recipe: com.svantheemsche.appetijt.domain.model.Recipe,
@@ -287,6 +290,7 @@ fun QuickShiftDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.semantics { testTagsAsResourceId = true },
         title = { Text("Move Recipe") },
         text = {
             val dayFormatter = DateTimeFormatter.ofPattern("EEE_dd")
@@ -384,6 +388,7 @@ fun WeekDaySelector(
                 modifier = Modifier
                     .padding(horizontal = 8.dp, vertical = 8.dp)
                     .clickable { onDateSelected(date) }
+                    .semantics { selected = isSelected }
                     .testTag("day_selector_$dayLabel$dateLabel"),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
