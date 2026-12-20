@@ -55,6 +55,8 @@ THIRD_LABEL=$(date_label 2)
 FOURTH_LABEL=$(date_label 3)
 SOURCE_DAY=${SOURCE_LABEL%% *}
 TARGET_DAY=${TARGET_LABEL%% *}
+TARGET_TAG=${TARGET_LABEL// /_}
+TARGET_DAY_TAG="${TARGET_LABEL%% *}$((10#${TARGET_LABEL#* }))"
 
 if [ -d /opt/homebrew/opt/openjdk@21 ]; then
   export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@21}"
@@ -196,6 +198,20 @@ verify_export_has_data() {
   
   echo "Export data verification passed for $filename (recipes=$recipe_count, meal_plan=$meal_plan_count)"
   rm -f "$tmpfile"
+}
+
+# Helper: Verify the recipe card tap launched an ACTION_VIEW browser intent for the URL.
+verify_view_intent() {
+  local expected_url=$1
+  echo "Verifying ACTION_VIEW intent for $expected_url..."
+  if $ADB logcat -d -v brief \
+    | sed -n 's/.*Recipe URL intent: action=android\.intent\.action\.VIEW data=//p' \
+    | grep -Fx "$expected_url" >/dev/null; then
+    echo "Browser intent verification passed for $expected_url"
+  else
+    echo "ERROR: No ACTION_VIEW intent found for $expected_url" >&2
+    return 1
+  fi
 }
 
 echo "Running Maestro on a clean app fixture..."
@@ -352,6 +368,25 @@ maestro_test ".maestro/export_import_roundtrip_import.yaml"
 
 # Step 4: Verify data restored (separate test to avoid pm clear between --- blocks)
 maestro_test -e "TARGET_DAY=$TARGET_DAY" ".maestro/export_import_roundtrip_verify.yaml"
+
+# Recipe card interactions (fresh seeded recipe; covers move, tap-to-open, swipe-delete)
+echo "Running recipe card interactions flow..."
+$ADB shell pm clear "$APP_ID"
+$ADB logcat -c
+$ADB shell am start -W \
+  -a android.intent.action.SEND \
+  -t text/plain \
+  -e android.intent.extra.TEXT "$RECIPE_URL" \
+  -e android.intent.extra.SUBJECT '"Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"' \
+  -n "$APP_ID/.MainActivity"
+maestro_test \
+  -e "RECIPE_TITLE=Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki" \
+  -e "SOURCE_DAY=$SOURCE_DAY" \
+  -e "TARGET_DAY=$TARGET_DAY" \
+  -e "TARGET_TAG=$TARGET_TAG" \
+  -e "TARGET_DAY_TAG=$TARGET_DAY_TAG" \
+  ".maestro/recipe_card_interactions.yaml"
+verify_view_intent "$RECIPE_URL"
 
 if [ "$($ADB shell date +%Y-%m-%d | tr -d '\r')" != "$DEVICE_DATE" ]; then
   echo "Device date changed during the clean flows. Rerun the suite." >&2

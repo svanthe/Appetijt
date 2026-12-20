@@ -35,3 +35,4 @@ executionOrder:
     - export_import_roundtrip_export
     - export_import_roundtrip_import
     - export_import_roundtrip_verify
+    - recipe_card_interactions
