@@ -235,6 +235,10 @@ $ADB shell pm clear "$APP_ID"
 set_test_scrape_delay 2000
 maestro_test -e "RECIPE_URL=$RECIPE_URL" ".maestro/add_recipe_valid_url.yaml"
 
+# Add Recipe error handling via the FAB dialog (clean app data)
+$ADB shell pm clear "$APP_ID"
+maestro_test ".maestro/add_recipe_invalid_url.yaml"
+
 # Return to a clean empty DB before fixture staging/export tests
 $ADB shell pm clear "$APP_ID"
 
