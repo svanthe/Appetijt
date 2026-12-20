@@ -18,6 +18,16 @@ else
     OUTPUT_DIR=$(mktemp -d)
 fi
 
+# Dates used by the full round-trip fixture. setup_and_test.sh passes the
+# device's date and the next day so the seeded meal plan lands in the displayed week.
+ROUNDTRIP_DAY_0="${2:-$(date '+%Y-%m-%d')}"
+if [ -n "${3:-}" ]; then
+    ROUNDTRIP_DAY_1="$3"
+else
+    ROUNDTRIP_DAY_1=$(LC_ALL=C date -u -d "$ROUNDTRIP_DAY_0 +1 day" '+%Y-%m-%d' 2>/dev/null ||
+        LC_ALL=C date -j -u -v+1d -f '%Y-%m-%d' "$ROUNDTRIP_DAY_0" '+%Y-%m-%d')
+fi
+
 echo "Generating test databases in $OUTPUT_DIR"
 
 # Room schema identity hash from AppetijtDatabase_Impl.java
@@ -50,8 +60,9 @@ INSERT INTO room_master_table (id, identity_hash) VALUES (42, '$IDENTITY_HASH');
 EOF
 }
 
-# Note: Export targets (export_test.db, export_empty.db, export_with_data.db, roundtrip_export.db)
-# are intentionally NOT pre-created here so verify_export proves the app created them.
+# Note: Export targets (export_test.db, export_empty.db, export_with_data.db,
+# roundtrip_export.db, full_roundtrip_export.db) are intentionally NOT pre-created
+# here so verify_export proves the app created them.
 
 # 3. Valid database with test data (for import happy path)
 create_base_db "$OUTPUT_DIR/import_test.db"
@@ -135,6 +146,20 @@ INSERT INTO recipes (id, url, title, imageUrl, sourceApp) VALUES
   (3, 'https://example.com/stoofvlees', 'Merguez Stoofvlees', 'https://img.example.com/stoofvlees.jpg', 'test');
 EOF
 echo "Created library_search.db"
+
+# 15. Full round-trip seed: 3 recipes planned across two days in the device's current week
+create_base_db "$OUTPUT_DIR/full_roundtrip_seed.db"
+sqlite3 "$OUTPUT_DIR/full_roundtrip_seed.db" << EOF
+INSERT INTO recipes (id, url, title, imageUrl, sourceApp) VALUES
+  (1, 'https://example.com/pasta', 'Pasta Carbonara', 'https://img.example.com/pasta.jpg', 'test'),
+  (2, 'https://example.com/curry', 'Groene Curry', 'https://img.example.com/curry.jpg', 'test'),
+  (3, 'https://example.com/stoofvlees', 'Merguez Stoofvlees', 'https://img.example.com/stoofvlees.jpg', 'test');
+INSERT INTO meal_plan (id, date, recipeId) VALUES
+  (1, '$ROUNDTRIP_DAY_0', 1),
+  (2, '$ROUNDTRIP_DAY_0', 2),
+  (3, '$ROUNDTRIP_DAY_1', 3);
+EOF
+echo "Created full_roundtrip_seed.db"
 
 echo ""
 echo "Test databases generated:"
