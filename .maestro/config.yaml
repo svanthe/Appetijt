@@ -36,3 +36,4 @@ executionOrder:
     - export_import_roundtrip_import
     - export_import_roundtrip_verify
     - recipe_card_interactions
+    - library_search_and_add

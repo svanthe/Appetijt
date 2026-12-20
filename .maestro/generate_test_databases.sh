@@ -126,6 +126,16 @@ CREATE TABLE meal_plan (id INTEGER PRIMARY KEY, date TEXT); -- missing recipeId
 EOF
 echo "Created import_missing_mealplan_columns.db"
 
+# 14. Library fixture with multiple recipes and no planned meals (for library search/add)
+create_base_db "$OUTPUT_DIR/library_search.db"
+sqlite3 "$OUTPUT_DIR/library_search.db" << EOF
+INSERT INTO recipes (id, url, title, imageUrl, sourceApp) VALUES
+  (1, 'https://example.com/pasta', 'Pasta Carbonara', 'https://img.example.com/pasta.jpg', 'test'),
+  (2, 'https://example.com/curry', 'Groene Curry', 'https://img.example.com/curry.jpg', 'test'),
+  (3, 'https://example.com/stoofvlees', 'Merguez Stoofvlees', 'https://img.example.com/stoofvlees.jpg', 'test');
+EOF
+echo "Created library_search.db"
+
 echo ""
 echo "Test databases generated:"
 ls -la "$OUTPUT_DIR"/*.db
