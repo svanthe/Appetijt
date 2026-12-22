@@ -147,7 +147,9 @@ fun WeekMenuScreen(
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = currentMonthLabel,
-                            modifier = Modifier.weight(1f, fill = false),
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .testTag("month_year_label"),
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.primary
                         )

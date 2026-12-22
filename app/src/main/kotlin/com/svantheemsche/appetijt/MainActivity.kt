@@ -27,12 +27,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.lifecycle.ViewModel
@@ -144,10 +146,12 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            AppetijtTheme {
+            val isDarkTheme = isSystemInDarkTheme()
+            AppetijtTheme(darkTheme = isDarkTheme) {
                 Surface(
                     modifier = Modifier
                         .fillMaxSize()
+                        .testTag(if (isDarkTheme) "theme_dark" else "theme_light")
                         .semantics { testTagsAsResourceId = true },
                     color = MaterialTheme.colorScheme.background
                 ) {
