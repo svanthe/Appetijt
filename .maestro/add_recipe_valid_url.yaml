@@ -2,10 +2,12 @@ appId: com.svantheemsche.appetijt
 ---
 # Add Recipe from a valid URL via the FAB dialog; setup_and_test.sh clears app data first
 - launchApp
-- assertVisible: "Appetijt"
+- assertVisible:
+    id: "app_title"
 - tapOn:
     id: "add_recipe_fab"
-- assertVisible: "Add Recipe URL"
+- assertVisible:
+    id: "add_recipe_dialog_title"
 - tapOn:
     id: "add_recipe_url_field"
 - inputText: "${RECIPE_URL || 'https://dagelijksekost.vrt.be/gerechten/merguez-zoete-aardappelpuree-broccolini'}"

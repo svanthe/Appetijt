@@ -5,15 +5,19 @@ appId: com.svantheemsche.appetijt
 # Pre-req: setup_and_test.sh clears app data, stages full_roundtrip_seed.db and
 # sets the debug picker override URIs before running this flow.
 - launchApp
-- assertVisible: "Appetijt"
+- assertVisible:
+    id: "app_title"
 - extendedWaitUntil:
-    visible: "No recipes planned for this day."
+    visible:
+      id: "empty_state_text"
     timeout: 15000
 # --- Import the seed fixture through the overflow menu ---
 - tapOn:
     id: "overflow_menu_button"
-- assertVisible: "Import Database"
-- tapOn: "Import Database"
+- assertVisible:
+    id: "import_database_menu_item"
+- tapOn:
+    id: "import_database_menu_item"
 - extendedWaitUntil:
     visible: "Pasta Carbonara"
     timeout: 15000
@@ -22,18 +26,22 @@ appId: com.svantheemsche.appetijt
 - assertNotVisible:
     id: "error_message"
 # --- Verify the seeded meal plan spans the expected days ---
-- tapOn: "${TARGET_DAY || 'Mon'}"
+- tapOn:
+    id: "day_selector_${TARGET_DAY_TAG || 'Mon21'}"
 - extendedWaitUntil:
     visible: "Merguez Stoofvlees"
     timeout: 5000
 - assertNotVisible: "Pasta Carbonara"
 - assertNotVisible: "Groene Curry"
-- tapOn: "${THIRD_DAY || 'Tue'}"
+- tapOn:
+    id: "day_selector_${THIRD_DAY_TAG || 'Tue22'}"
 - extendedWaitUntil:
-    visible: "No recipes planned for this day."
+    visible:
+      id: "empty_state_text"
     timeout: 5000
 - assertNotVisible: "Merguez Stoofvlees"
-- tapOn: "${SOURCE_DAY || 'Sun'}"
+- tapOn:
+    id: "day_selector_${SOURCE_DAY_TAG || 'Sun20'}"
 - extendedWaitUntil:
     visible: "Pasta Carbonara"
     timeout: 5000
@@ -41,16 +49,17 @@ appId: com.svantheemsche.appetijt
 # --- Export through the overflow menu ---
 - tapOn:
     id: "overflow_menu_button"
-- assertVisible: "Export Database"
-- tapOn: "Export Database"
+- assertVisible:
+    id: "export_database_menu_item"
+- tapOn:
+    id: "export_database_menu_item"
 - extendedWaitUntil:
-    visible: "Appetijt"
+    visible:
+      id: "app_title"
     timeout: 15000
 - extendedWaitUntil:
     notVisible:
       id: "loading_spinner"
     timeout: 15000
-- assertNotVisible:
-    text: "Failed to export database"
 - assertNotVisible:
     id: "error_message"

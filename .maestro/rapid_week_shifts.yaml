@@ -3,13 +3,16 @@ appId: com.svantheemsche.appetijt
 # Rapid week shifts; setup_and_test.sh imports rapid_week_shifts.db with recipes on
 # the same weekday in the previous, current and next week.
 - launchApp
-- assertVisible: "Appetijt"
+- assertVisible:
+    id: "app_title"
 - extendedWaitUntil:
     visible: "Current Week Pasta"
     timeout: 15000
 - assertVisible: "Current Week Pasta"
 - assertNotVisible: "Previous Week Curry"
 - assertNotVisible: "Next Week Stoofvlees"
+- assertVisible:
+    id: "month_year_label"
 - assertVisible: "${CURRENT_MONTH_LABEL || 'December 2026'}"
 - extendedWaitUntil:
     visible:
@@ -29,6 +32,8 @@ appId: com.svantheemsche.appetijt
     visible:
       id: "day_selector_${SHIFTED_WEEK_START_TAG}"
     timeout: 5000
+- assertVisible:
+    id: "month_year_label"
 - assertVisible: "${SHIFTED_WEEK_MONTH_LABEL || 'November 2026'}"
 - assertVisible:
     id: "day_selector_${SHIFTED_WEEK_ANCHOR_TAG}"
@@ -46,6 +51,8 @@ appId: com.svantheemsche.appetijt
       id: "day_selector_${CURRENT_DAY_TAG}"
       checked: true
     timeout: 5000
+- assertVisible:
+    id: "month_year_label"
 - assertVisible: "${CURRENT_MONTH_LABEL || 'December 2026'}"
 - assertVisible:
     id: "day_selector_${CURRENT_WEEK_ANCHOR_TAG}"

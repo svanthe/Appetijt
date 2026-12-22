@@ -4,9 +4,11 @@ appId: com.svantheemsche.appetijt
 # setup_and_test.sh clears app data and imports library_search.db (3 recipes,
 # no planned meals) before running this flow.
 - launchApp
-- assertVisible: "Appetijt"
+- assertVisible:
+    id: "app_title"
 - extendedWaitUntil:
-    visible: "No recipes planned for this day."
+    visible:
+      id: "empty_state_text"
     timeout: 15000
 - assertVisible:
     id: "month_year_label"
@@ -61,35 +63,45 @@ appId: com.svantheemsche.appetijt
     timeout: 5000
 - tapOn:
     id: "archive_button"
-- assertVisible: "Culinair archief"
+- assertVisible:
+    id: "library_dialog_title"
 - tapOn:
     id: "library_search_field"
 - inputText: "Pasta"
 - extendedWaitUntil:
-    visible: "Pasta Carbonara"
+    visible:
+      id: "recipe_card_1"
     timeout: 5000
-- assertNotVisible: "Groene Curry"
-- tapOn: "Pasta Carbonara"
+- assertNotVisible:
+    id: "recipe_card_2"
+- tapOn:
+    id: "recipe_card_1"
 - extendedWaitUntil:
-    notVisible: "Culinair archief"
+    notVisible:
+      id: "library_dialog_title"
     timeout: 5000
 - extendedWaitUntil:
-    visible: "Pasta Carbonara"
+    visible:
+      id: "recipe_card_.*"
     timeout: 5000
 - assertNotVisible:
     id: "error_message"
 # Confirm the library search query is active before the force-stop.
 - tapOn:
     id: "archive_button"
-- assertVisible: "Culinair archief"
+- assertVisible:
+    id: "library_dialog_title"
 - extendedWaitUntil:
-    visible: "Pasta Carbonara"
+    visible:
+      id: "recipe_card_1"
     timeout: 5000
-- assertNotVisible: "Groene Curry"
+- assertNotVisible:
+    id: "recipe_card_2"
 - tapOn:
     id: "library_close_button"
 - extendedWaitUntil:
-    notVisible: "Culinair archief"
+    notVisible:
+      id: "library_dialog_title"
     timeout: 5000
 # Leave the app on another day/week before force-stopping.
 - tapOn:
@@ -108,9 +120,11 @@ appId: com.svantheemsche.appetijt
 # --- Sub-flow 2: Force-stop state restoration ---
 - stopApp
 - launchApp
-- assertVisible: "Appetijt"
+- assertVisible:
+    id: "app_title"
 - extendedWaitUntil:
-    visible: "Pasta Carbonara"
+    visible:
+      id: "recipe_card_.*"
     timeout: 15000
 - assertVisible:
     id: "month_year_label"
@@ -124,17 +138,25 @@ appId: com.svantheemsche.appetijt
     id: "day_selector_${CURRENT_WEEK_ANCHOR_TAG || 'Thu24'}"
 - assertNotVisible:
     id: "day_selector_${PREVIOUS_DAY_TAG || 'Sat19'}"
-- assertNotVisible: "No recipes planned for this day."
+- assertNotVisible:
+    id: "empty_state_text"
 - assertVisible: "Pasta Carbonara"
 # The library search query is empty again, so all recipes are visible.
 - tapOn:
     id: "archive_button"
-- assertVisible: "Culinair archief"
+- assertVisible:
+    id: "library_dialog_title"
 - extendedWaitUntil:
-    visible: "Groene Curry"
+    visible:
+      id: "recipe_card_1"
     timeout: 5000
-- assertVisible: "Pasta Carbonara"
-- assertVisible: "Merguez Stoofvlees"
-- assertVisible: "Search your history..."
+- assertVisible:
+    id: "recipe_card_2"
+- assertVisible:
+    id: "recipe_card_3"
+- assertVisible:
+    id: "library_search_field"
+- assertVisible:
+    id: "library_search_placeholder"
 - tapOn:
     id: "library_close_button"

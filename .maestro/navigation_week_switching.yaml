@@ -1,17 +1,25 @@
 appId: com.svantheemsche.appetijt
 ---
 - launchApp
-- assertVisible: "Appetijt"
-- tapOn: "Previous Week"
+- assertVisible:
+    id: "app_title"
+- tapOn:
+    id: "prev_week_button"
 - extendedWaitUntil:
-    visible: "Appetijt"
+    visible:
+      id: "app_title"
     timeout: 5000
-- tapOn: "Next Week"
+- tapOn:
+    id: "next_week_button"
 - extendedWaitUntil:
-    visible: "Appetijt"
+    visible:
+      id: "app_title"
     timeout: 5000
-- tapOn: "Next Week"
-- tapOn: "Next Week"
+- tapOn:
+    id: "next_week_button"
+- tapOn:
+    id: "next_week_button"
 - extendedWaitUntil:
-    visible: "Appetijt"
+    visible:
+      id: "app_title"
     timeout: 5000

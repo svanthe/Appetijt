@@ -1,8 +1,13 @@
 appId: com.svantheemsche.appetijt
 ---
 - launchApp
-- assertVisible: "Appetijt"
-- tapOn: "Add Recipe"
-- assertVisible: "Add Recipe URL"
-- tapOn: "Cancel"
-- assertVisible: "Appetijt"
+- assertVisible:
+    id: "app_title"
+- tapOn:
+    id: "add_recipe_fab"
+- assertVisible:
+    id: "add_recipe_dialog_title"
+- tapOn:
+    id: "add_recipe_cancel_button"
+- assertVisible:
+    id: "app_title"

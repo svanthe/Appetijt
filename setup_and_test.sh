@@ -69,20 +69,21 @@ SOURCE_LABEL=$(date_label 0)
 TARGET_LABEL=$(date_label 1)
 THIRD_LABEL=$(date_label 2)
 FOURTH_LABEL=$(date_label 3)
-SOURCE_DAY=${SOURCE_LABEL%% *}
-TARGET_DAY=${TARGET_LABEL%% *}
-TARGET_TAG=${TARGET_LABEL// /_}
+SOURCE_TAG="${SOURCE_LABEL// /_}"
+TARGET_TAG="${TARGET_LABEL// /_}"
+SOURCE_DAY_TAG="${SOURCE_LABEL%% *}$((10#${SOURCE_LABEL#* }))"
 TARGET_DAY_TAG="${TARGET_LABEL%% *}$((10#${TARGET_LABEL#* }))"
-CURRENT_DAY_TAG="${SOURCE_LABEL%% *}$((10#${SOURCE_LABEL#* }))"
+CURRENT_DAY_TAG="$SOURCE_DAY_TAG"
 THIRD_DAY_TAG="${THIRD_LABEL%% *}$((10#${THIRD_LABEL#* }))"
+FOURTH_DAY_TAG="${FOURTH_LABEL%% *}$((10#${FOURTH_LABEL#* }))"
+CURRENT_MONTH_LABEL=$(date_month_label 0)
+SHIFTED_WEEK_MONTH_LABEL=$(date_month_label -21)
 CURRENT_WEEK_ANCHOR_LABEL=$(date_label 4)
 CURRENT_WEEK_ANCHOR_TAG="${CURRENT_WEEK_ANCHOR_LABEL%% *}$((10#${CURRENT_WEEK_ANCHOR_LABEL#* }))"
 SHIFTED_WEEK_START_LABEL=$(date_label -21)
 SHIFTED_WEEK_START_TAG="${SHIFTED_WEEK_START_LABEL%% *}$((10#${SHIFTED_WEEK_START_LABEL#* }))"
 SHIFTED_WEEK_ANCHOR_LABEL=$(date_label -17)
 SHIFTED_WEEK_ANCHOR_TAG="${SHIFTED_WEEK_ANCHOR_LABEL%% *}$((10#${SHIFTED_WEEK_ANCHOR_LABEL#* }))"
-CURRENT_MONTH_LABEL=$(date_month_label 0)
-SHIFTED_WEEK_MONTH_LABEL=$(date_month_label -21)
 PREVIOUS_DAY_LABEL=$(date_label -1)
 PREVIOUS_DAY_TAG="${PREVIOUS_DAY_LABEL%% *}$((10#${PREVIOUS_DAY_LABEL#* }))"
 
@@ -303,8 +304,12 @@ verify_view_intent() {
 echo "Running Maestro on a clean app fixture..."
 $ADB shell pm clear "$APP_ID"
 maestro_test .maestro/launch_and_empty_state.yaml
-maestro_test -e "SOURCE_DAY=$SOURCE_DAY" -e "TARGET_DAY=$TARGET_DAY" \
-  -e "THIRD_DAY=${THIRD_LABEL%% *}" -e "FOURTH_DAY=${FOURTH_LABEL%% *}" .maestro/day_selector.yaml
+maestro_test \
+  -e "SOURCE_DAY_TAG=$SOURCE_DAY_TAG" \
+  -e "TARGET_DAY_TAG=$TARGET_DAY_TAG" \
+  -e "THIRD_DAY_TAG=$THIRD_DAY_TAG" \
+  -e "FOURTH_DAY_TAG=$FOURTH_DAY_TAG" \
+  ".maestro/day_selector.yaml"
 
 # Share Intent flows (each starts from clean app data; run before staging DB fixtures)
 echo "Running share intent flows..."
@@ -422,8 +427,12 @@ maestro_test \
   -e "DAY_AFTER_TAG=$THIRD_DAY_TAG" \
   ".maestro/seed_test_data.yaml"
 
-maestro_test -e "SOURCE_DAY=$SOURCE_DAY" -e "TARGET_DAY=$TARGET_DAY" \
-  -e "SOURCE_LABEL=$SOURCE_LABEL" -e "TARGET_LABEL=$TARGET_LABEL" .maestro/crud_after_seed.yaml
+maestro_test \
+  -e "SOURCE_TAG=$SOURCE_TAG" \
+  -e "TARGET_TAG=$TARGET_TAG" \
+  -e "SOURCE_DAY_TAG=$SOURCE_DAY_TAG" \
+  -e "TARGET_DAY_TAG=$TARGET_DAY_TAG" \
+  ".maestro/crud_after_seed.yaml"
 
 # Now run export_with_data on the seeded database
 set_test_export_flag "export_with_data.db"
@@ -434,7 +443,7 @@ verify_export_has_data "export_with_data.db"
 # Round-trip test: export -> clear -> import -> verify
 # Step 1: Export the seeded database
 set_test_export_flag "roundtrip_export.db"
-maestro_test -e "TARGET_DAY=$TARGET_DAY" ".maestro/export_import_roundtrip_export.yaml"
+maestro_test -e "TARGET_DAY_TAG=$TARGET_DAY_TAG" ".maestro/export_import_roundtrip_export.yaml"
 verify_export "roundtrip_export.db"
 verify_export_has_data "roundtrip_export.db"
 
@@ -455,7 +464,7 @@ set_test_import_flag "roundtrip_export.db"
 maestro_test ".maestro/export_import_roundtrip_import.yaml"
 
 # Step 4: Verify data restored (separate test to avoid pm clear between --- blocks)
-maestro_test -e "TARGET_DAY=$TARGET_DAY" ".maestro/export_import_roundtrip_verify.yaml"
+maestro_test -e "TARGET_DAY_TAG=$TARGET_DAY_TAG" ".maestro/export_import_roundtrip_verify.yaml"
 
 # Full export/import round-trip with multi-recipe, multi-day data verification
 echo "Running full export/import round-trip flow..."
@@ -465,9 +474,9 @@ push_test_databases
 # Stage 1: import seed fixture via overflow menu, verify days, export via overflow menu
 set_test_picker_uris "full_roundtrip_seed.db" "full_roundtrip_export.db"
 maestro_test \
-  -e "SOURCE_DAY=$SOURCE_DAY" \
-  -e "TARGET_DAY=$TARGET_DAY" \
-  -e "THIRD_DAY=${THIRD_LABEL%% *}" \
+  -e "SOURCE_DAY_TAG=$SOURCE_DAY_TAG" \
+  -e "TARGET_DAY_TAG=$TARGET_DAY_TAG" \
+  -e "THIRD_DAY_TAG=$THIRD_DAY_TAG" \
   ".maestro/export_import_full_roundtrip_export.yaml"
 verify_export "full_roundtrip_export.db"
 verify_export_roundtrip_data "full_roundtrip_export.db"
@@ -484,9 +493,9 @@ $ADB shell run-as "$APP_ID" sh -c "'cat /data/local/tmp/full_roundtrip_export.db
 # Stage 2: verify fresh empty state, import via overflow menu, verify restored days and archive
 set_test_picker_uris "full_roundtrip_export.db" ""
 maestro_test \
-  -e "SOURCE_DAY=$SOURCE_DAY" \
-  -e "TARGET_DAY=$TARGET_DAY" \
-  -e "THIRD_DAY=${THIRD_LABEL%% *}" \
+  -e "SOURCE_DAY_TAG=$SOURCE_DAY_TAG" \
+  -e "TARGET_DAY_TAG=$TARGET_DAY_TAG" \
+  -e "THIRD_DAY_TAG=$THIRD_DAY_TAG" \
   ".maestro/export_import_full_roundtrip.yaml"
 
 # Recipe card interactions (fresh seeded recipe; covers move, tap-to-open, swipe-delete)
@@ -501,10 +510,9 @@ $ADB shell am start -W \
   -n "$APP_ID/.MainActivity"
 maestro_test \
   -e "RECIPE_TITLE=Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki" \
-  -e "SOURCE_DAY=$SOURCE_DAY" \
-  -e "TARGET_DAY=$TARGET_DAY" \
-  -e "TARGET_TAG=$TARGET_TAG" \
+  -e "SOURCE_DAY_TAG=$SOURCE_DAY_TAG" \
   -e "TARGET_DAY_TAG=$TARGET_DAY_TAG" \
+  -e "TARGET_TAG=$TARGET_TAG" \
   ".maestro/recipe_card_interactions.yaml"
 verify_view_intent "$RECIPE_URL"
 

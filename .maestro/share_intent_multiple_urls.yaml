@@ -1,7 +1,8 @@
 appId: com.svantheemsche.appetijt
 ---
 # Multiple URLs in shared text: first valid recipe URL is extracted and scraped
-- assertVisible: "Appetijt"
+- assertVisible:
+    id: "app_title"
 - extendedWaitUntil:
     visible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
     timeout: 30000
