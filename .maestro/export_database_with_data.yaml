@@ -5,13 +5,17 @@ appId: com.svantheemsche.appetijt
 # This test MUST run after crud_after_seed has seeded the database
 - launchApp:
     stopApp: true
-- assertVisible: "Appetijt"
+- assertVisible:
+    id: "app_title"
 # Verify export completed successfully
 - extendedWaitUntil:
-    visible: "Appetijt"
+    visible:
+      id: "app_title"
     timeout: 15000
 - assertNotVisible:
-    text: "Failed to export database"
-- tapOn: "'t Archief"
+    id: "error_message"
+- tapOn:
+    id: "archive_button"
 - assertVisible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
-- tapOn: "Close"
+- tapOn:
+    id: "library_close_button"

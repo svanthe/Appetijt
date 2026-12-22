@@ -1,10 +1,17 @@
 appId: com.svantheemsche.appetijt
 ---
 - launchApp
-- assertVisible: "Appetijt"
-- tapOn: "'t Archief"
-- assertVisible: "Culinair archief"
-- assertVisible: "Overzicht van al mijn recepten"
-- assertVisible: "Search your history..."
-- tapOn: "Close"
-- assertVisible: "Appetijt"
+- assertVisible:
+    id: "app_title"
+- tapOn:
+    id: "archive_button"
+- assertVisible:
+    id: "library_dialog_title"
+- assertVisible:
+    id: "library_dialog_subtitle"
+- assertVisible:
+    id: "library_search_field"
+- tapOn:
+    id: "library_close_button"
+- assertVisible:
+    id: "app_title"

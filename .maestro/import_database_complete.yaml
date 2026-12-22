@@ -4,15 +4,18 @@ appId: com.svantheemsche.appetijt
 # Pre-req: Test flag must be set before running (done in setup_and_test.sh)
 # adb exec-out run-as com.svantheemsche.appetijt sh -c 'printf "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?><map><string name=\"test_import_uri\">content://com.svantheemsche.appetijt.test.files/import_complete.db</string></map>" > shared_prefs/test_flags.xml'
 - launchApp
-- assertVisible: "Appetijt"
+- assertVisible:
+    id: "app_title"
 # Verify import completed successfully
 - extendedWaitUntil:
-    visible: "Appetijt"
+    visible:
+      id: "app_title"
     timeout: 15000
 - assertNotVisible:
-    text: "Failed to import database"
+    id: "error_message"
 # Verify imported data is accessible in library
-- tapOn: "'t Archief"
+- tapOn:
+    id: "archive_button"
 - extendedWaitUntil:
     visible: "Imported Recipe 1"
     timeout: 5000

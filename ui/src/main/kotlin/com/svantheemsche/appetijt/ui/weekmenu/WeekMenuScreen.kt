@@ -120,6 +120,7 @@ fun WeekMenuScreen(
                 ) {
                     Text(
                         text = "Appetijt",
+                        modifier = Modifier.testTag("app_title"),
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
@@ -293,7 +294,7 @@ fun QuickShiftDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.semantics { testTagsAsResourceId = true },
-        title = { Text("Move Recipe") },
+        title = { Text("Move Recipe", modifier = Modifier.testTag("shift_dialog_title")) },
         text = {
             val dayFormatter = DateTimeFormatter.ofPattern("EEE_dd")
             Column {
@@ -331,7 +332,7 @@ fun AddRecipeDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.semantics { testTagsAsResourceId = true },
-        title = { Text("Add Recipe URL") },
+        title = { Text("Add Recipe URL", modifier = Modifier.testTag("add_recipe_dialog_title")) },
         text = {
             Column {
                 Text("Paste a recipe link to add it to the selected day.")
@@ -499,6 +500,7 @@ fun RecipeList(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun OverflowMenu(
     onExport: () -> Unit,
@@ -522,10 +524,12 @@ fun OverflowMenu(
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
+            modifier = Modifier.semantics { testTagsAsResourceId = true },
             properties = androidx.compose.ui.window.PopupProperties(focusable = true)
         ) {
             DropdownMenuItem(
                 text = { Text("Export Database") },
+                modifier = Modifier.testTag("export_database_menu_item"),
                 leadingIcon = { Icon(
                     imageVector = Icons.Filled.Download,
                     contentDescription = "Export",
@@ -539,6 +543,7 @@ fun OverflowMenu(
             )
             DropdownMenuItem(
                 text = { Text("Import Database") },
+                modifier = Modifier.testTag("import_database_menu_item"),
                 leadingIcon = { Icon(
                     imageVector = Icons.Filled.CloudDownload,
                     contentDescription = "Import",

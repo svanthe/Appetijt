@@ -2,15 +2,19 @@ appId: com.svantheemsche.appetijt
 ---
 # Library search & add; setup_and_test.sh imports library_search.db with 3 recipes.
 - launchApp
-- assertVisible: "Appetijt"
+- assertVisible:
+    id: "app_title"
 - extendedWaitUntil:
-    visible: "No recipes planned for this day."
+    visible:
+      id: "empty_state_text"
     timeout: 15000
-- assertNotVisible: "Pasta Carbonara"
+- assertNotVisible:
+    id: "recipe_card_.*"
 # --- Open archive and verify search field ---
 - tapOn:
     id: "archive_button"
-- assertVisible: "Culinair archief"
+- assertVisible:
+    id: "library_dialog_title"
 - assertVisible:
     id: "library_search_field"
 # --- Search filters the library list ---
@@ -18,39 +22,51 @@ appId: com.svantheemsche.appetijt
     id: "library_search_field"
 - inputText: "Pasta"
 - extendedWaitUntil:
-    visible: "Pasta Carbonara"
+    visible:
+      id: "recipe_card_1"
     timeout: 5000
 - assertVisible: "Pasta Carbonara"
 - assertNotVisible: "Groene Curry"
 - assertNotVisible: "Merguez Stoofvlees"
 # --- Tap library recipe: added to selected day and dialog dismisses ---
-- tapOn: "Pasta Carbonara"
+- tapOn:
+    id: "recipe_card_1"
 - extendedWaitUntil:
-    notVisible: "Culinair archief"
+    notVisible:
+      id: "library_dialog_title"
     timeout: 5000
 - extendedWaitUntil:
-    visible: "Pasta Carbonara"
+    visible:
+      id: "recipe_card_.*"
     timeout: 5000
+- assertVisible: "Pasta Carbonara"
 - assertNotVisible:
     id: "error_message"
 # --- Duplicate: add same library recipe to same day again ---
 - tapOn:
     id: "archive_button"
-- assertVisible: "Culinair archief"
+- assertVisible:
+    id: "library_dialog_title"
 - tapOn:
     id: "library_search_field"
 - eraseText: 30
 - inputText: "Pasta"
 - extendedWaitUntil:
-    visible: "Pasta Carbonara"
+    visible:
+      id: "recipe_card_1"
     timeout: 5000
-- tapOn: "Pasta Carbonara"
+- tapOn:
+    id: "recipe_card_1"
 - extendedWaitUntil:
-    notVisible: "Culinair archief"
+    notVisible:
+      id: "library_dialog_title"
     timeout: 5000
 - extendedWaitUntil:
-    visible: "Pasta Carbonara"
+    visible:
+      id: "recipe_card_.*"
     timeout: 5000
+- assertVisible: "Pasta Carbonara"
 - assertNotVisible:
     id: "error_message"
-- assertNotVisible: "No recipes planned for this day."
+- assertNotVisible:
+    id: "empty_state_text"

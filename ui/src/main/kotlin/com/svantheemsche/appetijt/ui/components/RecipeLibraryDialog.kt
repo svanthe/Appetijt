@@ -59,11 +59,13 @@ fun RecipeLibraryDialog(
             Column {
                 Text(
                     text = "Culinair archief",
+                    modifier = Modifier.testTag("library_dialog_title"),
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(
                     text = "Overzicht van al mijn recepten",
+                    modifier = Modifier.testTag("library_dialog_subtitle"),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -81,6 +83,7 @@ fun RecipeLibraryDialog(
                     placeholder = { 
                         Text(
                             "Search your history...",
+                            modifier = Modifier.testTag("library_search_placeholder"),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                         ) 
@@ -94,7 +97,9 @@ fun RecipeLibraryDialog(
                 if (recipes.isEmpty()) {
                     Text(
                         text = "No recipes found.",
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier
+                            .padding(16.dp)
+                            .testTag("library_empty_state_text"),
                         style = MaterialTheme.typography.bodyMedium
                     )
                 } else {

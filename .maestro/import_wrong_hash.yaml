@@ -4,10 +4,12 @@ appId: com.svantheemsche.appetijt
 # Pre-req: Test flag must be set before running (done in setup_and_test.sh)
 # adb exec-out run-as com.svantheemsche.appetijt sh -c 'printf "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?><map><string name=\"test_import_uri\">content://com.svantheemsche.appetijt.test.files/import_wrong_hash.db</string></map>" > shared_prefs/test_flags.xml'
 - launchApp
-- assertVisible: "Appetijt"
+- assertVisible:
+    id: "app_title"
 # Verify import fails
 - extendedWaitUntil:
-    visible: "Failed to import database"
+    visible:
+      id: "error_message"
     timeout: 10000
 - assertVisible:
-    text: "Failed to import database"
+    id: "error_message"

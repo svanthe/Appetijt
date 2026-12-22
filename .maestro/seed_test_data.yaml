@@ -6,26 +6,26 @@ appId: com.svantheemsche.appetijt
 # flow. This is the first flow in config.yaml; it leaves today selected so
 # crud_after_seed.yaml can start from it.
 - launchApp
-- assertVisible: "Appetijt"
+- assertVisible:
+    id: "app_title"
 - extendedWaitUntil:
     visible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
     timeout: 30000
 - assertVisible:
-    id: "day_selector_${TODAY_TAG || 'Tue08'}"
+    id: "day_selector_${TODAY_TAG || 'Tue8'}"
     checked: true
-- assertNotVisible: "Failed to import database"
 - assertNotVisible:
     id: "error_message"
 - assertNotVisible: "Groene Curry"
 - assertNotVisible: "Pasta Carbonara"
 # --- Tomorrow ---
 - tapOn:
-    id: "day_selector_${TOMORROW_TAG || 'Wed09'}"
+    id: "day_selector_${TOMORROW_TAG || 'Wed9'}"
 - extendedWaitUntil:
     visible: "Groene Curry"
     timeout: 5000
 - assertVisible:
-    id: "day_selector_${TOMORROW_TAG || 'Wed09'}"
+    id: "day_selector_${TOMORROW_TAG || 'Wed9'}"
     checked: true
 - assertNotVisible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
 - assertNotVisible: "Pasta Carbonara"
@@ -42,10 +42,10 @@ appId: com.svantheemsche.appetijt
 - assertNotVisible: "Groene Curry"
 # --- Return to today for the following flow ---
 - tapOn:
-    id: "day_selector_${TODAY_TAG || 'Tue08'}"
+    id: "day_selector_${TODAY_TAG || 'Tue8'}"
 - extendedWaitUntil:
     visible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
     timeout: 5000
 - assertVisible:
-    id: "day_selector_${TODAY_TAG || 'Tue08'}"
+    id: "day_selector_${TODAY_TAG || 'Tue8'}"
     checked: true

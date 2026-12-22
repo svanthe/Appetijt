@@ -5,26 +5,33 @@ appId: com.svantheemsche.appetijt
 # override points at it. Verify the fresh state, import through the overflow
 # menu, then verify every recipe is restored on the correct day and in the archive.
 - launchApp
-- assertVisible: "Appetijt"
+- assertVisible:
+    id: "app_title"
 - extendedWaitUntil:
-    visible: "No recipes planned for this day."
+    visible:
+      id: "empty_state_text"
     timeout: 15000
 - assertNotVisible: "Pasta Carbonara"
 # --- Fresh install has an empty archive ---
 - tapOn:
     id: "archive_button"
-- assertVisible: "Culinair archief"
-- assertVisible: "No recipes found."
+- assertVisible:
+    id: "library_dialog_title"
+- assertVisible:
+    id: "library_empty_state_text"
 - tapOn:
     id: "library_close_button"
 - extendedWaitUntil:
-    notVisible: "Culinair archief"
+    notVisible:
+      id: "library_dialog_title"
     timeout: 5000
 # --- Import the exported database through the overflow menu ---
 - tapOn:
     id: "overflow_menu_button"
-- assertVisible: "Import Database"
-- tapOn: "Import Database"
+- assertVisible:
+    id: "import_database_menu_item"
+- tapOn:
+    id: "import_database_menu_item"
 - extendedWaitUntil:
     visible: "Pasta Carbonara"
     timeout: 15000
@@ -33,16 +40,19 @@ appId: com.svantheemsche.appetijt
 - assertNotVisible:
     id: "error_message"
 # --- Verify restored recipes appear on their original days ---
-- tapOn: "${TARGET_DAY || 'Mon'}"
+- tapOn:
+    id: "day_selector_${TARGET_DAY_TAG || 'Mon21'}"
 - extendedWaitUntil:
     visible: "Merguez Stoofvlees"
     timeout: 5000
 - assertVisible: "Merguez Stoofvlees"
 - assertNotVisible: "Pasta Carbonara"
 - assertNotVisible: "Groene Curry"
-- tapOn: "${THIRD_DAY || 'Tue'}"
+- tapOn:
+    id: "day_selector_${THIRD_DAY_TAG || 'Tue22'}"
 - extendedWaitUntil:
-    visible: "No recipes planned for this day."
+    visible:
+      id: "empty_state_text"
     timeout: 5000
 - assertNotVisible: "Merguez Stoofvlees"
 - assertNotVisible: "Pasta Carbonara"
@@ -50,7 +60,8 @@ appId: com.svantheemsche.appetijt
 # --- Verify the archive contains all restored recipes ---
 - tapOn:
     id: "archive_button"
-- assertVisible: "Culinair archief"
+- assertVisible:
+    id: "library_dialog_title"
 - extendedWaitUntil:
     visible: "Pasta Carbonara"
     timeout: 5000

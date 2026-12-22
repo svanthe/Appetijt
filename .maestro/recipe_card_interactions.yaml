@@ -4,23 +4,30 @@ appId: com.svantheemsche.appetijt
 # setup_and_test.sh clears app data and shares RECIPE_URL before running this flow.
 - launchApp:
     stopApp: false
-- assertVisible: "Appetijt"
+- assertVisible:
+    id: "app_title"
 - extendedWaitUntil:
     visible: "${RECIPE_TITLE || 'Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki'}"
     timeout: 30000
 - assertVisible: "${RECIPE_TITLE || 'Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki'}"
 # --- Long press -> QuickShiftDialog: cancel keeps the recipe on the source day ---
-- longPressOn: "${RECIPE_TITLE || 'Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki'}"
-- assertVisible: "Move Recipe"
+- longPressOn:
+    id: "recipe_card_1"
+- assertVisible:
+    id: "shift_dialog_title"
 - tapOn:
     id: "shift_dialog_cancel_button"
 - extendedWaitUntil:
-    notVisible: "Move Recipe"
+    notVisible:
+      id: "shift_dialog_title"
     timeout: 5000
-- assertVisible: "${RECIPE_TITLE || 'Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki'}"
+- assertVisible:
+    id: "recipe_card_1"
 # --- Long press -> QuickShiftDialog: move recipe to the target day ---
-- longPressOn: "${RECIPE_TITLE || 'Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki'}"
-- assertVisible: "Move Recipe"
+- longPressOn:
+    id: "recipe_card_1"
+- assertVisible:
+    id: "shift_dialog_title"
 - tapOn:
     id: "shift_dialog_day_${TARGET_TAG || 'Mon_21'}"
 # Moving selects the target day once the database update completes
@@ -31,29 +38,40 @@ appId: com.svantheemsche.appetijt
       checked: true
     timeout: 5000
 - extendedWaitUntil:
-    visible: "${RECIPE_TITLE || 'Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki'}"
+    visible:
+      id: "recipe_card_1"
     timeout: 5000
 # Source day is now empty
-- tapOn: "${SOURCE_DAY || 'Sun'}"
+- tapOn:
+    id: "day_selector_${SOURCE_DAY_TAG || 'Sun20'}"
 - extendedWaitUntil:
-    visible: "No recipes planned for this day."
+    visible:
+      id: "empty_state_text"
     timeout: 5000
-- assertNotVisible: "${RECIPE_TITLE || 'Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki'}"
-- tapOn: "${TARGET_DAY || 'Mon'}"
+- assertNotVisible:
+    id: "recipe_card_1"
+- tapOn:
+    id: "day_selector_${TARGET_DAY_TAG || 'Mon21'}"
 - extendedWaitUntil:
-    visible: "${RECIPE_TITLE || 'Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki'}"
+    visible:
+      id: "recipe_card_1"
     timeout: 5000
 # --- Tap recipe card -> opens the recipe URL in the browser ---
-- tapOn: "${RECIPE_TITLE || 'Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki'}"
+- tapOn:
+    id: "recipe_card_1"
 - extendedWaitUntil:
-    notVisible: "Appetijt"
+    notVisible:
+      id: "app_title"
     timeout: 10000
 # Return to the app; launch resets the selected day to today
 - launchApp
-- assertVisible: "Appetijt"
-- tapOn: "${TARGET_DAY || 'Mon'}"
+- assertVisible:
+    id: "app_title"
+- tapOn:
+    id: "day_selector_${TARGET_DAY_TAG || 'Mon21'}"
 - extendedWaitUntil:
-    visible: "${RECIPE_TITLE || 'Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki'}"
+    visible:
+      id: "recipe_card_1"
     timeout: 5000
 # --- Swipe recipe card left -> delete and show empty state ---
 - swipe:
@@ -61,6 +79,9 @@ appId: com.svantheemsche.appetijt
       id: "recipe_card_.*"
     direction: LEFT
 - extendedWaitUntil:
-    visible: "No recipes planned for this day."
+    visible:
+      id: "empty_state_text"
     timeout: 5000
+- assertNotVisible:
+    id: "recipe_card_1"
 - assertNotVisible: "${RECIPE_TITLE || 'Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki'}"

@@ -5,11 +5,14 @@ appId: com.svantheemsche.appetijt
 # adb exec-out run-as com.svantheemsche.appetijt sh -c 'printf "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?><map><string name=\"test_import_uri\">content://com.svantheemsche.appetijt.test.files/roundtrip_export.db</string></map>" > shared_prefs/test_flags.xml'
 # This test assumes app data was cleared (pm clear) before launch
 - launchApp
-- assertVisible: "Appetijt"
-- assertVisible: "No recipes planned for this day."
+- assertVisible:
+    id: "app_title"
+- assertVisible:
+    id: "empty_state_text"
 # Verify import completed successfully
 - extendedWaitUntil:
-    visible: "Appetijt"
+    visible:
+      id: "app_title"
     timeout: 15000
 - assertNotVisible:
-    text: "Failed to import database"
+    id: "error_message"

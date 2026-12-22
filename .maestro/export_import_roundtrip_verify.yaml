@@ -4,18 +4,23 @@ appId: com.svantheemsche.appetijt
 # This test assumes import has completed and app is running
 - launchApp:
     stopApp: false
-- assertVisible: "Appetijt"
+- assertVisible:
+    id: "app_title"
 # Verify library has the recipe
-- tapOn: "'t Archief"
+- tapOn:
+    id: "archive_button"
 - extendedWaitUntil:
     visible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
     timeout: 5000
 - assertVisible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
 # Close the library dialog before interacting with day selector
-- tapOn: "Close"
-- assertVisible: "Appetijt"
+- tapOn:
+    id: "library_close_button"
+- assertVisible:
+    id: "app_title"
 # Verify meal plan restored on the target day where crud_after_seed placed it
-- tapOn: "${TARGET_DAY}"
+- tapOn:
+    id: "day_selector_${TARGET_DAY_TAG || 'Wed9'}"
 - extendedWaitUntil:
     visible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
     timeout: 5000
