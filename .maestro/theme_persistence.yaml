@@ -1,0 +1,140 @@
+appId: com.svantheemsche.appetijt
+---
+# Theme follows system and force-stop state restoration.
+# setup_and_test.sh clears app data and imports library_search.db (3 recipes,
+# no planned meals) before running this flow.
+- launchApp
+- assertVisible: "Appetijt"
+- extendedWaitUntil:
+    visible: "No recipes planned for this day."
+    timeout: 15000
+- assertVisible:
+    id: "month_year_label"
+- assertVisible: "${CURRENT_MONTH_LABEL || 'December 2026'}"
+- extendedWaitUntil:
+    visible:
+      id: "day_selector_${CURRENT_DAY_TAG || 'Sun20'}"
+      checked: true
+    timeout: 5000
+- assertVisible:
+    id: "day_selector_${CURRENT_WEEK_ANCHOR_TAG || 'Thu24'}"
+# --- Sub-flow 1: System theme follow without app restart ---
+- setDarkMode: disabled
+- assertLightMode
+- extendedWaitUntil:
+    visible:
+      id: "theme_light"
+    timeout: 5000
+# Select another day so a process restart (which resets to today) is detectable.
+- tapOn:
+    id: "day_selector_${TARGET_DAY_TAG || 'Mon21'}"
+- extendedWaitUntil:
+    visible:
+      id: "day_selector_${TARGET_DAY_TAG || 'Mon21'}"
+      checked: true
+    timeout: 5000
+- setDarkMode: enabled
+- assertDarkMode
+- extendedWaitUntil:
+    visible:
+      id: "theme_dark"
+    timeout: 5000
+- assertVisible:
+    id: "day_selector_${TARGET_DAY_TAG || 'Mon21'}"
+    checked: true
+- setDarkMode: disabled
+- assertLightMode
+- extendedWaitUntil:
+    visible:
+      id: "theme_light"
+    timeout: 5000
+- assertVisible:
+    id: "day_selector_${TARGET_DAY_TAG || 'Mon21'}"
+    checked: true
+# --- Add a recipe to today via the library search ---
+- tapOn:
+    id: "day_selector_${CURRENT_DAY_TAG || 'Sun20'}"
+- extendedWaitUntil:
+    visible:
+      id: "day_selector_${CURRENT_DAY_TAG || 'Sun20'}"
+      checked: true
+    timeout: 5000
+- tapOn:
+    id: "archive_button"
+- assertVisible: "Culinair archief"
+- tapOn:
+    id: "library_search_field"
+- inputText: "Pasta"
+- extendedWaitUntil:
+    visible: "Pasta Carbonara"
+    timeout: 5000
+- assertNotVisible: "Groene Curry"
+- tapOn: "Pasta Carbonara"
+- extendedWaitUntil:
+    notVisible: "Culinair archief"
+    timeout: 5000
+- extendedWaitUntil:
+    visible: "Pasta Carbonara"
+    timeout: 5000
+- assertNotVisible:
+    id: "error_message"
+# Confirm the library search query is active before the force-stop.
+- tapOn:
+    id: "archive_button"
+- assertVisible: "Culinair archief"
+- extendedWaitUntil:
+    visible: "Pasta Carbonara"
+    timeout: 5000
+- assertNotVisible: "Groene Curry"
+- tapOn:
+    id: "library_close_button"
+- extendedWaitUntil:
+    notVisible: "Culinair archief"
+    timeout: 5000
+# Leave the app on another day/week before force-stopping.
+- tapOn:
+    id: "day_selector_${TARGET_DAY_TAG || 'Mon21'}"
+- extendedWaitUntil:
+    visible:
+      id: "day_selector_${TARGET_DAY_TAG || 'Mon21'}"
+      checked: true
+    timeout: 5000
+- tapOn:
+    id: "next_week_button"
+- extendedWaitUntil:
+    notVisible:
+      id: "day_selector_${CURRENT_DAY_TAG || 'Sun20'}"
+    timeout: 5000
+# --- Sub-flow 2: Force-stop state restoration ---
+- stopApp
+- launchApp
+- assertVisible: "Appetijt"
+- extendedWaitUntil:
+    visible: "Pasta Carbonara"
+    timeout: 15000
+- assertVisible:
+    id: "month_year_label"
+- assertVisible: "${CURRENT_MONTH_LABEL || 'December 2026'}"
+- extendedWaitUntil:
+    visible:
+      id: "day_selector_${CURRENT_DAY_TAG || 'Sun20'}"
+      checked: true
+    timeout: 5000
+- assertVisible:
+    id: "day_selector_${CURRENT_WEEK_ANCHOR_TAG || 'Thu24'}"
+- assertNotVisible:
+    id: "day_selector_${PREVIOUS_DAY_TAG || 'Sat19'}"
+- assertNotVisible: "No recipes planned for this day."
+- assertVisible: "Pasta Carbonara"
+# The library search query is empty again, so all recipes are visible.
+- tapOn:
+    id: "archive_button"
+- assertVisible: "Culinair archief"
+- extendedWaitUntil:
+    visible: "Groene Curry"
+    timeout: 5000
+- assertVisible: "Pasta Carbonara"
+- assertVisible: "Merguez Stoofvlees"
+- assertVisible: "Search your history..."
+- tapOn:
+    id: "library_close_button"

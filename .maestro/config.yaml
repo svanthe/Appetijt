@@ -40,3 +40,4 @@ executionOrder:
     - recipe_card_interactions
     - library_search_and_add
     - rapid_week_shifts
+    - theme_persistence

@@ -31,6 +31,7 @@ import com.svantheemsche.appetijt.domain.usecase.AddLibraryRecipeToDateUseCase
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -99,8 +100,16 @@ class MainViewModel(
         }
 
         selectedDayJob = viewModelScope.launch {
-            getRecipesForDateUseCase(date).collect { recipes ->
-                _state.update { it.copy(recipesForSelectedDay = recipes, isLoading = false) }
+            try {
+                getRecipesForDateUseCase(date).collect { recipes ->
+                    _state.update { it.copy(recipesForSelectedDay = recipes, isLoading = false) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A database import can close the Room instance while this collector runs.
+                Timber.e(e, "Failed to load recipes for $date")
+                _state.update { it.copy(isLoading = false) }
             }
         }
     }
@@ -153,8 +162,15 @@ class MainViewModel(
         val query = _state.value.librarySearchQuery
         libraryJob?.cancel()
         libraryJob = viewModelScope.launch {
-            getLibraryRecipesUseCase(query).collect { recipes ->
-                _state.update { it.copy(libraryRecipes = recipes) }
+            try {
+                getLibraryRecipesUseCase(query).collect { recipes ->
+                    _state.update { it.copy(libraryRecipes = recipes) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A database import can close the Room instance while this collector runs.
+                Timber.e(e, "Failed to load library recipes")
             }
         }
     }
@@ -196,25 +212,47 @@ class MainViewModel(
         _state.update { it.copy(isLoading = true, errorMessage = null) }
         return viewModelScope.async {
             try {
+                // The exporter closes the current Room instance. Stop the DAO collectors first
+                // so no query can run against the database while it is being replaced.
+                stopDatabaseObservers()
                 val success = databaseExporter.importFromUri(uri)
                 Timber.d("Import database result: $success")
                 if (!success) {
+                    restartDatabaseObservers()
                     _state.update { it.copy(isLoading = false, errorMessage = "Failed to import database") }
                     return@async false
                 }
                 
                 _state.update { it.copy(isLoading = false) }
                 // Invoke the success callback to trigger reinitialization
-                onImportSuccess?.invoke()
+                val callback = onImportSuccess
+                if (callback != null) {
+                    callback()
+                } else {
+                    restartDatabaseObservers()
+                }
                 true
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Timber.e(e, "Import database failed")
+                restartDatabaseObservers()
                 _state.update { it.copy(isLoading = false, errorMessage = "Failed to import database: ${e.message}") }
                 false
             }
         }.await()
+    }
+
+    private suspend fun stopDatabaseObservers() {
+        selectedDayJob?.cancelAndJoin()
+        selectedDayJob = null
+        libraryJob?.cancelAndJoin()
+        libraryJob = null
+    }
+
+    private fun restartDatabaseObservers() {
+        selectDay(_state.value.selectedDate)
+        loadLibrary()
     }
 
     fun updateDependencies(repository: MealPlanRepository, databaseExporter: DatabaseExporter) {
@@ -247,10 +285,20 @@ class MainViewModel(
                     continue
                 }
 
-                val planned = currentDates.filter { date ->
-                    mealPlanRepository.hasRecipesForDate(date).first() 
-                }.toSet()
-                
+                val planned = try {
+                    currentDates.filter { date ->
+                        mealPlanRepository.hasRecipesForDate(date).first()
+                    }.toSet()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // A database import can close the Room instance while this poll is
+                    // in flight. Keep polling; the repository is swapped after import.
+                    Timber.w(e, "Failed to load planned dates, retrying")
+                    delay(1000)
+                    continue
+                }
+
                 emit(planned)
                 delay(2000)
             }

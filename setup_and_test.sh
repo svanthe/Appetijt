@@ -82,6 +82,8 @@ SHIFTED_WEEK_ANCHOR_LABEL=$(date_label -17)
 SHIFTED_WEEK_ANCHOR_TAG="${SHIFTED_WEEK_ANCHOR_LABEL%% *}$((10#${SHIFTED_WEEK_ANCHOR_LABEL#* }))"
 CURRENT_MONTH_LABEL=$(date_month_label 0)
 SHIFTED_WEEK_MONTH_LABEL=$(date_month_label -21)
+PREVIOUS_DAY_LABEL=$(date_label -1)
+PREVIOUS_DAY_TAG="${PREVIOUS_DAY_LABEL%% *}$((10#${PREVIOUS_DAY_LABEL#* }))"
 
 iso_date_offset() {
   LC_ALL=C date -u -d "$DEVICE_DATE +$1 days" '+%Y-%m-%d' 2>/dev/null ||
@@ -522,6 +524,24 @@ maestro_test \
   -e "CURRENT_MONTH_LABEL=$CURRENT_MONTH_LABEL" \
   -e "SHIFTED_WEEK_MONTH_LABEL=$SHIFTED_WEEK_MONTH_LABEL" \
   ".maestro/rapid_week_shifts.yaml"
+
+# Theme follows system and force-stop state restoration (imported fixture with 3 recipes)
+echo "Running theme persistence flow..."
+$ADB shell pm clear "$APP_ID"
+push_test_databases
+set_test_import_flag "library_search.db"
+$ADB shell cmd uimode night no >/dev/null 2>&1 || true
+if ! maestro_test \
+  -e "CURRENT_DAY_TAG=$CURRENT_DAY_TAG" \
+  -e "TARGET_DAY_TAG=$TARGET_DAY_TAG" \
+  -e "CURRENT_WEEK_ANCHOR_TAG=$CURRENT_WEEK_ANCHOR_TAG" \
+  -e "PREVIOUS_DAY_TAG=$PREVIOUS_DAY_TAG" \
+  -e "CURRENT_MONTH_LABEL=$CURRENT_MONTH_LABEL" \
+  ".maestro/theme_persistence.yaml"; then
+  $ADB shell cmd uimode night no >/dev/null 2>&1 || true
+  exit 1
+fi
+$ADB shell cmd uimode night no >/dev/null 2>&1 || true
 
 if [ "$($ADB shell date +%Y-%m-%d | tr -d '\r')" != "$DEVICE_DATE" ]; then
   echo "Device date changed during the clean flows. Rerun the suite." >&2

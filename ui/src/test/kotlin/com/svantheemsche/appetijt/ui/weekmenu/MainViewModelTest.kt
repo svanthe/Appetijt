@@ -25,6 +25,7 @@ import com.svantheemsche.appetijt.domain.usecase.GetLibraryRecipesUseCase
 import io.mockk.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
 import org.junit.Assert.assertEquals
@@ -238,5 +239,86 @@ class MainViewModelTest {
         assertTrue(plannedDates.contains(dates[0]))
         assertTrue(plannedDates.contains(dates[2]))
         assertFalse(plannedDates.contains(dates[1]))
+    }
+
+    @Test
+    fun getPlannedDatesFlow_retriesAfterTransientDatabaseError() = runTest {
+        val dates = viewModel.state.value.weekDates
+        var attempts = 0
+        every { mockRepository.hasRecipesForDate(any()) } answers {
+            if (firstArg<LocalDate>() == dates[0] && attempts++ == 0) {
+                flow { throw IllegalStateException("database closed") }
+            } else {
+                flowOf(firstArg<LocalDate>() == dates[0])
+            }
+        }
+
+        val plannedDates = viewModel.getPlannedDatesFlow().first()
+
+        assertTrue(plannedDates.contains(dates[0]))
+    }
+
+    @Test
+    fun selectDay_survivesRepositoryError() = runTest {
+        val testDate = LocalDate.now().plusDays(3)
+        every { mockGetRecipesUseCase(testDate) } returns flow { throw IllegalStateException("database closed") }
+
+        viewModel.selectDay(testDate)
+        advanceUntilIdle()
+
+        assertEquals(testDate, viewModel.state.value.selectedDate)
+    }
+
+    @Test
+    fun searchLibrary_survivesRepositoryError() = runTest {
+        every { mockGetLibraryUseCase("Pasta") } returns flow { throw IllegalStateException("database closed") }
+
+        viewModel.searchLibrary("Pasta")
+        advanceUntilIdle()
+
+        assertEquals("Pasta", viewModel.state.value.librarySearchQuery)
+    }
+
+    @Test
+    fun importDatabase_invokesCallbackOnSuccess() = runTest {
+        val uri = mockk<android.net.Uri>()
+        coEvery { mockDatabaseExporter.importFromUri(uri) } returns true
+        var callbackInvoked = false
+        viewModel.setOnImportSuccess { callbackInvoked = true }
+
+        val result = viewModel.importDatabase(uri)
+
+        assertTrue(result)
+        assertTrue(callbackInvoked)
+        assertFalse(viewModel.state.value.isLoading)
+        assertNull(viewModel.state.value.errorMessage)
+    }
+
+    @Test
+    fun importDatabase_restartsObserversWhenImportFails() = runTest {
+        val uri = mockk<android.net.Uri>()
+        val selectedDate = viewModel.state.value.selectedDate
+        coEvery { mockDatabaseExporter.importFromUri(uri) } returns false
+
+        val result = viewModel.importDatabase(uri)
+
+        assertFalse(result)
+        assertEquals("Failed to import database", viewModel.state.value.errorMessage)
+        assertFalse(viewModel.state.value.isLoading)
+        verify(exactly = 2) { mockGetRecipesUseCase(selectedDate) }
+        verify(exactly = 2) { mockGetLibraryUseCase(any()) }
+    }
+
+    @Test
+    fun importDatabase_restartsObserversWithoutCallback() = runTest {
+        val uri = mockk<android.net.Uri>()
+        val selectedDate = viewModel.state.value.selectedDate
+        coEvery { mockDatabaseExporter.importFromUri(uri) } returns true
+
+        val result = viewModel.importDatabase(uri)
+
+        assertTrue(result)
+        verify(exactly = 2) { mockGetRecipesUseCase(selectedDate) }
+        verify(exactly = 2) { mockGetLibraryUseCase(any()) }
     }
 }
