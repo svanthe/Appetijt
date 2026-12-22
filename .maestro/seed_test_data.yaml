@@ -1,0 +1,51 @@
+appId: com.svantheemsche.appetijt
+---
+# Seed test data: verifies the shared test database (seed_test_data.db) has a
+# recipe on today, tomorrow and the day after tomorrow. setup_and_test.sh clears
+# app data, stages the fixture and sets the debug import flag before running this
+# flow. This is the first flow in config.yaml; it leaves today selected so
+# crud_after_seed.yaml can start from it.
+- launchApp
+- assertVisible: "Appetijt"
+- extendedWaitUntil:
+    visible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
+    timeout: 30000
+- assertVisible:
+    id: "day_selector_${TODAY_TAG || 'Tue08'}"
+    checked: true
+- assertNotVisible: "Failed to import database"
+- assertNotVisible:
+    id: "error_message"
+- assertNotVisible: "Groene Curry"
+- assertNotVisible: "Pasta Carbonara"
+# --- Tomorrow ---
+- tapOn:
+    id: "day_selector_${TOMORROW_TAG || 'Wed09'}"
+- extendedWaitUntil:
+    visible: "Groene Curry"
+    timeout: 5000
+- assertVisible:
+    id: "day_selector_${TOMORROW_TAG || 'Wed09'}"
+    checked: true
+- assertNotVisible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
+- assertNotVisible: "Pasta Carbonara"
+# --- Day after tomorrow ---
+- tapOn:
+    id: "day_selector_${DAY_AFTER_TAG || 'Thu10'}"
+- extendedWaitUntil:
+    visible: "Pasta Carbonara"
+    timeout: 5000
+- assertVisible:
+    id: "day_selector_${DAY_AFTER_TAG || 'Thu10'}"
+    checked: true
+- assertNotVisible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
+- assertNotVisible: "Groene Curry"
+# --- Return to today for the following flow ---
+- tapOn:
+    id: "day_selector_${TODAY_TAG || 'Tue08'}"
+- extendedWaitUntil:
+    visible: "Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"
+    timeout: 5000
+- assertVisible:
+    id: "day_selector_${TODAY_TAG || 'Tue08'}"
+    checked: true

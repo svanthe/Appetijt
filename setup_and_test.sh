@@ -74,6 +74,7 @@ TARGET_DAY=${TARGET_LABEL%% *}
 TARGET_TAG=${TARGET_LABEL// /_}
 TARGET_DAY_TAG="${TARGET_LABEL%% *}$((10#${TARGET_LABEL#* }))"
 CURRENT_DAY_TAG="${SOURCE_LABEL%% *}$((10#${SOURCE_LABEL#* }))"
+THIRD_DAY_TAG="${THIRD_LABEL%% *}$((10#${THIRD_LABEL#* }))"
 CURRENT_WEEK_ANCHOR_LABEL=$(date_label 4)
 CURRENT_WEEK_ANCHOR_TAG="${CURRENT_WEEK_ANCHOR_LABEL%% *}$((10#${CURRENT_WEEK_ANCHOR_LABEL#* }))"
 SHIFTED_WEEK_START_LABEL=$(date_label -21)
@@ -91,6 +92,7 @@ iso_date_offset() {
 }
 ROUNDTRIP_DAY_0="$DEVICE_DATE"
 ROUNDTRIP_DAY_1=$(iso_date_offset 1)
+ROUNDTRIP_DAY_2=$(iso_date_offset 2)
 
 if [ -d /opt/homebrew/opt/openjdk@21 ]; then
   export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@21}"
@@ -345,7 +347,7 @@ $ADB shell pm clear "$APP_ID"
 # Generate and push test databases for export/import tests
 echo "Generating test databases..."
 # FIXTURE_DIR already created by mktemp and is empty; do not rm/mkdir
-.maestro/generate_test_databases.sh "$FIXTURE_DIR" "$ROUNDTRIP_DAY_0" "$ROUNDTRIP_DAY_1"
+.maestro/generate_test_databases.sh "$FIXTURE_DIR" "$ROUNDTRIP_DAY_0" "$ROUNDTRIP_DAY_1" "$ROUNDTRIP_DAY_2"
 push_test_databases
 
 # UI-only flows (no test double needed)
@@ -410,14 +412,16 @@ if [ "$($ADB shell date +%Y-%m-%d | tr -d '\r')" != "$DEVICE_DATE" ]; then
   exit 1
 fi
 
-echo "Importing the Merguez fixture for the CRUD flow..."
+echo "Seeding test data for the CRUD and export flows..."
 $ADB shell pm clear "$APP_ID"
-$ADB shell am start -W \
-  -a android.intent.action.SEND \
-  -t text/plain \
-  -e android.intent.extra.TEXT "$RECIPE_URL" \
-  -e android.intent.extra.SUBJECT '"Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki"' \
-  -n "$APP_ID/.MainActivity"
+push_test_databases
+set_test_import_flag "seed_test_data.db"
+maestro_test \
+  -e "TODAY_TAG=$CURRENT_DAY_TAG" \
+  -e "TOMORROW_TAG=$TARGET_DAY_TAG" \
+  -e "DAY_AFTER_TAG=$THIRD_DAY_TAG" \
+  ".maestro/seed_test_data.yaml"
+
 maestro_test -e "SOURCE_DAY=$SOURCE_DAY" -e "TARGET_DAY=$TARGET_DAY" \
   -e "SOURCE_LABEL=$SOURCE_LABEL" -e "TARGET_LABEL=$TARGET_LABEL" .maestro/crud_after_seed.yaml
 

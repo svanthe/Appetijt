@@ -190,6 +190,28 @@ INSERT INTO meal_plan (id, date, recipeId) VALUES
 EOF
 echo "Created rapid_week_shifts.db"
 
+# 17. Seed test data: 3 recipes across today, tomorrow and the day after tomorrow.
+# Recipe 1 (today) keeps the title crud_after_seed.yaml expects on the source day.
+SEED_DAY_0="$ROUNDTRIP_DAY_0"
+SEED_DAY_1="$ROUNDTRIP_DAY_1"
+if [ -n "${4:-}" ]; then
+    SEED_DAY_2="$4"
+else
+    SEED_DAY_2=$(offset_date "$ROUNDTRIP_DAY_0" 2)
+fi
+create_base_db "$OUTPUT_DIR/seed_test_data.db"
+sqlite3 "$OUTPUT_DIR/seed_test_data.db" << EOF
+INSERT INTO recipes (id, url, title, imageUrl, sourceApp) VALUES
+  (1, 'https://www.colruyt.be/nl/recepten/merguez-zoete-aardappelpuree-broccolini', 'Merguez met zoeteaardappelpuree, broccolini en feta-tzatziki', 'https://img.example.com/merguez.jpg', 'Colruyt'),
+  (2, 'https://www.ah.nl/allerhande/recept/R-R1195652', 'Groene Curry', 'https://img.example.com/curry.jpg', 'Albert Heijn'),
+  (3, 'https://dagelijksekost.vrt.be/gerechten/pasta-carbonara', 'Pasta Carbonara', 'https://img.example.com/pasta.jpg', 'Dagelijkse Kost');
+INSERT INTO meal_plan (id, date, recipeId) VALUES
+  (1, '$SEED_DAY_0', 1),
+  (2, '$SEED_DAY_1', 2),
+  (3, '$SEED_DAY_2', 3);
+EOF
+echo "Created seed_test_data.db"
+
 echo ""
 echo "Test databases generated:"
 ls -la "$OUTPUT_DIR"/*.db
