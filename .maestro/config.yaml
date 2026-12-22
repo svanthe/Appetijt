@@ -4,8 +4,9 @@
 executionOrder:
   continueOnFailure: false
   flowsOrder:
-    - day_selector
+    - seed_test_data
     - crud_after_seed
+    - day_selector
     - launch_and_empty_state
     - add_recipe_dialog
     - add_recipe_valid_url
