@@ -9,3 +9,4 @@ domain/build
 ui/build
 *.hprof
 .aider*
+local.properties
