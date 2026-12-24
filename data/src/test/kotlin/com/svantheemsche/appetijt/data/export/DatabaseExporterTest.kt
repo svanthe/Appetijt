@@ -150,7 +150,7 @@ class DatabaseExporterTest {
         }
 
         SQLiteDatabase.openDatabase(outputFile.path, null, SQLiteDatabase.OPEN_READONLY).use { exported ->
-            assertThat(exported.version).isEqualTo(1)
+            assertThat(exported.version).isEqualTo(AppetijtDatabase.DATABASE_VERSION)
             exported.rawQuery("PRAGMA integrity_check", null).use {
                 assertThat(it.moveToFirst()).isTrue()
                 assertThat(it.getString(0)).isEqualTo("ok")
@@ -419,6 +419,157 @@ class DatabaseExporterTest {
     @Test
     @Config(sdk = [29, 33])
     @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `importFromUri rejects v2 database missing grocery tables`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val inputFile = File(testDbDir, "v2_missing_grocery_tables.db")
+        val inputUri = Uri.fromFile(inputFile)
+        val currentRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "v2-schema-check.db")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            val identityHash = readIdentityHash(currentRoom)
+            SQLiteDatabase.openDatabase(inputFile.path, null, SQLiteDatabase.CREATE_IF_NECESSARY).use { db ->
+                db.execSQL("CREATE TABLE recipes (id INTEGER PRIMARY KEY, url TEXT, title TEXT, imageUrl TEXT, sourceApp TEXT)")
+                db.execSQL("CREATE TABLE meal_plan (id INTEGER PRIMARY KEY, date TEXT, recipeId INTEGER)")
+                db.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
+                db.execSQL("INSERT INTO room_master_table (id, identity_hash) VALUES (42, ?)", arrayOf(identityHash))
+                db.execSQL("PRAGMA user_version = 2")
+            }
+            coEvery { mockContext.contentResolver.openInputStream(inputUri) } answers {
+                context.contentResolver.openInputStream(inputUri)
+            }
+            coEvery { mockContext.cacheDir } returns testDbDir
+            coEvery { mockContext.getDatabasePath("appetijt_database") } returns File(testDbDir, "appetijt_database")
+
+            val result = DatabaseExporter(currentRoom, mockContext).importFromUri(inputUri)
+
+            assertThat(result).isFalse()
+        } finally {
+            currentRoom.close()
+        }
+    }
+
+    @Test
+    @Config(sdk = [29, 33])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `importFromUri rejects v2 database missing purchase log columns`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val inputFile = File(testDbDir, "v2_missing_purchase_columns.db")
+        val inputUri = Uri.fromFile(inputFile)
+        val currentRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "v2-column-check.db")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            val identityHash = readIdentityHash(currentRoom)
+            SQLiteDatabase.openDatabase(inputFile.path, null, SQLiteDatabase.CREATE_IF_NECESSARY).use { db ->
+                db.execSQL("CREATE TABLE recipes (id INTEGER PRIMARY KEY, url TEXT, title TEXT, imageUrl TEXT, sourceApp TEXT)")
+                db.execSQL("CREATE TABLE meal_plan (id INTEGER PRIMARY KEY, date TEXT, recipeId INTEGER)")
+                db.execSQL(
+                    """
+                    CREATE TABLE grocery_items (
+                        skuId TEXT NOT NULL PRIMARY KEY,
+                        technicalArticleNumber TEXT NOT NULL,
+                        nameShort TEXT NOT NULL,
+                        mainCategory TEXT NOT NULL,
+                        unitOfMeasure TEXT NOT NULL,
+                        standardUnitSize REAL NOT NULL,
+                        providerProductId TEXT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE TABLE purchase_log (transactionId INTEGER PRIMARY KEY, groceryIdFk TEXT, quantityPurchased REAL)"
+                )
+                db.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
+                db.execSQL("INSERT INTO room_master_table (id, identity_hash) VALUES (42, ?)", arrayOf(identityHash))
+                db.execSQL("PRAGMA user_version = 2")
+            }
+            coEvery { mockContext.contentResolver.openInputStream(inputUri) } answers {
+                context.contentResolver.openInputStream(inputUri)
+            }
+            coEvery { mockContext.cacheDir } returns testDbDir
+            coEvery { mockContext.getDatabasePath("appetijt_database") } returns File(testDbDir, "appetijt_database")
+
+            val result = DatabaseExporter(currentRoom, mockContext).importFromUri(inputUri)
+
+            assertThat(result).isFalse()
+        } finally {
+            currentRoom.close()
+        }
+    }
+
+    @Test
+    @Config(sdk = [29, 33])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `importFromUri rejects v2 database with extra grocery column`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val inputFile = File(testDbDir, "v2_extra_grocery_column.db")
+        val inputUri = Uri.fromFile(inputFile)
+        val currentRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "v2-extra-column-check.db")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            val identityHash = readIdentityHash(currentRoom)
+            SQLiteDatabase.openDatabase(inputFile.path, null, SQLiteDatabase.CREATE_IF_NECESSARY).use { db ->
+                db.execSQL("CREATE TABLE recipes (id INTEGER PRIMARY KEY, url TEXT, title TEXT, imageUrl TEXT, sourceApp TEXT)")
+                db.execSQL("CREATE TABLE meal_plan (id INTEGER PRIMARY KEY, date TEXT, recipeId INTEGER)")
+                db.execSQL(
+                    """
+                    CREATE TABLE grocery_items (
+                        skuId TEXT NOT NULL PRIMARY KEY,
+                        technicalArticleNumber TEXT NOT NULL,
+                        nameShort TEXT NOT NULL,
+                        mainCategory TEXT NOT NULL,
+                        unitOfMeasure TEXT NOT NULL,
+                        standardUnitSize REAL NOT NULL,
+                        providerProductId TEXT,
+                        extraColumn TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX index_grocery_items_technicalArticleNumber " +
+                        "ON grocery_items (technicalArticleNumber)"
+                )
+                db.execSQL(
+                    "CREATE INDEX index_grocery_items_mainCategory ON grocery_items (mainCategory)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE purchase_log (
+                        transactionId INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        groceryIdFk TEXT NOT NULL,
+                        quantityPurchased REAL NOT NULL,
+                        effectivePricePerUom REAL NOT NULL,
+                        FOREIGN KEY(groceryIdFk) REFERENCES grocery_items(skuId)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX index_purchase_log_groceryIdFk ON purchase_log (groceryIdFk)"
+                )
+                db.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
+                db.execSQL("INSERT INTO room_master_table (id, identity_hash) VALUES (42, ?)", arrayOf(identityHash))
+                db.execSQL("PRAGMA user_version = 2")
+            }
+            coEvery { mockContext.contentResolver.openInputStream(inputUri) } answers {
+                context.contentResolver.openInputStream(inputUri)
+            }
+            coEvery { mockContext.cacheDir } returns testDbDir
+            coEvery { mockContext.getDatabasePath("appetijt_database") } returns File(testDbDir, "appetijt_database")
+
+            val result = DatabaseExporter(currentRoom, mockContext).importFromUri(inputUri)
+
+            assertThat(result).isFalse()
+        } finally {
+            currentRoom.close()
+        }
+    }
+
+    @Test
+    @Config(sdk = [29, 33])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
     fun `importFromUri rejects database with mismatched Room schema hash`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val inputFile = File(testDbDir, "wrong_schema_hash.db")
@@ -556,6 +707,86 @@ class DatabaseExporterTest {
     }
 
     @Test
+    @Config(sdk = [29, 33])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `importFromUri accepts legacy v1 database and migrates on open`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val inputFile = File(testDbDir, "legacy_v1.db")
+        val inputUri = Uri.fromFile(inputFile)
+        context.deleteDatabase("appetijt_database")
+        AppetijtDatabase.clearInstance()
+
+        SQLiteDatabase.openDatabase(inputFile.path, null, SQLiteDatabase.CREATE_IF_NECESSARY).use { db ->
+            db.execSQL(
+                """
+                CREATE TABLE recipes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    url TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    imageUrl TEXT,
+                    sourceApp TEXT
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                CREATE TABLE meal_plan (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    date TEXT NOT NULL,
+                    recipeId INTEGER NOT NULL,
+                    FOREIGN KEY(recipeId) REFERENCES recipes(id)
+                        ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX index_meal_plan_date ON meal_plan (date)")
+            db.execSQL("CREATE UNIQUE INDEX index_meal_plan_date_recipeId ON meal_plan (date, recipeId)")
+            db.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
+            db.execSQL(
+                "INSERT INTO room_master_table (id, identity_hash) VALUES (42, ?)",
+                arrayOf(AppetijtDatabase.V1_IDENTITY_HASH)
+            )
+            db.execSQL("INSERT INTO recipes (id, url, title) VALUES (1, 'https://example.com/legacy', 'Legacy Recipe')")
+            db.execSQL("INSERT INTO meal_plan (id, date, recipeId) VALUES (1, '2026-12-08', 1)")
+            db.execSQL("PRAGMA user_version = 1")
+        }
+
+        try {
+            val currentRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "appetijt_database")
+                .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+                .build()
+            try {
+                val exporter = DatabaseExporter(currentRoom, context)
+                assertThat(exporter.importFromUri(inputUri)).isTrue()
+            } finally {
+                currentRoom.close()
+            }
+            AppetijtDatabase.clearInstance()
+
+            val restored = AppetijtDatabase.getDatabase(context)
+            try {
+                val db = restored.openHelper.readableDatabase
+                db.query("SELECT title FROM recipes WHERE id = 1").use { cursor ->
+                    assertThat(cursor.moveToFirst()).isTrue()
+                    assertThat(cursor.getString(0)).isEqualTo("Legacy Recipe")
+                }
+                db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'grocery_items'").use { cursor ->
+                    assertThat(cursor.moveToFirst()).isTrue()
+                }
+                db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'purchase_log'").use { cursor ->
+                    assertThat(cursor.moveToFirst()).isTrue()
+                }
+            } finally {
+                AppetijtDatabase.clearInstance()
+            }
+        } finally {
+            AppetijtDatabase.clearInstance()
+            context.deleteDatabase("appetijt_database")
+            inputFile.delete()
+        }
+    }
+
+    @Test
     @Config(sdk = [29])
     @SQLiteMode(SQLiteMode.Mode.NATIVE)
     fun `importFromUri replaces existing database and original data is gone`() = runTest {
@@ -625,6 +856,17 @@ class DatabaseExporterTest {
             }
         } finally {
             verifyRoom.close()
+        }
+    }
+
+    private fun readIdentityHash(room: RoomDatabase): String {
+        val db = room.openHelper.writableDatabase
+        return db.query(
+            "SELECT identity_hash FROM room_master_table WHERE id = ?",
+            arrayOf("42")
+        ).use { cursor ->
+            check(cursor.moveToFirst())
+            cursor.getString(0)
         }
     }
 

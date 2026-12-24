@@ -15,6 +15,7 @@ import io.mockk.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -61,7 +62,13 @@ class WeekMenuScreenTest {
     fun weekMenuScreen_displaysTitleAndFab() {
         composeTestRule.setContent {
             MaterialTheme {
-                WeekMenuScreen(viewModel = viewModel)
+                WeekMenuScreen(
+                    viewModel = viewModel,
+                    onExport = {},
+                    onImport = {},
+                    onImportGrocery = {},
+                    onConnectCatalog = {}
+                )
             }
         }
 
@@ -81,10 +88,61 @@ class WeekMenuScreenTest {
 
         composeTestRule.setContent {
             MaterialTheme {
-                WeekMenuScreen(viewModel = viewModel)
+                WeekMenuScreen(
+                    viewModel = viewModel,
+                    onExport = {},
+                    onImport = {},
+                    onImportGrocery = {},
+                    onConnectCatalog = {}
+                )
             }
         }
 
         composeTestRule.onNodeWithText("Recipe 1").assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsDialog_showsCatalogStatusAndInvokesConnect() {
+        var connectClicks = 0
+        composeTestRule.setContent {
+            MaterialTheme {
+                WeekMenuScreen(
+                    viewModel = viewModel,
+                    onExport = {},
+                    onImport = {},
+                    onImportGrocery = {},
+                    onConnectCatalog = { connectClicks++ }
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("settings_button").performClick()
+        composeTestRule.onNodeWithTag("settings_dialog_title").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("catalog_status").assertTextEquals("Not connected")
+        composeTestRule.onNodeWithTag("sync_catalog_button").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("connect_catalog_button").performClick()
+
+        assertEquals(1, connectClicks)
+    }
+
+    @Test
+    fun settingsDialog_importGroceryInvokesCallback() {
+        var importClicks = 0
+        composeTestRule.setContent {
+            MaterialTheme {
+                WeekMenuScreen(
+                    viewModel = viewModel,
+                    onExport = {},
+                    onImport = {},
+                    onImportGrocery = { importClicks++ },
+                    onConnectCatalog = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("settings_button").performClick()
+        composeTestRule.onNodeWithTag("import_grocery_button").performScrollTo().performClick()
+
+        assertEquals(1, importClicks)
     }
 }

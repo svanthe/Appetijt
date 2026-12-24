@@ -18,12 +18,17 @@
 
 package com.svantheemsche.appetijt.ui.weekmenu
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.svantheemsche.appetijt.data.auth.GroceryAuthManager
 import com.svantheemsche.appetijt.data.export.DatabaseExporter
+import com.svantheemsche.appetijt.data.ingestion.GroceryIngestionService
 import com.svantheemsche.appetijt.domain.model.Recipe
+import com.svantheemsche.appetijt.domain.model.SyncError
 import com.svantheemsche.appetijt.domain.model.WorkResult
 import com.svantheemsche.appetijt.domain.repository.MealPlanRepository
+import com.svantheemsche.appetijt.domain.sync.GrocerySyncRepository
 import com.svantheemsche.appetijt.domain.usecase.AddSharedRecipeUseCase
 import com.svantheemsche.appetijt.domain.usecase.GetRecipesForDateUseCase
 import com.svantheemsche.appetijt.domain.usecase.GetLibraryRecipesUseCase
@@ -54,7 +59,10 @@ class MainViewModel(
     private var addSharedRecipeUseCase: AddSharedRecipeUseCase,
     private var getLibraryRecipesUseCase: com.svantheemsche.appetijt.domain.usecase.GetLibraryRecipesUseCase,
     private var addLibraryRecipeToDateUseCase: com.svantheemsche.appetijt.domain.usecase.AddLibraryRecipeToDateUseCase,
-    private var databaseExporter: DatabaseExporter
+    private var databaseExporter: DatabaseExporter,
+    private var grocerySyncRepository: GrocerySyncRepository? = null,
+    private var groceryIngestionService: GroceryIngestionService? = null,
+    private var authManager: GroceryAuthManager? = null
 ) : ViewModel() {
 
     // Callback to be invoked after successful database import
@@ -71,12 +79,16 @@ class MainViewModel(
     private var displayedWeekStart: LocalDate = LocalDate.now()
     private var selectedDayJob: Job? = null
     private var libraryJob: Job? = null
+    private var groceryJob: Job? = null
+    private var isDatabaseImporting: Boolean = false
+    private var catalogRefreshGeneration: Long = 0L
 
     init {
         val weekDates = (0 until 7).map { displayedWeekStart.plusDays(it.toLong()) }
         _state.update { it.copy(weekDates = weekDates) }
         selectDay(displayedWeekStart)
         loadLibrary()
+        viewModelScope.launch { refreshCatalogConnectionNow() }
     }
 
     fun shiftWeeks(weeks: Long) {
@@ -208,12 +220,14 @@ class MainViewModel(
     }
 
     suspend fun importDatabase(uri: android.net.Uri): Boolean {
+        if (isDatabaseImporting) return false
+        isDatabaseImporting = true
         Timber.d("MainViewModel.importDatabase called with uri: $uri")
         _state.update { it.copy(isLoading = true, errorMessage = null) }
         return viewModelScope.async {
             try {
-                // The exporter closes the current Room instance. Stop the DAO collectors first
-                // so no query can run against the database while it is being replaced.
+                // The exporter closes the current Room instance. Stop all DAO collectors and
+                // any grocery sync first so nothing writes through a closed database.
                 stopDatabaseObservers()
                 val success = databaseExporter.importFromUri(uri)
                 Timber.d("Import database result: $success")
@@ -222,7 +236,7 @@ class MainViewModel(
                     _state.update { it.copy(isLoading = false, errorMessage = "Failed to import database") }
                     return@async false
                 }
-                
+
                 _state.update { it.copy(isLoading = false) }
                 // Invoke the success callback to trigger reinitialization
                 val callback = onImportSuccess
@@ -239,8 +253,171 @@ class MainViewModel(
                 restartDatabaseObservers()
                 _state.update { it.copy(isLoading = false, errorMessage = "Failed to import database: ${e.message}") }
                 false
+            } finally {
+                isDatabaseImporting = false
             }
         }.await()
+    }
+
+    fun importGroceryData(uri: Uri) {
+        if (isDatabaseImporting) {
+            _state.update { it.withSnackbar("Database import in progress") }
+            return
+        }
+        val repository = grocerySyncRepository
+        if (repository == null) {
+            _state.update { it.withSnackbar("Grocery storage is not available") }
+            return
+        }
+        if (_state.value.isGrocerySyncing) return
+        _state.update { it.copy(isGrocerySyncing = true) }
+        groceryJob = viewModelScope.launch {
+            try {
+                repository.importFromDocument(uri.toString()).fold(
+                    onSuccess = { syncResult ->
+                        _state.update {
+                            it.copy(
+                                isGrocerySyncing = false,
+                                lastSyncResult = syncResult
+                            ).withSnackbar(formatSyncMessage("Grocery data imported", syncResult))
+                        }
+                    },
+                    onFailure = { error ->
+                        _state.update {
+                            it.copy(isGrocerySyncing = false)
+                                .withSnackbar("Grocery import failed: ${error.message ?: "unknown error"}")
+                        }
+                    }
+                )
+            } catch (e: CancellationException) {
+                _state.update { it.copy(isGrocerySyncing = false) }
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Grocery import failed")
+                _state.update {
+                    it.copy(isGrocerySyncing = false)
+                        .withSnackbar("Grocery import failed: ${e.message ?: "unknown error"}")
+                }
+            } finally {
+                _state.update { if (it.isGrocerySyncing) it.copy(isGrocerySyncing = false) else it }
+            }
+        }
+    }
+
+    fun syncCatalog() {
+        if (isDatabaseImporting) {
+            _state.update { it.withSnackbar("Database import in progress") }
+            return
+        }
+        val service = groceryIngestionService
+        if (service == null) {
+            _state.update { it.withSnackbar("Grocery sync is not available") }
+            return
+        }
+        if (!_state.value.isCatalogConnected) {
+            _state.update { it.withSnackbar("Connect your grocery account in Settings first") }
+            return
+        }
+        if (_state.value.isGrocerySyncing) return
+        _state.update { it.copy(isGrocerySyncing = true) }
+        groceryJob = viewModelScope.launch {
+            try {
+                service.ingestAll().fold(
+                    onSuccess = { syncResult ->
+                        refreshCatalogConnectionNow()
+                        _state.update {
+                            it.copy(
+                                isGrocerySyncing = false,
+                                lastSyncResult = syncResult
+                            ).withSnackbar(formatSyncMessage("Grocery sync complete", syncResult))
+                        }
+                    },
+                    onFailure = { error ->
+                        val message = if (error is SyncError.AuthError) {
+                            authManager?.clearCookies()
+                            refreshCatalogConnectionNow()
+                            "Grocery session expired. Please reconnect in Settings."
+                        } else {
+                            "Grocery sync failed: ${error.message ?: "unknown error"}"
+                        }
+                        _state.update {
+                            it.copy(isGrocerySyncing = false).withSnackbar(message)
+                        }
+                    }
+                )
+            } catch (e: CancellationException) {
+                _state.update { it.copy(isGrocerySyncing = false) }
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Grocery sync failed")
+                _state.update {
+                    it.copy(isGrocerySyncing = false)
+                        .withSnackbar("Grocery sync failed: ${e.message ?: "unknown error"}")
+                }
+            } finally {
+                _state.update { if (it.isGrocerySyncing) it.copy(isGrocerySyncing = false) else it }
+            }
+        }
+    }
+
+    private suspend fun refreshCatalogConnectionNow(): Boolean {
+        val generation = ++catalogRefreshGeneration
+        val connected = try {
+            authManager?.hasSession() == true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to read catalog connection state")
+            false
+        }
+        if (generation != catalogRefreshGeneration) {
+            return false
+        }
+        _state.update { it.copy(isCatalogConnected = connected) }
+        return true
+    }
+
+    fun refreshCatalogConnection() {
+        viewModelScope.launch { refreshCatalogConnectionNow() }
+    }
+
+    fun notifyCatalogConnected() {
+        viewModelScope.launch {
+            if (!refreshCatalogConnectionNow()) return@launch
+            _state.update {
+                it.withSnackbar(
+                    if (it.isCatalogConnected) {
+                        "Grocery account connected"
+                    } else {
+                        "Grocery login did not return a session. Please try again."
+                    }
+                )
+            }
+        }
+    }
+
+    fun clearSnackbarMessage(expected: String? = null, expectedSnackbarId: Long? = null) {
+        _state.update { state ->
+            val messageMatches = expected == null || state.snackbarMessage == expected
+            val idMatches = expectedSnackbarId == null || state.snackbarId == expectedSnackbarId
+            if (messageMatches && idMatches) {
+                state.copy(snackbarMessage = null)
+            } else {
+                state
+            }
+        }
+    }
+
+    private fun AppetijtState.withSnackbar(message: String?): AppetijtState =
+        copy(
+            snackbarMessage = message,
+            snackbarId = if (message == null) snackbarId else snackbarId + 1
+        )
+
+    private fun formatSyncMessage(prefix: String, syncResult: com.svantheemsche.appetijt.domain.model.SyncResult): String {
+        val base = "$prefix: ${syncResult.inserted} new, ${syncResult.updated} updated, " +
+            "${syncResult.unchanged} unchanged, ${syncResult.conflicts} conflicts"
+        return if (syncResult.skipped > 0) "$base, ${syncResult.skipped} skipped" else base
     }
 
     private suspend fun stopDatabaseObservers() {
@@ -248,6 +425,9 @@ class MainViewModel(
         selectedDayJob = null
         libraryJob?.cancelAndJoin()
         libraryJob = null
+        groceryJob?.cancelAndJoin()
+        groceryJob = null
+        _state.update { if (it.isGrocerySyncing) it.copy(isGrocerySyncing = false) else it }
     }
 
     private fun restartDatabaseObservers() {
@@ -255,10 +435,23 @@ class MainViewModel(
         loadLibrary()
     }
 
-    fun updateDependencies(repository: MealPlanRepository, databaseExporter: DatabaseExporter) {
-        // This method is called after database import to update the repository and exporter
+    fun updateDependencies(
+        repository: MealPlanRepository,
+        databaseExporter: DatabaseExporter,
+        grocerySyncRepository: GrocerySyncRepository?,
+        groceryIngestionService: GroceryIngestionService?,
+        authManager: GroceryAuthManager?
+    ) {
+        // This method is called after database import to update the repository and exporter.
+        // Grocery dependencies are required arguments (nullable for tests that intentionally
+        // model unavailable storage) so callers cannot accidentally retain stale DAOs bound
+        // to the old, closed Room database.
         this.mealPlanRepository = repository
         this.databaseExporter = databaseExporter
+        this.grocerySyncRepository = grocerySyncRepository
+        this.groceryIngestionService = groceryIngestionService
+        this.authManager = authManager
+        refreshCatalogConnection()
         // Recreate use cases that depend on the repository
         this.getRecipesForDateUseCase = GetRecipesForDateUseCase(repository)
         this.getLibraryRecipesUseCase = com.svantheemsche.appetijt.domain.usecase.GetLibraryRecipesUseCase(repository)

@@ -1,0 +1,112 @@
+/*
+ * Appetijt: A local-first meal planning Android application.
+ * Copyright (C) 2026 Stefan Van Theemsche
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package com.svantheemsche.appetijt.data.local.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Update
+import com.svantheemsche.appetijt.data.local.entity.GroceryItemEntity
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface GroceryItemDao {
+    @Query("SELECT * FROM grocery_items WHERE skuId = :skuId")
+    suspend fun getGroceryItemBySku(skuId: String): GroceryItemEntity?
+
+    @Query("SELECT * FROM grocery_items WHERE technicalArticleNumber = :technicalArticleNumber")
+    suspend fun getGroceryItemByTechnicalArticleNumber(technicalArticleNumber: String): GroceryItemEntity?
+
+    @Query("SELECT * FROM grocery_items")
+    fun getAllGroceryItems(): Flow<List<GroceryItemEntity>>
+
+    @Query("SELECT * FROM grocery_items")
+    suspend fun getAllGroceryItemsList(): List<GroceryItemEntity>
+
+    @Query("SELECT * FROM grocery_items WHERE mainCategory = :category")
+    fun getGroceryItemsByCategory(category: String): Flow<List<GroceryItemEntity>>
+
+    @Query("SELECT * FROM grocery_items WHERE nameShort LIKE '%' || :query || '%' ORDER BY nameShort")
+    fun searchGroceryItems(query: String): Flow<List<GroceryItemEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertGroceryItem(item: GroceryItemEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertGroceryItems(items: List<GroceryItemEntity>): List<Long>
+
+    @Update
+    suspend fun updateGroceryItem(item: GroceryItemEntity): Int
+
+    @Query("DELETE FROM grocery_items WHERE skuId = :skuId")
+    suspend fun deleteGroceryItemBySku(skuId: String)
+
+    data class UpsertResult(
+        val inserted: Int,
+        val updated: Int,
+        val unchanged: Int,
+        val conflicts: Int
+    )
+
+    /**
+     * Upserts items using technicalArticleNumber as the natural key.
+     * Preserves the existing primary key so purchase log foreign keys remain valid.
+     */
+    @Transaction
+    suspend fun upsertAllAndCount(items: List<GroceryItemEntity>): UpsertResult {
+        var inserted = 0
+        var updated = 0
+        var unchanged = 0
+        var conflicts = 0
+
+        for (item in items) {
+            if (item.skuId.isBlank() || item.technicalArticleNumber.isBlank()) {
+                conflicts++
+                continue
+            }
+
+            val existingByTan = getGroceryItemByTechnicalArticleNumber(item.technicalArticleNumber)
+            if (existingByTan != null) {
+                val normalized = item.copy(skuId = existingByTan.skuId)
+                if (normalized == existingByTan) {
+                    unchanged++
+                } else {
+                    updateGroceryItem(normalized)
+                    updated++
+                }
+            } else {
+                val existingBySku = getGroceryItemBySku(item.skuId)
+                if (existingBySku != null) {
+                    // Incoming SKU already belongs to a different technical article number.
+                    conflicts++
+                } else {
+                    val rowId = insertGroceryItem(item)
+                    if (rowId == -1L) {
+                        conflicts++
+                    } else {
+                        inserted++
+                    }
+                }
+            }
+        }
+        return UpsertResult(inserted, updated, unchanged, conflicts)
+    }
+}

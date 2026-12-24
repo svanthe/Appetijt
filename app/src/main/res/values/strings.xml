@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Appetijt</string>
+    <string name="grocery_login_title">Connect account</string>
+    <string name="grocery_login_subtitle">Sign in to your grocery account. You will return to Appetijt automatically once signed in.</string>
+    <string name="grocery_login_error">Could not load the grocery login page.</string>
+    <string name="grocery_login_storage_unavailable">Secure storage is unavailable, so your grocery session could not be saved.</string>
+    <string name="grocery_webview_unavailable">WebView is not available on this device.</string>
 </resources>

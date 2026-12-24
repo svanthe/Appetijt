@@ -1,0 +1,335 @@
+/*
+ * Appetijt: A local-first meal planning Android application.
+ * Copyright (C) 2026 Stefan Van Theemsche
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package com.svantheemsche.appetijt.data.ingestion
+
+import com.svantheemsche.appetijt.data.BuildConfig
+import com.svantheemsche.appetijt.data.auth.GroceryAuthManager
+import com.svantheemsche.appetijt.domain.model.GroceryItem
+import com.svantheemsche.appetijt.domain.model.SyncError
+import com.svantheemsche.appetijt.domain.model.SyncResult
+import com.svantheemsche.appetijt.domain.sync.GroceryJsonParser
+import com.svantheemsche.appetijt.domain.sync.GrocerySyncRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Cookie
+import okhttp3.Headers
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import timber.log.Timber
+import java.io.IOException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+interface GroceryIngestionService {
+    suspend fun ingestAll(placeId: String = DEFAULT_PLACE_ID): Result<SyncResult>
+    suspend fun ingestPage(
+        placeId: String = DEFAULT_PLACE_ID,
+        skip: Int,
+        size: Int = DEFAULT_PAGE_SIZE
+    ): Result<PageResult>
+
+    companion object {
+        const val DEFAULT_PLACE_ID = "924"
+        const val DEFAULT_PAGE_SIZE = 50
+    }
+}
+
+data class PageResult(
+    val products: List<GroceryItem>,
+    val totalFound: Int,
+    val productsReturned: Int,
+    val skipped: Int = 0
+)
+
+private data class HttpResponse(
+    val code: Int,
+    val body: String,
+    val setCookies: List<String>
+)
+
+class GroceryIngestionServiceImpl(
+    private val okHttpClient: OkHttpClient,
+    private val grocerySyncRepository: GrocerySyncRepository,
+    private val authManager: GroceryAuthManager,
+    private val apiKey: String = BuildConfig.GROCERY_API_KEY,
+    private val maxAttempts: Int = 3,
+    private val initialBackoffMillis: Long = 1000L,
+    private val searchUrl: String = SEARCH_URL,
+    private val maxPages: Int = MAX_PAGES
+) : GroceryIngestionService {
+
+    override suspend fun ingestAll(placeId: String): Result<SyncResult> {
+        var skip = 0
+        var inserted = 0
+        var updated = 0
+        var unchanged = 0
+        var conflicts = 0
+        var skipped = 0
+        var safetyCounter = 0
+        var traversalComplete = false
+
+        while (safetyCounter++ < maxPages) {
+            val pageResult = ingestPage(placeId, skip, GroceryIngestionService.DEFAULT_PAGE_SIZE)
+            if (pageResult.isFailure) {
+                return Result.failure(pageResult.exceptionOrNull() ?: SyncError.UnknownError("Failed to fetch page"))
+            }
+            val page = pageResult.getOrThrow()
+            if (page.productsReturned == 0) {
+                if (skip < page.totalFound) {
+                    return Result.failure(
+                        SyncError.IoError(
+                            "Grocery catalog ended early at $skip of ${page.totalFound} products"
+                        )
+                    )
+                }
+                traversalComplete = true
+                break
+            }
+
+            if (page.products.isNotEmpty()) {
+                val syncResult = try {
+                    grocerySyncRepository.upsertAll(page.products)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    return Result.failure(SyncError.DatabaseError("Failed to store grocery items: ${e.message}", e))
+                }
+
+                inserted += syncResult.inserted
+                updated += syncResult.updated
+                unchanged += syncResult.unchanged
+                conflicts += syncResult.conflicts
+            }
+            skipped += page.skipped
+            Timber.d(
+                "Ingested skip=$skip raw=${page.productsReturned} accepted=${page.products.size} " +
+                    "skipped=${page.skipped} totalFound=${page.totalFound}"
+            )
+
+            skip += page.productsReturned
+            if (skip >= page.totalFound) {
+                traversalComplete = true
+                break
+            }
+        }
+
+        if (!traversalComplete) {
+            return Result.failure(
+                SyncError.IoError("Grocery catalog traversal stopped after $maxPages pages")
+            )
+        }
+
+        return Result.success(
+            SyncResult(
+                inserted = inserted,
+                updated = updated,
+                unchanged = unchanged,
+                conflicts = conflicts,
+                skipped = skipped
+            )
+        )
+    }
+
+    override suspend fun ingestPage(placeId: String, skip: Int, size: Int): Result<PageResult> {
+        val url = buildUrl(placeId, skip, size)
+        val bodyResult = fetchPage(url)
+        return bodyResult.fold(
+            onSuccess = { body ->
+                GroceryJsonParser.parsePage(body).fold(
+                    onSuccess = { page ->
+                        Result.success(
+                            PageResult(
+                                products = page.items,
+                                totalFound = page.productsFound,
+                                productsReturned = page.rawProductsReturned,
+                                skipped = page.skipped
+                            )
+                        )
+                    },
+                    onFailure = { error -> Result.failure(error) }
+                )
+            },
+            onFailure = { error -> Result.failure(error) }
+        )
+    }
+
+    private fun buildUrl(placeId: String, skip: Int, size: Int) =
+        searchUrl.toHttpUrl().newBuilder()
+            .addQueryParameter("placeId", placeId)
+            .addQueryParameter("size", size.toString())
+            .addQueryParameter("sort", "relevancy desc")
+            .addQueryParameter("isAvailable", "true")
+            .addQueryParameter("wineMatchRequired", "false")
+            .addQueryParameter("skip", skip.toString())
+            .addQueryParameter("userMostBought", "true")
+            .build()
+
+    private suspend fun buildHeaders(): Headers {
+        val builder = Headers.Builder()
+            .add("accept", "*/*")
+            .add("accept-language", "nl,en-GB;q=0.9,en;q=0.8")
+            .add("origin", "https://www.colruyt.be")
+            .add("referer", "https://www.colruyt.be/")
+            .add("user-agent", USER_AGENT)
+        if (apiKey.isNotBlank()) {
+            builder.add("x-cg-apikey", apiKey)
+        }
+        authManager.getCookies()?.takeIf { it.isNotBlank() }?.let { cookies ->
+            builder.add("cookie", cookies)
+        }
+        return builder.build()
+    }
+
+    private suspend fun fetchPage(url: HttpUrl): Result<String> {
+        val request = Request.Builder()
+            .url(url)
+            .headers(buildHeaders())
+            .get()
+            .build()
+
+        var lastError: IOException? = null
+        for (attempt in 0 until maxAttempts) {
+            try {
+                val response = executeCall(okHttpClient.newCall(request))
+                val code = response.code
+                when {
+                    code in 200..299 -> {
+                        applySetCookies(url, response.setCookies)
+                        return Result.success(response.body)
+                    }
+                    isAuthResponseCode(code) -> {
+                        val detail = "HTTP $code authentication failure"
+                        if (apiKey.isNotBlank()) {
+                            authManager.clearCookies()
+                            return Result.failure(SyncError.AuthError(detail))
+                        }
+                        return Result.failure(
+                            SyncError.IoError("$detail: grocery API key is not configured")
+                        )
+                    }
+                    code in 500..599 && attempt < maxAttempts - 1 -> delay(backoffMillis(attempt))
+                    else -> return Result.failure(
+                        SyncError.IoError("API error: $code - ${response.body.take(512)}")
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                lastError = e
+                if (attempt < maxAttempts - 1) {
+                    delay(backoffMillis(attempt))
+                } else {
+                    return Result.failure(SyncError.IoError("Network error: ${e.message}", e))
+                }
+            }
+        }
+        return Result.failure(SyncError.IoError("Network error: ${lastError?.message}", lastError))
+    }
+
+    private fun isAuthResponseCode(code: Int): Boolean =
+        code == 401 || code == 403 || code in 300..399
+
+    private suspend fun applySetCookies(url: HttpUrl, setCookieHeaders: List<String>) {
+        if (setCookieHeaders.isEmpty()) return
+        val cookiesByName = linkedMapOf<String, String>()
+        authManager.getCookies()?.split(';')?.forEach { part ->
+            val trimmed = part.trim()
+            val equalsIndex = trimmed.indexOf('=')
+            if (equalsIndex > 0) {
+                cookiesByName[trimmed.substring(0, equalsIndex).trim()] = trimmed
+            }
+        }
+        var changed = false
+        val now = System.currentTimeMillis()
+        for (header in setCookieHeaders) {
+            val cookie = Cookie.parse(url, header) ?: continue
+            if (cookie.expiresAt <= now) {
+                cookiesByName.remove(cookie.name)
+            } else {
+                cookiesByName[cookie.name] = "${cookie.name}=${cookie.value}"
+            }
+            changed = true
+        }
+        if (!changed) return
+        val merged = cookiesByName.values.joinToString("; ")
+        if (merged.isBlank()) {
+            authManager.clearCookies()
+        } else {
+            authManager.saveCookies(merged)
+        }
+    }
+
+    private suspend fun executeCall(call: Call): HttpResponse =
+        suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) {
+                        continuation.resumeWithException(e)
+                    }
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    try {
+                        val result = response.use {
+                            val code = it.code
+                            // Do not consume auth-failure bodies: a truncated body must not
+                            // turn an auth failure into a network error/retry.
+                            val body = if (isAuthResponseCode(code)) "" else it.body?.string() ?: ""
+                            HttpResponse(
+                                code = code,
+                                body = body,
+                                setCookies = it.headers("Set-Cookie")
+                            )
+                        }
+                        if (continuation.isActive) {
+                            continuation.resume(result)
+                        }
+                    } catch (e: IOException) {
+                        if (continuation.isActive) {
+                            continuation.resumeWithException(e)
+                        }
+                    } catch (e: Exception) {
+                        if (continuation.isActive) {
+                            continuation.resumeWithException(e)
+                        }
+                    }
+                }
+            })
+        }
+
+    private fun backoffMillis(attempt: Int): Long =
+        (initialBackoffMillis shl attempt).coerceAtMost(MAX_BACKOFF_MILLIS)
+
+    companion object {
+        internal const val SEARCH_URL =
+            "https://apip.colruyt.be/gateway/emec.colruyt.protected.bffsvc/cg/nl/api/product-search-prs"
+        private const val USER_AGENT =
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36"
+        private const val MAX_BACKOFF_MILLIS = 30_000L
+        private const val MAX_PAGES = 10_000
+    }
+}

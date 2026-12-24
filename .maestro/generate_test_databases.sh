@@ -92,9 +92,9 @@ echo "Created import_complete.db"
 
 # Import fixtures only; export targets are created by the app under test.
 
-# 7. Wrong user_version (should be 1, not 2)
+# 7. Wrong user_version (unsupported version; current schema is v2)
 create_base_db "$OUTPUT_DIR/import_wrong_version.db"
-sqlite3 "$OUTPUT_DIR/import_wrong_version.db" "PRAGMA user_version = 2;"
+sqlite3 "$OUTPUT_DIR/import_wrong_version.db" "PRAGMA user_version = 99;"
 echo "Created import_wrong_version.db"
 
 # 8. Missing required tables (only room_master_table)
