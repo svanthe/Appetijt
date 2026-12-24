@@ -228,8 +228,8 @@ verify_export() {
     return 1
   fi
   sqlite3 "$tmpfile" "PRAGMA integrity_check;" | grep -q "^ok$" || { echo "ERROR: integrity_check failed" >&2; rm -f "$tmpfile"; return 1; }
-  sqlite3 "$tmpfile" "PRAGMA user_version;" | grep -q "^1$" || { echo "ERROR: user_version != 1" >&2; rm -f "$tmpfile"; return 1; }
-  sqlite3 "$tmpfile" "SELECT identity_hash FROM room_master_table WHERE id = 42;" | grep -q "^e862937afb3e3cefd658a492cfbf1513$" || { echo "ERROR: identity_hash mismatch" >&2; rm -f "$tmpfile"; return 1; }
+  sqlite3 "$tmpfile" "PRAGMA user_version;" | grep -q "^2$" || { echo "ERROR: user_version != 2" >&2; rm -f "$tmpfile"; return 1; }
+  sqlite3 "$tmpfile" "SELECT identity_hash FROM room_master_table WHERE id = 42;" | grep -q "^e665ba02c8df1da112737035e3c9190b$" || { echo "ERROR: identity_hash mismatch" >&2; rm -f "$tmpfile"; return 1; }
   sqlite3 "$tmpfile" "SELECT name FROM sqlite_master WHERE type='table' AND name='recipes';" | grep -q "^recipes$" || { echo "ERROR: recipes table missing" >&2; rm -f "$tmpfile"; return 1; }
   sqlite3 "$tmpfile" "SELECT name FROM sqlite_master WHERE type='table' AND name='meal_plan';" | grep -q "^meal_plan$" || { echo "ERROR: meal_plan table missing" >&2; rm -f "$tmpfile"; return 1; }
   echo "Export verification passed for $filename"

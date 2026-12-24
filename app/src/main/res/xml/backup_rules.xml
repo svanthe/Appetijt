@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- EncryptedSharedPreferences cannot be decrypted after restoring to another device. -->
+    <exclude domain="sharedpref" path="catalog_auth.xml" />
+    <!-- Never back up WebView cookie/storage data for the login flow. -->
+    <exclude domain="root" path="app_webview" />
+</full-backup-content>

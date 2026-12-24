@@ -19,27 +19,48 @@
 package com.svantheemsche.appetijt.data.local
 
 import androidx.room.Database
+import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.svantheemsche.appetijt.data.local.converter.DateConverters
+import com.svantheemsche.appetijt.data.local.dao.GroceryItemDao
 import com.svantheemsche.appetijt.data.local.dao.MealEntryDao
+import com.svantheemsche.appetijt.data.local.dao.PurchaseLogDao
 import com.svantheemsche.appetijt.data.local.dao.RecipeDao
+import com.svantheemsche.appetijt.data.local.entity.GroceryItemEntity
 import com.svantheemsche.appetijt.data.local.entity.MealEntryEntity
+import com.svantheemsche.appetijt.data.local.entity.PurchaseLogEntity
 import com.svantheemsche.appetijt.data.local.entity.RecipeEntity
 
 @Database(
-    entities = [RecipeEntity::class, MealEntryEntity::class],
-    version = 1,
+    entities = [
+        RecipeEntity::class,
+        MealEntryEntity::class,
+        GroceryItemEntity::class,
+        PurchaseLogEntity::class
+    ],
+    version = AppetijtDatabase.DATABASE_VERSION,
     exportSchema = false
 )
 @TypeConverters(DateConverters::class)
 abstract class AppetijtDatabase : RoomDatabase() {
     abstract fun recipeDao(): RecipeDao
     abstract fun mealEntryDao(): MealEntryDao
+    abstract fun groceryItemDao(): GroceryItemDao
+    abstract fun purchaseLogDao(): PurchaseLogDao
 
     companion object {
+        const val DATABASE_VERSION = 2
+
+        /**
+         * Room identity hash of the v1 schema, required for restoring old backups.
+         * Verified against the room_master_table hash emitted by the generated v1
+         * AppetijtDatabase_Impl.
+         */
+        const val V1_IDENTITY_HASH = "e862937afb3e3cefd658a492cfbf1513"
+
         @Volatile
         private var INSTANCE: AppetijtDatabase? = null
 
@@ -47,6 +68,49 @@ abstract class AppetijtDatabase : RoomDatabase() {
         fun clearInstance() {
             INSTANCE?.close()
             INSTANCE = null
+        }
+
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `grocery_items` (
+                        `skuId` TEXT NOT NULL,
+                        `technicalArticleNumber` TEXT NOT NULL,
+                        `nameShort` TEXT NOT NULL,
+                        `mainCategory` TEXT NOT NULL,
+                        `unitOfMeasure` TEXT NOT NULL,
+                        `standardUnitSize` REAL NOT NULL,
+                        `providerProductId` TEXT,
+                        PRIMARY KEY(`skuId`)
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_grocery_items_technicalArticleNumber` " +
+                        "ON `grocery_items` (`technicalArticleNumber`)"
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_grocery_items_mainCategory` " +
+                        "ON `grocery_items` (`mainCategory`)"
+                )
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `purchase_log` (
+                        `transactionId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `groceryIdFk` TEXT NOT NULL,
+                        `quantityPurchased` REAL NOT NULL,
+                        `effectivePricePerUom` REAL NOT NULL,
+                        FOREIGN KEY(`groceryIdFk`) REFERENCES `grocery_items`(`skuId`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_purchase_log_groceryIdFk` " +
+                        "ON `purchase_log` (`groceryIdFk`)"
+                )
+            }
         }
 
         // Migration from v2 to v1 (downgrade) - drops tables added in v2
@@ -57,15 +121,19 @@ abstract class AppetijtDatabase : RoomDatabase() {
             }
         }
 
+        internal fun buildDatabase(context: android.content.Context, name: String): AppetijtDatabase {
+            return Room.databaseBuilder(
+                context,
+                AppetijtDatabase::class.java,
+                name
+            )
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_1)
+                .build()
+        }
+
         fun getDatabase(context: android.content.Context): AppetijtDatabase {
             return INSTANCE ?: synchronized(this) {
-                val instance = androidx.room.Room.databaseBuilder(
-                    context.applicationContext,
-                    AppetijtDatabase::class.java,
-                    "appetijt_database"
-                )
-                    .addMigrations(MIGRATION_2_1)
-                    .build()
+                val instance = buildDatabase(context.applicationContext, "appetijt_database")
                 INSTANCE = instance
                 instance
             }

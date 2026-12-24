@@ -37,12 +37,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -53,11 +56,14 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,8 +71,9 @@ import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.testTag
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,6 +90,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.svantheemsche.appetijt.domain.model.Recipe
+import com.svantheemsche.appetijt.domain.model.SyncResult
 import com.svantheemsche.appetijt.ui.components.RecipeCard
 import com.svantheemsche.appetijt.ui.components.RecipeLibraryDialog
 import timber.log.Timber
@@ -93,15 +101,29 @@ import java.util.Locale
 @Composable
 fun WeekMenuScreen(
     viewModel: MainViewModel,
-    onExport: () -> Unit = {},
-    onImport: () -> Unit = {}
+    onExport: () -> Unit,
+    onImport: () -> Unit,
+    onImportGrocery: () -> Unit,
+    onConnectCatalog: () -> Unit
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val plannedDates by viewModel.getPlannedDatesFlow().collectAsState(initial = emptySet())
     var showAddDialog by remember { mutableStateOf(false) }
     var showLibraryDialog by remember { mutableStateOf(false) }
+    var showSettingsDialog by remember { mutableStateOf(false) }
     var recipeToMove by remember { mutableStateOf<Recipe?>(null) }
     val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.snackbarId) {
+        val message = state.snackbarMessage ?: return@LaunchedEffect
+        val messageId = state.snackbarId
+        try {
+            snackbarHostState.showSnackbar(message)
+        } finally {
+            viewModel.clearSnackbarMessage(message, messageId)
+        }
+    }
 
     val monthYearFormatter = remember { 
         DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()) 
@@ -155,6 +177,17 @@ fun WeekMenuScreen(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.width(8.dp))
+                        IconButton(
+                            onClick = { showSettingsDialog = true },
+                            modifier = Modifier.testTag("settings_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Settings,
+                                contentDescription = "Settings",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
                         OverflowMenu(
                             onExport = onExport,
                             onImport = onImport
@@ -202,6 +235,7 @@ fun WeekMenuScreen(
                 }
             }
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { showAddDialog = true },
@@ -279,6 +313,34 @@ fun WeekMenuScreen(
                 showLibraryDialog = false
             },
             onDismiss = { showLibraryDialog = false }
+        )
+    }
+
+    if (showSettingsDialog) {
+        SettingsDialog(
+            isCatalogConnected = state.isCatalogConnected,
+            isGrocerySyncing = state.isGrocerySyncing,
+            lastSyncResult = state.lastSyncResult,
+            lastSyncError = state.lastSyncError,
+            onConnectCatalog = {
+                showSettingsDialog = false
+                onConnectCatalog()
+            },
+            onDisconnectCatalog = { viewModel.disconnectCatalog() },
+            onSyncCatalog = { viewModel.syncCatalog() },
+            onImportGrocery = {
+                showSettingsDialog = false
+                onImportGrocery()
+            },
+            onExport = {
+                showSettingsDialog = false
+                onExport()
+            },
+            onImport = {
+                showSettingsDialog = false
+                onImport()
+            },
+            onDismiss = { showSettingsDialog = false }
         )
     }
 }
@@ -425,6 +487,196 @@ fun WeekDaySelector(
             }
         }
     }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun SettingsDialog(
+    isCatalogConnected: Boolean,
+    isGrocerySyncing: Boolean,
+    lastSyncResult: SyncResult?,
+    lastSyncError: String? = null,
+    onConnectCatalog: () -> Unit,
+    onDisconnectCatalog: () -> Unit = {},
+    onSyncCatalog: () -> Unit,
+    onImportGrocery: () -> Unit,
+    onExport: () -> Unit,
+    onImport: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.semantics { testTagsAsResourceId = true },
+        title = { Text("Settings", modifier = Modifier.testTag("settings_dialog_title")) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 4.dp)
+            ) {
+                Text("Grocery Account", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.padding(vertical = 4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isCatalogConnected) "Connected" else "Not connected",
+                            modifier = Modifier.testTag("catalog_status"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = if (isCatalogConnected) {
+                                "Grocery session saved on this device."
+                            } else {
+                                "Sign in to sync your Grocery Account catalog."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    TextButton(
+                        onClick = onConnectCatalog,
+                        enabled = !isGrocerySyncing,
+                        modifier = Modifier.testTag("connect_catalog_button")
+                    ) {
+                        Text(if (isCatalogConnected) "Reconnect" else "Connect account")
+                    }
+                }
+                if (isCatalogConnected) {
+                    TextButton(
+                        onClick = onDisconnectCatalog,
+                        enabled = !isGrocerySyncing,
+                        modifier = Modifier.testTag("disconnect_catalog_button")
+                    ) {
+                        Text("Disconnect account")
+                    }
+                }
+                Spacer(modifier = Modifier.padding(vertical = 4.dp))
+                Button(
+                    onClick = onSyncCatalog,
+                    enabled = isCatalogConnected && !isGrocerySyncing,
+                    modifier = Modifier.testTag("sync_catalog_button")
+                ) {
+                    if (isGrocerySyncing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.CloudDownload,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Text(if (isGrocerySyncing) "Syncing..." else "Sync catalog")
+                }
+
+                lastSyncError?.let { error ->
+                    Spacer(modifier = Modifier.padding(vertical = 4.dp))
+                    Text(
+                        text = error,
+                        modifier = Modifier.testTag("last_sync_error"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
+                lastSyncResult?.let { result ->
+                    Spacer(modifier = Modifier.padding(vertical = 4.dp))
+                    Text(
+                        text = "Last sync: ${result.inserted} new, ${result.updated} updated, " +
+                            "${result.unchanged} unchanged, ${result.conflicts} conflicts",
+                        modifier = Modifier.testTag("last_sync_result"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Spacer(modifier = Modifier.padding(vertical = 8.dp))
+                HorizontalDivider()
+                Spacer(modifier = Modifier.padding(vertical = 8.dp))
+
+                Text("Grocery Data", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = "Import a grocery product catalog JSON file to refresh the local grocery catalog.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.padding(vertical = 4.dp))
+                Button(
+                    onClick = onImportGrocery,
+                    enabled = !isGrocerySyncing,
+                    modifier = Modifier.testTag("import_grocery_button")
+                ) {
+                    Text("Import Grocery Data")
+                }
+
+                Spacer(modifier = Modifier.padding(vertical = 8.dp))
+                HorizontalDivider()
+                Spacer(modifier = Modifier.padding(vertical = 8.dp))
+
+                Text("Data Management", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.padding(vertical = 4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Export Database", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Backup your meal plans, recipes, grocery catalog, and purchase data",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Button(
+                        onClick = onExport,
+                        modifier = Modifier.testTag("settings_export_button")
+                    ) {
+                        Text("Export")
+                    }
+                }
+                Spacer(modifier = Modifier.padding(vertical = 4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Import Database", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Restore from a backup",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Button(
+                        onClick = onImport,
+                        modifier = Modifier.testTag("settings_import_button")
+                    ) {
+                        Text("Import")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("settings_close_button")
+            ) {
+                Text("Close")
+            }
+        }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

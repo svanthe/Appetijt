@@ -5,7 +5,7 @@ Appetijt is a privacy-focused, local-first Android application designed to help 
 ## Core Features
 
 -   **'t Archief (The Archive)**: A searchable culinary library of every recipe you've ever planned. Easily browse your history and clone recipes back onto your current weekly schedule.
--   **Seamless Ingestion**: Share a recipe link from any app (Colruyt XTRA, Dagelijkse Kost, Njam, HelloFresh, etc.) directly to Appetijt.
+-   **Seamless Ingestion**: Share a recipe link from any app (grocery catalog apps, Dagelijkse Kost, Njam, HelloFresh, etc.) directly to Appetijt.
 -   **Automated Scraping & Sanitization**: Automatically extracts titles and thumbnails from shared URLs with OWASP-aligned HTML sanitization to prevent XSS.
 -   **Privacy First**: All data is stored locally in a Room database. No accounts, no cloud, no tracking.
 -   **Modern Interaction**: Manage your week with intuitive swipe-to-dismiss actions and "Quick-Shift" dialogs to move meals between days instantly.
@@ -114,6 +114,15 @@ To run the full suite with coverage:
 ```bash
 ./gradlew assembleDebug
 ```
+
+### Grocery Account Sync (Optional)
+Grocery catalog sync uses the configured grocery provider's product search API and requires an `x-cg-apikey` header value. Configure it in `local.properties` (not committed) or via an environment variable:
+
+```properties
+groceryApiKey=your-key-here
+```
+
+or `GROCERY_API_KEY=your-key-here`. Then use **Settings → Connect account** to sign in through the provider's own WebView login (including 2FA). The resulting catalog session cookie string (which includes `clpbff_session`) is stored encrypted with `EncryptedSharedPreferences`; the WebView cookie jar is cleared after capture so cookies are not retained separately by WebView, and no provider credentials are stored by Appetijt. You can also import a grocery product JSON file manually from Settings.
 
 ## License
 

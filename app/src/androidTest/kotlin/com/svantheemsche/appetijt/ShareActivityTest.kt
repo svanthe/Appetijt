@@ -47,7 +47,13 @@ class ShareActivityTest {
         val viewModelField = MainActivity::class.java.getDeclaredField("mainViewModel")
         viewModelField.isAccessible = true
         val viewModel = viewModelField.get(activity) as MainViewModel
-        viewModel.updateDependencies(mockRepository, activity.databaseExporter)
+        viewModel.updateDependencies(
+            repository = mockRepository,
+            databaseExporter = activity.databaseExporter,
+            grocerySyncRepository = null,
+            groceryIngestionService = null,
+            authManager = null
+        )
     }
 
     private fun invokeHandleShareIntent(activity: MainActivity, intent: Intent) {

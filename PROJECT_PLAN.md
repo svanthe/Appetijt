@@ -1,4 +1,4 @@
-# Appetijt — Project Plan (Revised 2026-12-10)
+# Appetijt — Project Plan (Revised 2026-12-24)
 
 ## Current State Summary
 
@@ -8,11 +8,17 @@
 - **Move Recipe Bug** — Fixed `selectDay(toDate)` + `loadWeekState()`, added `recipeExistsOnDate` check
 - **Maestro/QA Fixes** (PR #3) — All CodeRabbit findings addressed
 
+### 🚧 IN REVIEW
+- **Phase 2: Grocery Foundation** — PR #31 on `feature/phase2-grocery-xtra-auth`
+  - Unit/UI tests (`domain`, `data`, `ui`, `app`), `assembleDebug`, and AndroidTest compilation passing.
+  - Local fresh CodeRabbit review: 0 findings.
+  - Live device smoke test passed 2026-12-24: WebView login with 2FA, encrypted session persistence across relaunch, initial catalog sync (231 products), and repeat sync (231 unchanged).
+
 ### ✅ Phase 1.2: Import/Restore — **COMPLETED**
 **Implemented** — `DatabaseExporter.importFromUri(uri)`:
 - Validates database integrity (PRAGMA integrity_check)
 - Validates Appetijt schema (recipes, meal_plan tables)
-- Validates Room compatibility (user_version = 1, identity_hash from room_master_table)
+- Validates Room compatibility (current schema v2, plus legacy v1 backups via `V1_IDENTITY_HASH` + `MIGRATION_1_2`)
 - Validates complete column structure (recipes, meal_plan tables)
 - All validation happens BEFORE closing original database
 - Atomic file replacement with proper recovery on failure
@@ -38,100 +44,65 @@
 
 ---
 
-## ❌ Phase 2: Minimal Grocery Storage (Frequency Tracking) — **NOT STARTED**
+## ✅ Phase 2: Minimal Grocery Storage (Frequency Tracking) — **COMPLETED & LIVE-VERIFIED (2026-12-24)**
 
-### 2.1 Data Model — NOT STARTED
+### 2.1 Data Model — COMPLETED
 | Entity | Fields |
 |--------|--------|
-| `GroceryItemEntity` | skuId (PK), technicalArticleNumber (UNIQUE), nameShort, mainCategory, unitOfMeasure, standardUnitSize, xtraProductId |
+| `GroceryItemEntity` | skuId (PK), technicalArticleNumber (UNIQUE), nameShort, mainCategory, unitOfMeasure, standardUnitSize, providerProductId |
 | `PurchaseLogEntity` | transactionId (PK), groceryIdFk (FK CASCADE), quantityPurchased, effectivePricePerUom |
 
-### 2.2 DAOs + Repository — NOT STARTED
+- Room database bumped to v2 with `MIGRATION_1_2` (creates both tables + indices) and `MIGRATION_2_1` downgrade retained.
+- `DatabaseExporter` accepts current v2 backups and legacy v1 backups (validated with `V1_IDENTITY_HASH`); Room migrates v1 on open.
+
+### 2.2 DAOs + Repository — COMPLETED
 - `GroceryItemDao` / `PurchaseLogDao` — CRUD + frequency aggregates (`totalPurchases`, `totalQuantity`, `avgPricePerUom`, `lastPricePerUom`)
-- `GrocerySyncRepository` — upsert on `technicalArticleNumber`, returns `SyncResult(inserted, updated, unchanged, conflicts)`
+- `GrocerySyncRepository` — conflict-aware upsert on `technicalArticleNumber` preserving `skuId`, returns `SyncResult(inserted, updated, unchanged, conflicts, skipped)`
 
-### 2.4a Manual JSON Import (File Picker) — NOT STARTED
-- `ColruytJsonParser` — parses nested `products` array from Colruyt API
-- `GrocerySyncRepository` — upsert on `technicalArticleNumber`
-- Settings UI: Gear → SettingsDialog → "Import Grocery Data" (OpenDocument + application/json)
-- Snackbar feedback with counts (inserted/updated/unchanged)
+### 2.4a Manual JSON Import (File Picker) — COMPLETED
+- `GroceryJsonParser` — parses nested `products` array and `productsFound`; skips malformed product entries individually while preserving the raw remote page count; handles `content` values like `600g`, `±1,5 L`, `6x1L`
+- `GrocerySyncRepositoryImpl` — JSON string / URI import with 10 MB input cap and cancellable bounded URI reads
+- Settings UI: Gear → SettingsDialog → "Import Grocery Data" (OpenDocument + `application/json` / `text/plain`)
+- Snackbar feedback with inserted/updated/unchanged/conflict/skipped counts
 
-### 2.4b Colruyt API Ingestion Service — NOT STARTED
-- `ColruytIngestionService` + impl — pagination `size=50`, `skip=0..productsFound`
-- Headers matching Colruyt API (accept, x-cg-apikey, user-agent, etc.)
-- `NetworkModule` — OkHttpClient (timeouts, logging)
-- Parser maps `ColruytProduct` → `GroceryItem` (inlined, no cross-module deps)
+### 2.4b Grocery Catalog Ingestion Service — COMPLETED
+- `GroceryIngestionService` + impl — pagination `size=50`, `skip` advancing by raw returned products until `productsFound`; incomplete traversal fails instead of silently stopping
+- Provider headers (`accept`, `accept-language`, `origin`, `referer`, `user-agent`, `x-cg-apikey`, `cookie`)
+- `NetworkModule` — OkHttpClient (30s connect/read/write, 60s call timeout, redirects disabled to avoid leaking headers, BASIC logging so headers/cookies are never logged)
+- API key configured via `local.properties` (`groceryApiKey=...`) or `GROCERY_API_KEY` env var; empty by default; `local.properties` is ignored and untracked
+- `Set-Cookie` rotation/expiry is merged into the stored cookie string; retries 5xx/network errors with exponential backoff; 401/403/3xx clears stored cookies (when API key is configured) and returns `SyncError.AuthError`; cancellation cancels the in-flight HTTP call
+
+### 2.4c WebView Login Flow — COMPLETED
+- `GroceryAuthManager` / `GroceryAuthManagerImpl` — EncryptedSharedPreferences (`catalog_auth` / `catalog_session_cookies`), sanitizes cookie string, validates `clpbff_session`, clears on logout/401. Encryption failure fails closed (no plaintext fallback).
+- `GroceryLoginActivity` — WebView login on the provider site, captures `clpbff_session` from `CookieManager.getCookie()` for the catalog API URL (with path-scoped catalog fallbacks), clears jar before login and after capture, handles back/rotation/errors, returns `RESULT_OK`.
+- Settings UI — connection status ("Connected"/"Not connected"), "Connect account"/"Reconnect", "Sync catalog", last sync summary, import grocery JSON, export/import DB.
+- `MainActivity` — wires login ActivityResult launcher, JSON file picker and grocery repositories; reinitializes grocery dependencies after DB import.
+- 401 during sync → cookies cleared, status refreshed, snackbar prompts user to reconnect in Settings.
+- Database import cancels and joins any active grocery import/sync before replacing Room, and stale grocery dependencies are cleared on update.
+
+### 2.4d Backup & Security Hardening — COMPLETED
+- `DatabaseExporter` strictly validates v2 grocery tables (columns, indexes/uniqueness, foreign keys, `PRAGMA foreign_key_check`) while legacy v1 backups still restore through Room `MIGRATION_1_2`.
+- Android backup rules exclude `catalog_auth.xml` and `app_webview`, keeping encrypted session cookies and WebView state out of device backups.
+- `local.properties` (including `groceryApiKey`) is ignored and untracked; a missing key builds with an empty default and produces a clear configuration error at sync time.
 
 ---
 
-## 🔄 NEXT: Phase 2.4c — WebView Login Flow (User-Friendly Cookie Management)
+## 🔎 Open-Source Grocery Catalog Prior Art (Researched 2026-12-22)
 
-### Problem
-- Colruyt API requires authenticated session (Cookie header with `clpbff_session`)
-- Session lasts ~2 months
-- Manual cookie copy/paste is not user-friendly
+No Android/Kotlin library directly implements this grocery catalog sync, but several open-source projects document the same provider BFF API patterns:
 
-### Solution: WebView-Based Login
+- Session cookie `clpbff_session` (lifetime ~2 months, no refresh token) plus a static `x-cg-apikey` header; product search supports `searchTerm`, `placeId`, `size`, `skip`; full catalogue endpoint returns `{productsFound, productsReturned, productsAvailable, products[]}`.
+- Product fields commonly include `technicalArticleNumber`, `name`, `LongName`, `brand`, `content`, `price.basicPrice`, `inPromo`, `fullImage`, `thumbNail`, `isAvailable`.
+- Login redirects to an identity provider with SMS 2FA (not automatable); expired sessions may return HTTP 500 instead of 401, and some endpoints sit behind Imperva `reese84` / HTTP 456 bot protection.
+- Static `x-cg-apikey` values and default place IDs differ between clients.
 
-```
-Settings → "Connect Colruyt" → WebView (https://www.colruyt.be)
-                                    ↓
-                              User logs in (2FA, etc.)
-                                    ↓
-                        WebViewClient.onPageFinished → CookieManager.getCookie()
-                                    ↓
-                    EncryptedSharedPreferences.store("colruyt_cookies", cookies)
-                                    ↓
-                    ColruytIngestionService reads cookies for API calls
-                                    ↓
-                    On 401/expired → prompt re-login
-```
+Implications for Appetijt: the WebView flow is the right approach for SMS 2FA; keep the `clpbff_session` cookie encrypted and never store credentials; treat HTTP 500/456/anti-bot pages as transient/session errors in future hardening; expose `placeId` in settings if store-specific availability becomes important.
 
-### Components to Build
+---
 
-| Component | Location | Description |
-|-----------|----------|-------------|
-| `ColruytAuthManager` | `data/auth/ColruytAuthManager.kt` | Save/load/clear cookies from EncryptedSharedPreferences |
-| `ColruytLoginActivity` | `app/.../ColruytLoginActivity.kt` | WebView with login flow, cookie extraction |
-| Settings UI update | `ui/weekmenu/WeekMenuScreen.kt` | "Connect Colruyt" button + connection status |
-| `ColruytIngestionService` update | `data/ingestion/ColruytIngestionService.kt` | Inject cookies from `ColruytAuthManager` |
+## 🔄 NEXT: Phase 2.5 — Category Normalizer
 
-### Cookie Storage
-```kotlin
-// EncryptedSharedPreferences (already used in MainActivity for theme)
-val prefs = EncryptedSharedPreferences.create(...)
-prefs.edit().putString("colruyt_session_cookies", cookieString).apply()
-val cookies = prefs.getString("colruyt_session_cookies", "")
-```
-
-### WebView Login Detection
-```kotlin
-webView.webViewClient = object : WebViewClient() {
-    override fun onPageFinished(view: WebView, url: String) {
-        val cookies = CookieManager.getInstance().getCookie("https://www.colruyt.be")
-        if (cookies != null && cookies.contains("clpbff_session")) {
-            authManager.saveCookies(cookies)
-            finish() // Close WebView, return to app
-        }
-    }
-}
-```
-
-### Sync Integration
-```kotlin
-// In ColruytIngestionServiceImpl.ingestPage()
-private fun buildHeaders(): Headers {
-    val headers = Headers.Builder()
-        // ... existing headers
-        .add("cookie", authManager.getCookies() ?: "") // Add stored cookies
-        .build()
-    return headers
-}
-```
-
-### Error Handling
-- 401 Unauthorized → clear cookies, prompt re-login
-- Network errors → exponential backoff retry
+Normalize provider `topCategoryName` paths (e.g. `Bereidingen/Charcuterie/Vis/Veggie`) into stable app categories, then build the Recipe→Grocery matcher (Phase 2.6/3).
 
 ---
 
@@ -142,38 +113,39 @@ private fun buildHeaders(): Headers {
 | 2.5 | Category Normalizer | Not Started |
 | 2.6 | Recipe→Grocery Matcher | Not Started |
 | 3 | Recipe→Grocery Matcher (full pipeline) | Not Started |
-| 4 | Xtra Bridge (Playwright) | Not Started |
+| 4 | Grocery List Bridge (Playwright) | Not Started |
 
 ---
 
-## 📁 KEY FILES (Current & Planned)
+## 📁 KEY FILES
 
 | File | Purpose |
 |------|---------|
-| `data/ingestion/ColruytIngestionService.kt` | API pagination + parser |
+| `data/ingestion/GroceryIngestionService.kt` | API pagination + parser + cookie/401/backoff handling |
 | `data/di/NetworkModule.kt` | OkHttpClient config |
-| `data/sync/ColruytJsonParser.kt` | Domain parser (reference) |
-| `domain/model/GroceryItem.kt` | SyncResult, SyncError |
+| `data/auth/GroceryAuthManager.kt` | EncryptedSharedPreferences cookie store |
+| `app/.../GroceryLoginActivity.kt` | WebView login + cookie capture |
+| `domain/sync/GroceryJsonParser.kt` | Domain parser (`products` / `productsFound` / content units) |
+| `domain/model/GroceryItem.kt` | GroceryItem, SyncResult, SyncError |
 | `data/repository/GrocerySyncRepositoryImpl.kt` | Upsert logic |
-| `ui/weekmenu/WeekMenuScreen.kt` | SettingsDialog with import button |
-| `ui/weekmenu/MainViewModel.kt` | importGroceryData() |
-| `data/src/androidTest/assets/colruyt_test_data.json` | Test fixture |
+| `ui/weekmenu/WeekMenuScreen.kt` | SettingsDialog with grocery account + import UI |
+| `ui/weekmenu/MainViewModel.kt` | importGroceryData(), syncCatalog(), connection state |
+| `data/src/test/.../GroceryIngestionServiceTest.kt` | MockWebServer tests for pagination/auth/backoff |
+| `domain/src/test/.../GroceryJsonParserTest.kt` | Parser unit tests |
 
 ---
 
 ## 🚀 NEXT SESSION START
 
 ```bash
-# Start emulator (if not running)
-~/Library/Android/sdk/emulator/emulator -avd Pixel_9_Pro -gpu host &
-
 cd "/Volumes/Data 1/app-designs/mealplanner"
-./gradlew assembleDebug
-adb -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk
+
+# Ensure grocery API key is in ignored local.properties:
+# groceryApiKey=<x-cg-apikey>
+# (or export GROCERY_API_KEY=<x-cg-apikey>)
+
+./gradlew test assembleDebug
 ```
 
-Then implement:
-1. `ColruytAuthManager` (save/load cookies)
-2. `ColruytLoginActivity` (WebView login)
-4. Wire into Settings UI
-5. Test with real Colruyt credentials
+After PR #31 is merged, implement Phase 2.5 Category Normalizer and Phase 2.6 Recipe→Grocery Matcher.
+Phase 2 live validation is complete (2026-12-24); no further manual login/sync smoke test is required for this phase.

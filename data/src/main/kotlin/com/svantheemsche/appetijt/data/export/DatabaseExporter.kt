@@ -2,6 +2,8 @@ package com.svantheemsche.appetijt.data.export
 
 import android.content.ContentResolver
 import android.content.Context
+import android.content.ContextWrapper
+import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.os.Build
@@ -150,6 +152,7 @@ class DatabaseExporter(
 
                     // Validate the temp file is a valid SQLite database by opening it
                     // Do this BEFORE closing the original database so we can abort without side effects
+                    var needsLegacyMigration = false
                     SQLiteDatabase.openDatabase(tempDbFile!!.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
                         // Use rawQuery for PRAGMA integrity_check which returns rows
                         db.rawQuery("PRAGMA integrity_check", emptyArray<String>()).use { cursor ->
@@ -169,15 +172,32 @@ class DatabaseExporter(
                             }
                         }
 
-                        // Validate Room compatibility - check user_version matches expected version (1)
-                        db.rawQuery("PRAGMA user_version", emptyArray<String>()).use { cursor ->
+                        // Validate Room compatibility - accept the current version and the
+                        // legacy v1 schema (Room applies MIGRATION_1_2 after restore).
+                        val userVersion = db.rawQuery("PRAGMA user_version", emptyArray<String>()).use { cursor ->
                             if (cursor.moveToFirst()) {
-                                val userVersion = cursor.getInt(0)
-                                if (userVersion != 1) {
-                                    throw IllegalStateException("Database version mismatch: expected version 1, found $userVersion")
-                                }
+                                cursor.getInt(0)
                             } else {
                                 throw IllegalStateException("Failed to read database user_version")
+                            }
+                        }
+                        if (userVersion != AppetijtDatabase.DATABASE_VERSION && userVersion != 1) {
+                            throw IllegalStateException(
+                                "Database version mismatch: expected version ${AppetijtDatabase.DATABASE_VERSION}, found $userVersion"
+                            )
+                        }
+                        needsLegacyMigration = userVersion == 1
+
+                        // Triggers in a restored database could execute arbitrary writes on
+                        // later grocery imports/syncs, so reject them before replacing the DB.
+                        db.rawQuery(
+                            "SELECT name FROM sqlite_master WHERE type = 'trigger' LIMIT 1",
+                            emptyArray<String>()
+                        ).use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                throw IllegalStateException(
+                                    "Database schema validation failed: triggers are not allowed (found ${cursor.getString(0)})"
+                                )
                             }
                         }
 
@@ -206,22 +226,20 @@ class DatabaseExporter(
                             }
                         }
 
-                        // Validate Room compatibility - check user_version matches expected version (1)
-                        db.rawQuery("PRAGMA user_version", emptyArray<String>()).use { cursor ->
-                            if (cursor.moveToFirst()) {
-                                val userVersion = cursor.getInt(0)
-                                if (userVersion != 1) {
-                                    throw IllegalStateException("Database version mismatch: expected version 1, found $userVersion")
-                                }
-                            } else {
-                                throw IllegalStateException("Failed to read database user_version")
-                            }
+                        // v2 backups must include the grocery tables that Room expects at that
+                        // version. Legacy v1 backups omit them and are upgraded by MIGRATION_1_2.
+                        if (userVersion == AppetijtDatabase.DATABASE_VERSION) {
+                            validateGrocerySchema(db)
                         }
 
-                        // Validate Room schema compatibility by checking room_master_table identity_hash
-                        // Room stores the schema hash in room_master_table. We must verify the temp database
-                        // has the same schema hash as the current database to ensure Room compatibility.
-                        val expectedIdentityHash = getExpectedIdentityHash()
+                        // Validate Room schema compatibility by checking room_master_table identity_hash.
+                        // v2 backups must match the current schema; v1 backups must match the
+                        // known v1 schema hash so Room can safely apply MIGRATION_1_2 on open.
+                        val expectedIdentityHash = if (userVersion == 1) {
+                            AppetijtDatabase.V1_IDENTITY_HASH
+                        } else {
+                            getExpectedIdentityHash()
+                        }
                         db.rawQuery("SELECT identity_hash FROM room_master_table WHERE id = 42", emptyArray<String>()).use { cursor ->
                             if (!cursor.moveToFirst()) {
                                 throw IllegalStateException("Database schema validation failed: missing room_master_table")
@@ -231,6 +249,16 @@ class DatabaseExporter(
                                 throw IllegalStateException("Database schema validation failed: Room schema hash mismatch (expected: $expectedIdentityHash, found: $actualIdentityHash)")
                             }
                         }
+
+                        // integrity_check does not verify foreign-key consistency.
+                        db.rawQuery("PRAGMA foreign_key_check", emptyArray<String>()).use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                throw IllegalStateException("Database foreign key check failed")
+                            }
+                        }
+                    }
+                    if (needsLegacyMigration) {
+                        preflightLegacyMigration(tempDbFile)
                     }
                     Timber.d("Temporary database file validated (integrity, schema, columns, and version)")
 
@@ -295,6 +323,291 @@ class DatabaseExporter(
                 }
             }
         }
+
+    /**
+     * Opens the selected legacy backup with Room in an isolated path so MIGRATION_1_2
+     * and Room schema validation run before the live database is displaced. On success
+     * the temp file is already upgraded to the current schema.
+     */
+    private fun preflightLegacyMigration(tempDbFile: File) {
+        val preflightContext = object : ContextWrapper(context.applicationContext) {
+            override fun getDatabasePath(name: String): File = tempDbFile
+
+            override fun openOrCreateDatabase(
+                name: String,
+                mode: Int,
+                factory: SQLiteDatabase.CursorFactory?
+            ): SQLiteDatabase = openOrCreateDatabase(name, mode, factory, null)
+
+            override fun openOrCreateDatabase(
+                name: String,
+                mode: Int,
+                factory: SQLiteDatabase.CursorFactory?,
+                errorHandler: DatabaseErrorHandler?
+            ): SQLiteDatabase {
+                val db = SQLiteDatabase.openOrCreateDatabase(
+                    tempDbFile.absolutePath,
+                    factory,
+                    errorHandler
+                )
+                if (mode and Context.MODE_ENABLE_WRITE_AHEAD_LOGGING != 0) {
+                    db.enableWriteAheadLogging()
+                }
+                return db
+            }
+
+            override fun deleteDatabase(name: String): Boolean = tempDbFile.delete()
+        }
+        var preflightDb: AppetijtDatabase? = null
+        var migrationFailure: Exception? = null
+        var closeFailure: Exception? = null
+        try {
+            preflightDb = AppetijtDatabase.buildDatabase(preflightContext, dbFileName)
+            preflightDb.openHelper.writableDatabase
+            Timber.d("Legacy database migration preflight succeeded")
+        } catch (e: Exception) {
+            migrationFailure = e
+        } finally {
+            try {
+                preflightDb?.close()
+            } catch (e: Exception) {
+                closeFailure = e
+                Timber.w(e, "Failed to close legacy migration preflight database")
+            }
+        }
+        if (closeFailure != null) {
+            // Without a successful close, migration pages may exist only in the WAL.
+            // Abort the import before the live database can be replaced.
+            throw IllegalStateException(
+                "Failed to close legacy database migration preflight",
+                closeFailure
+            )
+        }
+        listOf("-wal", "-shm", "-journal").forEach { suffix ->
+            val sidecar = File(tempDbFile.path + suffix)
+            if (sidecar.exists() && !sidecar.delete()) {
+                Timber.w("Failed to delete preflight sidecar: ${sidecar.absolutePath}")
+            }
+        }
+        if (migrationFailure != null) {
+            throw IllegalStateException(
+                "Legacy database migration preflight failed",
+                migrationFailure
+            )
+        }
+    }
+
+    private data class ColumnSpec(
+        val name: String,
+        val type: String,
+        val notNull: Boolean,
+        val primaryKey: Boolean
+    )
+
+    private data class IndexSpec(
+        val name: String,
+        val unique: Boolean,
+        val columns: List<String>
+    )
+
+    private fun validateGrocerySchema(db: SQLiteDatabase) {
+        validateTableColumns(
+            db,
+            "grocery_items",
+            listOf(
+                ColumnSpec("skuId", "TEXT", notNull = true, primaryKey = true),
+                ColumnSpec("technicalArticleNumber", "TEXT", notNull = true, primaryKey = false),
+                ColumnSpec("nameShort", "TEXT", notNull = true, primaryKey = false),
+                ColumnSpec("mainCategory", "TEXT", notNull = true, primaryKey = false),
+                ColumnSpec("unitOfMeasure", "TEXT", notNull = true, primaryKey = false),
+                ColumnSpec("standardUnitSize", "REAL", notNull = true, primaryKey = false),
+                ColumnSpec("providerProductId", "TEXT", notNull = false, primaryKey = false)
+            )
+        )
+        validateTableColumns(
+            db,
+            "purchase_log",
+            listOf(
+                ColumnSpec("transactionId", "INTEGER", notNull = true, primaryKey = true),
+                ColumnSpec("groceryIdFk", "TEXT", notNull = true, primaryKey = false),
+                ColumnSpec("quantityPurchased", "REAL", notNull = true, primaryKey = false),
+                ColumnSpec("effectivePricePerUom", "REAL", notNull = true, primaryKey = false)
+            )
+        )
+        validateForeignKeys(db, "grocery_items", expected = emptyList())
+        validateForeignKeys(
+            db,
+            "purchase_log",
+            expected = listOf(
+                ForeignKeySpec(
+                    parentTable = "grocery_items",
+                    fromColumn = "groceryIdFk",
+                    toColumn = "skuId",
+                    onDelete = "CASCADE"
+                )
+            )
+        )
+        validateIndexes(
+            db,
+            "grocery_items",
+            listOf(
+                IndexSpec(
+                    name = "index_grocery_items_technicalArticleNumber",
+                    unique = true,
+                    columns = listOf("technicalArticleNumber")
+                ),
+                IndexSpec(
+                    name = "index_grocery_items_mainCategory",
+                    unique = false,
+                    columns = listOf("mainCategory")
+                )
+            )
+        )
+        validateIndexes(
+            db,
+            "purchase_log",
+            listOf(
+                IndexSpec(
+                    name = "index_purchase_log_groceryIdFk",
+                    unique = false,
+                    columns = listOf("groceryIdFk")
+                )
+            )
+        )
+    }
+
+    private fun validateTableColumns(
+        db: SQLiteDatabase,
+        table: String,
+        expected: List<ColumnSpec>
+    ) {
+        val actual = linkedMapOf<String, ColumnSpec>()
+        db.rawQuery("PRAGMA table_info($table)", emptyArray<String>()).use { cursor ->
+            while (cursor.moveToNext()) {
+                val name = cursor.getString(1)
+                actual[name] = ColumnSpec(
+                    name = name,
+                    type = cursor.getString(2).uppercase(),
+                    notNull = cursor.getInt(3) != 0,
+                    primaryKey = cursor.getInt(5) != 0
+                )
+            }
+        }
+        if (actual.isEmpty()) {
+            throw IllegalStateException(
+                "Database schema validation failed: missing required table ($table)"
+            )
+        }
+        val expectedNames = expected.map { it.name }
+        val missing = expectedNames.filterNot(actual::containsKey)
+        if (missing.isNotEmpty()) {
+            throw IllegalStateException(
+                "Database schema validation failed: $table table missing required columns " +
+                    "(need: $expectedNames, found: ${actual.keys})"
+            )
+        }
+        val unexpected = actual.keys.filterNot(expectedNames::contains)
+        if (unexpected.isNotEmpty()) {
+            throw IllegalStateException(
+                "Database schema validation failed: $table table has unexpected columns ($unexpected)"
+            )
+        }
+        for (spec in expected) {
+            val found = actual.getValue(spec.name)
+            if (!found.type.equals(spec.type, ignoreCase = true) ||
+                found.notNull != spec.notNull ||
+                found.primaryKey != spec.primaryKey
+            ) {
+                throw IllegalStateException(
+                    "Database schema validation failed: $table column ${spec.name} has incompatible definition " +
+                        "(expected type=${spec.type}, notNull=${spec.notNull}, primaryKey=${spec.primaryKey}; " +
+                        "found type=${found.type}, notNull=${found.notNull}, primaryKey=${found.primaryKey})"
+                )
+            }
+        }
+    }
+
+    private data class ForeignKeySpec(
+        val parentTable: String,
+        val fromColumn: String,
+        val toColumn: String,
+        val onDelete: String
+    )
+
+    private fun validateForeignKeys(
+        db: SQLiteDatabase,
+        table: String,
+        expected: List<ForeignKeySpec>
+    ) {
+        val foundKeys = mutableListOf<ForeignKeySpec>()
+        db.rawQuery("PRAGMA foreign_key_list($table)", emptyArray<String>()).use { cursor ->
+            while (cursor.moveToNext()) {
+                foundKeys += ForeignKeySpec(
+                    parentTable = cursor.getString(2),
+                    fromColumn = cursor.getString(3),
+                    toColumn = cursor.getString(4),
+                    onDelete = cursor.getString(6).uppercase()
+                )
+            }
+        }
+        val normalizedExpected = expected.map { it.copy(onDelete = it.onDelete.uppercase()) }
+        if (foundKeys.size != normalizedExpected.size || foundKeys.toSet() != normalizedExpected.toSet()) {
+            throw IllegalStateException(
+                "Database schema validation failed: $table foreign key mismatch " +
+                    "(expected: $normalizedExpected, found: $foundKeys)"
+            )
+        }
+    }
+
+    private fun validateIndexes(
+        db: SQLiteDatabase,
+        table: String,
+        expected: List<IndexSpec>
+    ) {
+        data class FoundIndex(
+            val unique: Boolean,
+            val partial: Boolean,
+            val origin: String,
+            val columns: List<String>
+        )
+        val actual = mutableMapOf<String, FoundIndex>()
+        db.rawQuery("PRAGMA index_list($table)", emptyArray<String>()).use { cursor ->
+            while (cursor.moveToNext()) {
+                val name = cursor.getString(1)
+                val unique = cursor.getInt(2) != 0
+                val origin = cursor.getString(3)
+                val partial = cursor.getInt(4) != 0
+                val columns = mutableListOf<String>()
+                db.rawQuery("PRAGMA index_info($name)", emptyArray<String>()).use { indexCursor ->
+                    while (indexCursor.moveToNext()) {
+                        columns += indexCursor.getString(2)
+                    }
+                }
+                actual[name] = FoundIndex(unique, partial, origin, columns)
+            }
+        }
+        val expectedNames = expected.map { it.name }.toSet()
+        for ((name, found) in actual) {
+            if (name !in expectedNames && found.unique && found.origin != "pk") {
+                throw IllegalStateException(
+                    "Database schema validation failed: $table has unexpected unique constraint/index $name"
+                )
+            }
+        }
+        for (spec in expected) {
+            val found = actual[spec.name]
+                ?: throw IllegalStateException(
+                    "Database schema validation failed: $table missing index ${spec.name}"
+                )
+            if (found.partial || found.unique != spec.unique || found.columns != spec.columns) {
+                throw IllegalStateException(
+                    "Database schema validation failed: $table index ${spec.name} mismatch " +
+                        "(expected full unique=${spec.unique}, columns=${spec.columns}; " +
+                        "found partial=${found.partial}, unique=${found.unique}, columns=${found.columns})"
+                )
+            }
+        }
+    }
 
     private fun getExpectedIdentityHash(): String {
         // Get the expected identity hash from the current database's room_master_table

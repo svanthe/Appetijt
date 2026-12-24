@@ -8,6 +8,8 @@
     <application
         android:name=".AppetijtApplication"
         android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:label="Appetijt"
         android:icon="@drawable/ic_launcher_koksmuts"
         android:theme="@style/Theme.Appetijt">
@@ -25,6 +27,10 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".GroceryLoginActivity"
+            android:exported="false"
+            android:label="@string/grocery_login_title" />
     </application>
 
 </manifest>
