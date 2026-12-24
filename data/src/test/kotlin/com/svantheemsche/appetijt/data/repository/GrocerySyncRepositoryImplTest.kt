@@ -72,7 +72,7 @@ class GrocerySyncRepositoryImplTest {
             {
               "productsFound": 2,
               "products": [
-                {"technicalArticleNumber": "TAN1", "commercialArticleNumber": "SKU1", "ShortName": "One", "content": "100g", "OrderUnit": "P"},
+                {"technicalArticleNumber": "TAN1", "commercialArticleNumber": "SKU1", "ShortName": "One", "content": "100g", "OrderUnit": "P", "topCategoryName": "Bereidingen/Charcuterie/Vis/Veggie"},
                 {"technicalArticleNumber": "TAN2", "commercialArticleNumber": "SKU2", "ShortName": "Two", "content": "200g", "OrderUnit": "P"}
               ]
             }
@@ -82,6 +82,10 @@ class GrocerySyncRepositoryImplTest {
         assertEquals(2, first.inserted)
         assertEquals(0, first.updated)
         assertEquals(0, first.unchanged)
+
+        val stored = database.groceryItemDao().getGroceryItemByTechnicalArticleNumber("TAN1")
+        assertEquals("Charcuterie", stored!!.mainCategory)
+        assertEquals("Bereidingen/Charcuterie/Vis/Veggie", stored.rawCategoryPath)
 
         val second = repository.importFromJson(
             json.replace("One", "One updated")

@@ -183,7 +183,8 @@ class GrocerySyncRepositoryImpl(
                     mainCategory = item.mainCategory,
                     unitOfMeasure = item.unitOfMeasure,
                     standardUnitSize = item.standardUnitSize,
-                    providerProductId = item.providerProductId
+                    providerProductId = item.providerProductId,
+                    rawCategoryPath = item.rawCategoryPath
                 )
             }
             val result = groceryItemDao.upsertAllAndCount(entities)

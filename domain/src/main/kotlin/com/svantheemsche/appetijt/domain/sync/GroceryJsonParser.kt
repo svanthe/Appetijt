@@ -136,7 +136,10 @@ object GroceryJsonParser {
                 obj.stringOrNull(key)?.trim()?.takeIf { it.isNotBlank() }
             }
             ?: "Unknown"
-        val category = normalizeCategory(obj.stringOrNull("topCategoryName"))
+        val rawCategoryPath = obj.stringOrNull("topCategoryName")
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+        val category = CategoryNormalizer.normalize(rawCategoryPath)
         val orderUom = normalizeUnitOfMeasure(obj.stringOrNull("OrderUnit"))
         val (quantity, unit) = normalizeContent(obj.stringOrNull("content"))
             ?: (1.0 to orderUom)
@@ -151,7 +154,8 @@ object GroceryJsonParser {
             mainCategory = category,
             unitOfMeasure = unit,
             standardUnitSize = quantity,
-            providerProductId = providerProductId
+            providerProductId = providerProductId,
+            rawCategoryPath = rawCategoryPath
         )
     }
 
@@ -213,8 +217,7 @@ object GroceryJsonParser {
             else -> "STK"
         }
 
-    fun normalizeCategory(raw: String?): String =
-        raw?.split("/")?.lastOrNull()?.trim()?.takeIf { it.isNotBlank() } ?: "Overig"
+    fun normalizeCategory(raw: String?): String = CategoryNormalizer.normalize(raw)
 
     private fun JsonObject.stringOrNull(name: String): String? {
         val element = get(name) ?: return null

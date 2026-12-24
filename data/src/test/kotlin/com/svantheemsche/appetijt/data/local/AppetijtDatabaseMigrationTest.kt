@@ -21,6 +21,7 @@ package com.svantheemsche.appetijt.data.local
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
+import com.svantheemsche.appetijt.data.local.entity.GroceryItemEntity
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -104,6 +105,104 @@ class AppetijtDatabaseMigrationTest {
         } finally {
             AppetijtDatabase.clearInstance()
         }
+        }
+    }
+
+    @Test
+    fun `migration 2 to 3 adds raw category path and keeps grocery data`() {
+        runBlocking {
+            val dbFile = context.getDatabasePath("appetijt_database")
+            dbFile.parentFile?.mkdirs()
+            SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { db ->
+                db.execSQL("PRAGMA user_version = 2")
+                db.execSQL(
+                    """
+                    CREATE TABLE recipes (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        url TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        imageUrl TEXT,
+                        sourceApp TEXT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE meal_plan (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        date TEXT NOT NULL,
+                        recipeId INTEGER NOT NULL,
+                        FOREIGN KEY(recipeId) REFERENCES recipes(id)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX index_meal_plan_date ON meal_plan (date)")
+                db.execSQL("CREATE UNIQUE INDEX index_meal_plan_date_recipeId ON meal_plan (date, recipeId)")
+                db.execSQL(
+                    """
+                    CREATE TABLE grocery_items (
+                        skuId TEXT NOT NULL,
+                        technicalArticleNumber TEXT NOT NULL,
+                        nameShort TEXT NOT NULL,
+                        mainCategory TEXT NOT NULL,
+                        unitOfMeasure TEXT NOT NULL,
+                        standardUnitSize REAL NOT NULL,
+                        providerProductId TEXT,
+                        PRIMARY KEY(skuId)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX index_grocery_items_technicalArticleNumber " +
+                        "ON grocery_items (technicalArticleNumber)"
+                )
+                db.execSQL("CREATE INDEX index_grocery_items_mainCategory ON grocery_items (mainCategory)")
+                db.execSQL(
+                    """
+                    CREATE TABLE purchase_log (
+                        transactionId INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        groceryIdFk TEXT NOT NULL,
+                        quantityPurchased REAL NOT NULL,
+                        effectivePricePerUom REAL NOT NULL,
+                        FOREIGN KEY(groceryIdFk) REFERENCES grocery_items(skuId)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX index_purchase_log_groceryIdFk ON purchase_log (groceryIdFk)")
+                db.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
+                db.execSQL(
+                    "INSERT INTO room_master_table (id, identity_hash) VALUES (42, ?)",
+                    arrayOf(AppetijtDatabase.V2_IDENTITY_HASH)
+                )
+                db.execSQL(
+                    "INSERT INTO grocery_items (skuId, technicalArticleNumber, nameShort, mainCategory, unitOfMeasure, standardUnitSize) " +
+                        "VALUES ('SKU1', 'TAN1', 'Kept item', 'Zuivel', 'L', 1.0)"
+                )
+            }
+
+            val database = AppetijtDatabase.getDatabase(context)
+            try {
+                val stored = database.groceryItemDao().getGroceryItemBySku("SKU1")
+                assertEquals("Kept item", stored?.nameShort)
+                assertEquals(null, stored?.rawCategoryPath)
+                database.groceryItemDao().insertGroceryItem(
+                    GroceryItemEntity(
+                        skuId = "SKU2",
+                        technicalArticleNumber = "TAN2",
+                        nameShort = "New item",
+                        mainCategory = "Charcuterie",
+                        unitOfMeasure = "G",
+                        standardUnitSize = 100.0,
+                        rawCategoryPath = "Bereidingen/Charcuterie/Vis/Veggie"
+                    )
+                )
+                val inserted = database.groceryItemDao().getGroceryItemBySku("SKU2")
+                assertEquals("Bereidingen/Charcuterie/Vis/Veggie", inserted?.rawCategoryPath)
+            } finally {
+                AppetijtDatabase.clearInstance()
+            }
         }
     }
 }

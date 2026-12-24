@@ -92,6 +92,9 @@ class DatabaseExporter(
     private val dbFileName = "appetijt_database"
 
     companion object {
+        private const val LEGACY_VERSION_V1 = 1
+        private const val LEGACY_VERSION_V2 = 2
+
         // Activity recreation can create another exporter while a previous call is unwinding.
         private val exportMutex = Mutex()
     }
@@ -173,7 +176,7 @@ class DatabaseExporter(
                         }
 
                         // Validate Room compatibility - accept the current version and the
-                        // legacy v1 schema (Room applies MIGRATION_1_2 after restore).
+                        // legacy v1/v2 schemas (Room applies migrations after restore).
                         val userVersion = db.rawQuery("PRAGMA user_version", emptyArray<String>()).use { cursor ->
                             if (cursor.moveToFirst()) {
                                 cursor.getInt(0)
@@ -181,12 +184,16 @@ class DatabaseExporter(
                                 throw IllegalStateException("Failed to read database user_version")
                             }
                         }
-                        if (userVersion != AppetijtDatabase.DATABASE_VERSION && userVersion != 1) {
+                        if (userVersion != AppetijtDatabase.DATABASE_VERSION &&
+                            userVersion != LEGACY_VERSION_V2 &&
+                            userVersion != LEGACY_VERSION_V1
+                        ) {
                             throw IllegalStateException(
-                                "Database version mismatch: expected version ${AppetijtDatabase.DATABASE_VERSION}, found $userVersion"
+                                "Database version mismatch: expected version ${AppetijtDatabase.DATABASE_VERSION} " +
+                                    "(or legacy v1/v2), found $userVersion"
                             )
                         }
-                        needsLegacyMigration = userVersion == 1
+                        needsLegacyMigration = userVersion != AppetijtDatabase.DATABASE_VERSION
 
                         // Triggers in a restored database could execute arbitrary writes on
                         // later grocery imports/syncs, so reject them before replacing the DB.
@@ -226,19 +233,21 @@ class DatabaseExporter(
                             }
                         }
 
-                        // v2 backups must include the grocery tables that Room expects at that
-                        // version. Legacy v1 backups omit them and are upgraded by MIGRATION_1_2.
-                        if (userVersion == AppetijtDatabase.DATABASE_VERSION) {
-                            validateGrocerySchema(db)
+                        // Current backups must include the complete current grocery tables.
+                        // v2 backups have the grocery tables without rawCategoryPath; v1
+                        // backups omit them and are upgraded by Room migrations.
+                        when (userVersion) {
+                            LEGACY_VERSION_V2 -> validateGrocerySchema(db, includeRawCategoryPath = false)
+                            AppetijtDatabase.DATABASE_VERSION -> validateGrocerySchema(db, includeRawCategoryPath = true)
                         }
 
                         // Validate Room schema compatibility by checking room_master_table identity_hash.
-                        // v2 backups must match the current schema; v1 backups must match the
-                        // known v1 schema hash so Room can safely apply MIGRATION_1_2 on open.
-                        val expectedIdentityHash = if (userVersion == 1) {
-                            AppetijtDatabase.V1_IDENTITY_HASH
-                        } else {
-                            getExpectedIdentityHash()
+                        // Legacy backups must match the known v1/v2 schema hashes so Room can
+                        // safely apply migrations on open.
+                        val expectedIdentityHash = when (userVersion) {
+                            LEGACY_VERSION_V1 -> AppetijtDatabase.V1_IDENTITY_HASH
+                            LEGACY_VERSION_V2 -> AppetijtDatabase.V2_IDENTITY_HASH
+                            else -> getExpectedIdentityHash()
                         }
                         db.rawQuery("SELECT identity_hash FROM room_master_table WHERE id = 42", emptyArray<String>()).use { cursor ->
                             if (!cursor.moveToFirst()) {
@@ -325,7 +334,7 @@ class DatabaseExporter(
         }
 
     /**
-     * Opens the selected legacy backup with Room in an isolated path so MIGRATION_1_2
+     * Opens the selected legacy backup with Room in an isolated path so migrations
      * and Room schema validation run before the live database is displaced. On success
      * the temp file is already upgraded to the current schema.
      */
@@ -410,19 +419,23 @@ class DatabaseExporter(
         val columns: List<String>
     )
 
-    private fun validateGrocerySchema(db: SQLiteDatabase) {
+    private fun validateGrocerySchema(db: SQLiteDatabase, includeRawCategoryPath: Boolean) {
+        val groceryColumns = buildList {
+            add(ColumnSpec("skuId", "TEXT", notNull = true, primaryKey = true))
+            add(ColumnSpec("technicalArticleNumber", "TEXT", notNull = true, primaryKey = false))
+            add(ColumnSpec("nameShort", "TEXT", notNull = true, primaryKey = false))
+            add(ColumnSpec("mainCategory", "TEXT", notNull = true, primaryKey = false))
+            add(ColumnSpec("unitOfMeasure", "TEXT", notNull = true, primaryKey = false))
+            add(ColumnSpec("standardUnitSize", "REAL", notNull = true, primaryKey = false))
+            add(ColumnSpec("providerProductId", "TEXT", notNull = false, primaryKey = false))
+            if (includeRawCategoryPath) {
+                add(ColumnSpec("rawCategoryPath", "TEXT", notNull = false, primaryKey = false))
+            }
+        }
         validateTableColumns(
             db,
             "grocery_items",
-            listOf(
-                ColumnSpec("skuId", "TEXT", notNull = true, primaryKey = true),
-                ColumnSpec("technicalArticleNumber", "TEXT", notNull = true, primaryKey = false),
-                ColumnSpec("nameShort", "TEXT", notNull = true, primaryKey = false),
-                ColumnSpec("mainCategory", "TEXT", notNull = true, primaryKey = false),
-                ColumnSpec("unitOfMeasure", "TEXT", notNull = true, primaryKey = false),
-                ColumnSpec("standardUnitSize", "REAL", notNull = true, primaryKey = false),
-                ColumnSpec("providerProductId", "TEXT", notNull = false, primaryKey = false)
-            )
+            groceryColumns
         )
         validateTableColumns(
             db,

@@ -100,9 +100,18 @@ Implications for Appetijt: the WebView flow is the right approach for SMS 2FA; k
 
 ---
 
-## 🔄 NEXT: Phase 2.5 — Category Normalizer
+## ✅ Phase 2.5: Category Normalizer — COMPLETED (branch `feature/phase2.5-category-normalizer`)
 
-Normalize provider `topCategoryName` paths (e.g. `Bereidingen/Charcuterie/Vis/Veggie`) into stable app categories, then build the Recipe→Grocery matcher (Phase 2.6/3).
+- `CategoryNormalizer` maps provider `topCategoryName` paths to curated provider labels with an in-code mapping table; `Bereidingen/Charcuterie/Vis/Veggie` → `Charcuterie`, noisy `Veggie` tails are ignored, and unknown/blank paths fall back to the last meaningful segment or `Overig`.
+- `GroceryItem`/`GroceryItemEntity` retain `rawCategoryPath` for future remapping; Room bumped to v3 with `MIGRATION_2_3`.
+- `DatabaseExporter` accepts current v3 backups plus legacy v1/v2 backups (v2 validated against its schema and `V2_IDENTITY_HASH`, then migrated by Room on import).
+- Parser, sync repository, migration, and backup tests updated/added; `./gradlew test assembleDebug` passing.
+
+---
+
+## 🔄 NEXT: Phase 2.6 — Recipe→Grocery Matcher
+
+Normalize recipe ingredient text (`500g volkoren bloem` → qty=500, unit=g, item=bloem), then match exact TAN → category-filtered fuzzy → manual fallback.
 
 ---
 
@@ -110,7 +119,6 @@ Normalize provider `topCategoryName` paths (e.g. `Bereidingen/Charcuterie/Vis/Ve
 
 | Phase | Task | Status |
 |-------|------|--------|
-| 2.5 | Category Normalizer | Not Started |
 | 2.6 | Recipe→Grocery Matcher | Not Started |
 | 3 | Recipe→Grocery Matcher (full pipeline) | Not Started |
 | 4 | Grocery List Bridge (Playwright) | Not Started |
@@ -126,12 +134,14 @@ Normalize provider `topCategoryName` paths (e.g. `Bereidingen/Charcuterie/Vis/Ve
 | `data/auth/GroceryAuthManager.kt` | EncryptedSharedPreferences cookie store |
 | `app/.../GroceryLoginActivity.kt` | WebView login + cookie capture |
 | `domain/sync/GroceryJsonParser.kt` | Domain parser (`products` / `productsFound` / content units) |
+| `domain/sync/CategoryNormalizer.kt` | Curated provider category mapping + noisy-tail handling |
 | `domain/model/GroceryItem.kt` | GroceryItem, SyncResult, SyncError |
 | `data/repository/GrocerySyncRepositoryImpl.kt` | Upsert logic |
 | `ui/weekmenu/WeekMenuScreen.kt` | SettingsDialog with grocery account + import UI |
 | `ui/weekmenu/MainViewModel.kt` | importGroceryData(), syncCatalog(), connection state |
 | `data/src/test/.../GroceryIngestionServiceTest.kt` | MockWebServer tests for pagination/auth/backoff |
 | `domain/src/test/.../GroceryJsonParserTest.kt` | Parser unit tests |
+| `domain/src/test/.../CategoryNormalizerTest.kt` | Category mapping unit tests |
 
 ---
 
@@ -147,5 +157,5 @@ cd "/Volumes/Data 1/app-designs/mealplanner"
 ./gradlew test assembleDebug
 ```
 
-After PR #31 is merged, implement Phase 2.5 Category Normalizer and Phase 2.6 Recipe→Grocery Matcher.
+After Phase 2.5 is merged, implement Phase 2.6 Recipe→Grocery Matcher.
 Phase 2 live validation is complete (2026-12-24); no further manual login/sync smoke test is required for this phase.
