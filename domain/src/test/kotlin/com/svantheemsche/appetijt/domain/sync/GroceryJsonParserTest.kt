@@ -54,7 +54,8 @@ class GroceryJsonParserTest {
         assertEquals("18086901", item.skuId)
         assertEquals("26444", item.technicalArticleNumber)
         assertEquals("BONI PANNENK 600G", item.nameShort)
-        assertEquals("Veggie", item.mainCategory)
+        assertEquals("Charcuterie", item.mainCategory)
+        assertEquals("Bereidingen/Charcuterie/Vis/Veggie", item.rawCategoryPath)
         assertEquals("G", item.unitOfMeasure)
         assertEquals(600.0, item.standardUnitSize, 0.0)
         assertEquals("25400141244506", item.providerProductId)
@@ -79,6 +80,7 @@ class GroceryJsonParserTest {
         assertEquals("SKU_123", item.skuId)
         assertEquals("Brood", item.nameShort)
         assertEquals("Overig", item.mainCategory)
+        assertNull(item.rawCategoryPath)
         assertEquals("KG", item.unitOfMeasure)
         assertEquals(1.0, item.standardUnitSize, 0.0)
         assertNull(item.providerProductId)
@@ -279,6 +281,10 @@ class GroceryJsonParserTest {
         assertEquals("L", GroceryJsonParser.normalizeUnitOfMeasure("ltr"))
         assertEquals("STK", GroceryJsonParser.normalizeUnitOfMeasure("unknown"))
         assertEquals("Vis", GroceryJsonParser.normalizeCategory("Bereidingen/Vis"))
+        assertEquals(
+            "Charcuterie",
+            GroceryJsonParser.normalizeCategory("Bereidingen/Charcuterie/Vis/Veggie")
+        )
         assertEquals("Overig", GroceryJsonParser.normalizeCategory("  "))
         assertEquals("Overig", GroceryJsonParser.normalizeCategory(null))
     }

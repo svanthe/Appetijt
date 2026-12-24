@@ -36,5 +36,6 @@ data class GroceryItemEntity(
     val mainCategory: String,
     val unitOfMeasure: String,
     val standardUnitSize: Double,
-    val providerProductId: String? = null
+    val providerProductId: String? = null,
+    val rawCategoryPath: String? = null
 )

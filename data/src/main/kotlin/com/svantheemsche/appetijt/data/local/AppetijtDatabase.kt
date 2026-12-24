@@ -52,7 +52,7 @@ abstract class AppetijtDatabase : RoomDatabase() {
     abstract fun purchaseLogDao(): PurchaseLogDao
 
     companion object {
-        const val DATABASE_VERSION = 2
+        const val DATABASE_VERSION = 3
 
         /**
          * Room identity hash of the v1 schema, required for restoring old backups.
@@ -60,6 +60,9 @@ abstract class AppetijtDatabase : RoomDatabase() {
          * AppetijtDatabase_Impl.
          */
         const val V1_IDENTITY_HASH = "e862937afb3e3cefd658a492cfbf1513"
+
+        /** Room identity hash of the v2 schema, required for restoring v2 backups. */
+        const val V2_IDENTITY_HASH = "56d41086dbe117b12761cf7cc41d4724"
 
         @Volatile
         private var INSTANCE: AppetijtDatabase? = null
@@ -113,6 +116,14 @@ abstract class AppetijtDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "ALTER TABLE `grocery_items` ADD COLUMN `rawCategoryPath` TEXT"
+                )
+            }
+        }
+
         // Migration from v2 to v1 (downgrade) - drops tables added in v2
         private val MIGRATION_2_1 = object : Migration(2, 1) {
             override fun migrate(database: SupportSQLiteDatabase) {
@@ -127,7 +138,7 @@ abstract class AppetijtDatabase : RoomDatabase() {
                 AppetijtDatabase::class.java,
                 name
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_1)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_2_1)
                 .build()
         }
 
