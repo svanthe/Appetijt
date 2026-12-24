@@ -126,6 +126,36 @@ class WeekMenuScreenTest {
     }
 
     @Test
+    fun settingsDialog_showsSyncErrorDisconnectActionAndExportScope() {
+        var disconnectClicks = 0
+        composeTestRule.setContent {
+            MaterialTheme {
+                SettingsDialog(
+                    isCatalogConnected = true,
+                    isGrocerySyncing = false,
+                    lastSyncResult = null,
+                    lastSyncError = "Grocery sync failed: network down",
+                    onConnectCatalog = {},
+                    onDisconnectCatalog = { disconnectClicks++ },
+                    onSyncCatalog = {},
+                    onImportGrocery = {},
+                    onExport = {},
+                    onImport = {},
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("last_sync_error")
+            .assertTextEquals("Grocery sync failed: network down")
+        composeTestRule.onNodeWithTag("disconnect_catalog_button").performClick()
+        composeTestRule.onNodeWithText("grocery catalog, and purchase data", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        assertEquals(1, disconnectClicks)
+    }
+
+    @Test
     fun settingsDialog_importGroceryInvokesCallback() {
         var importClicks = 0
         composeTestRule.setContent {

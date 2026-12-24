@@ -321,10 +321,12 @@ fun WeekMenuScreen(
             isCatalogConnected = state.isCatalogConnected,
             isGrocerySyncing = state.isGrocerySyncing,
             lastSyncResult = state.lastSyncResult,
+            lastSyncError = state.lastSyncError,
             onConnectCatalog = {
                 showSettingsDialog = false
                 onConnectCatalog()
             },
+            onDisconnectCatalog = { viewModel.disconnectCatalog() },
             onSyncCatalog = { viewModel.syncCatalog() },
             onImportGrocery = {
                 showSettingsDialog = false
@@ -493,7 +495,9 @@ fun SettingsDialog(
     isCatalogConnected: Boolean,
     isGrocerySyncing: Boolean,
     lastSyncResult: SyncResult?,
+    lastSyncError: String? = null,
     onConnectCatalog: () -> Unit,
+    onDisconnectCatalog: () -> Unit = {},
     onSyncCatalog: () -> Unit,
     onImportGrocery: () -> Unit,
     onExport: () -> Unit,
@@ -542,6 +546,15 @@ fun SettingsDialog(
                         Text(if (isCatalogConnected) "Reconnect" else "Connect account")
                     }
                 }
+                if (isCatalogConnected) {
+                    TextButton(
+                        onClick = onDisconnectCatalog,
+                        enabled = !isGrocerySyncing,
+                        modifier = Modifier.testTag("disconnect_catalog_button")
+                    ) {
+                        Text("Disconnect account")
+                    }
+                }
                 Spacer(modifier = Modifier.padding(vertical = 4.dp))
                 Button(
                     onClick = onSyncCatalog,
@@ -564,6 +577,16 @@ fun SettingsDialog(
                         Spacer(modifier = Modifier.width(8.dp))
                     }
                     Text(if (isGrocerySyncing) "Syncing..." else "Sync catalog")
+                }
+
+                lastSyncError?.let { error ->
+                    Spacer(modifier = Modifier.padding(vertical = 4.dp))
+                    Text(
+                        text = error,
+                        modifier = Modifier.testTag("last_sync_error"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
 
                 lastSyncResult?.let { result ->
@@ -610,7 +633,7 @@ fun SettingsDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Export Database", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            "Backup your meal plan and recipes",
+                            "Backup your meal plans, recipes, grocery catalog, and purchase data",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

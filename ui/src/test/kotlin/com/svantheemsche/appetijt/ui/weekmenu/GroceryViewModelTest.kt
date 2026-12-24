@@ -36,9 +36,11 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -76,7 +78,10 @@ class GroceryViewModelTest {
         every { mockGetRecipesUseCase(any()) } returns flowOf(emptyList())
         every { mockGetLibraryUseCase(any()) } returns flowOf(emptyList())
         coEvery { mockAuthManager.hasSession() } answers { hasSession }
-        coEvery { mockAuthManager.clearCookies() } answers { hasSession = false }
+        coEvery { mockAuthManager.clearCookies() } answers {
+            hasSession = false
+            true
+        }
 
         viewModel = MainViewModel(
             mealPlanRepository = mockRepository,
@@ -182,6 +187,122 @@ class GroceryViewModelTest {
             "Grocery sync complete: 5 new, 0 updated, 1 unchanged, 0 conflicts",
             viewModel.state.value.snackbarMessage
         )
+    }
+
+    @Test
+    fun `syncCatalog non-auth failure records error and refreshes disconnected session`() = runTest {
+        hasSession = true
+        viewModel.refreshCatalogConnection()
+        advanceUntilIdle()
+        coEvery { mockIngestionService.ingestAll(any()) } answers {
+            hasSession = false
+            Result.failure(SyncError.IoError("network down"))
+        }
+
+        viewModel.syncCatalog()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.state.value.isCatalogConnected)
+        assertTrue(viewModel.state.value.lastSyncError!!.contains("network down"))
+        assertTrue(viewModel.state.value.snackbarMessage!!.contains("network down"))
+    }
+
+    @Test
+    fun `syncCatalog clears previous sync error on new attempt`() = runTest {
+        hasSession = true
+        viewModel.refreshCatalogConnection()
+        advanceUntilIdle()
+        coEvery { mockIngestionService.ingestAll(any()) } returns
+            Result.failure(SyncError.IoError("temporary failure"))
+        viewModel.syncCatalog()
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.lastSyncError != null)
+
+        coEvery { mockIngestionService.ingestAll(any()) } returns
+            Result.success(SyncResult(inserted = 1, updated = 0, unchanged = 0))
+        viewModel.syncCatalog()
+        advanceUntilIdle()
+
+        assertNull(viewModel.state.value.lastSyncError)
+    }
+
+    @Test
+    fun `disconnectCatalog clears session and updates connected state`() = runTest {
+        hasSession = true
+        viewModel.refreshCatalogConnection()
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.isCatalogConnected)
+
+        viewModel.disconnectCatalog()
+        advanceUntilIdle()
+
+        coVerify { mockAuthManager.clearCookies() }
+        assertFalse(viewModel.state.value.isCatalogConnected)
+        assertEquals("Grocery account disconnected", viewModel.state.value.snackbarMessage)
+    }
+
+    @Test
+    fun `disconnectCatalog failure keeps authentication state and surfaces error`() = runTest {
+        hasSession = true
+        viewModel.refreshCatalogConnection()
+        advanceUntilIdle()
+        coEvery { mockAuthManager.clearCookies() } returns false
+
+        viewModel.disconnectCatalog()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.state.value.isCatalogConnected)
+        assertEquals("Failed to disconnect grocery account", viewModel.state.value.snackbarMessage)
+    }
+
+    @Test
+    fun `syncCatalog is rejected while disconnect is in progress`() = runTest {
+        hasSession = true
+        viewModel.refreshCatalogConnection()
+        advanceUntilIdle()
+        val releaseClear = CompletableDeferred<Unit>()
+        coEvery { mockAuthManager.clearCookies() } coAnswers {
+            releaseClear.await()
+            hasSession = false
+            true
+        }
+
+        viewModel.disconnectCatalog()
+        runCurrent()
+        viewModel.syncCatalog()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { mockIngestionService.ingestAll(any()) }
+        assertEquals("Wait for grocery disconnect to finish", viewModel.state.value.snackbarMessage)
+
+        releaseClear.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(viewModel.state.value.isCatalogConnected)
+    }
+
+    @Test
+    fun `importGroceryData is rejected while disconnect is in progress`() = runTest {
+        hasSession = true
+        viewModel.refreshCatalogConnection()
+        advanceUntilIdle()
+        val releaseClear = CompletableDeferred<Unit>()
+        coEvery { mockAuthManager.clearCookies() } coAnswers {
+            releaseClear.await()
+            hasSession = false
+            true
+        }
+
+        viewModel.disconnectCatalog()
+        runCurrent()
+        viewModel.importGroceryData(Uri.parse("content://test/grocery.json"))
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { mockGrocerySyncRepository.importFromDocument(any()) }
+        assertEquals("Wait for grocery disconnect to finish", viewModel.state.value.snackbarMessage)
+
+        releaseClear.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(viewModel.state.value.isCatalogConnected)
     }
 
     @Test

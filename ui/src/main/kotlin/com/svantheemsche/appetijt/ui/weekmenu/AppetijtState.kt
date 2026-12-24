@@ -50,5 +50,7 @@ data class AppetijtState(
     /** True when a stored catalog session cookie is present. */
     val isCatalogConnected: Boolean = false,
     /** Result of the most recent grocery sync, if any. */
-    val lastSyncResult: SyncResult? = null
+    val lastSyncResult: SyncResult? = null,
+    /** Error from the most recent grocery sync or import, cleared on the next attempt. */
+    val lastSyncError: String? = null
 )

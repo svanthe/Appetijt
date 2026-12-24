@@ -19,6 +19,7 @@
 package com.svantheemsche.appetijt.data.local
 
 import androidx.room.Database
+import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
@@ -120,15 +121,19 @@ abstract class AppetijtDatabase : RoomDatabase() {
             }
         }
 
+        internal fun buildDatabase(context: android.content.Context, name: String): AppetijtDatabase {
+            return Room.databaseBuilder(
+                context,
+                AppetijtDatabase::class.java,
+                name
+            )
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_1)
+                .build()
+        }
+
         fun getDatabase(context: android.content.Context): AppetijtDatabase {
             return INSTANCE ?: synchronized(this) {
-                val instance = androidx.room.Room.databaseBuilder(
-                    context.applicationContext,
-                    AppetijtDatabase::class.java,
-                    "appetijt_database"
-                )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_1)
-                    .build()
+                val instance = buildDatabase(context.applicationContext, "appetijt_database")
                 INSTANCE = instance
                 instance
             }

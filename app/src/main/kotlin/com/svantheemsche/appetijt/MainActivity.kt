@@ -126,6 +126,7 @@ class MainActivity : ComponentActivity() {
 
         initializeTheme()
         initializeDependencies()
+        GroceryWebViewCleanup.clearIfPending(applicationContext)
 
         mainViewModel = ViewModelProvider(this, object : ViewModelProvider.Factory {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {

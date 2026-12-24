@@ -80,6 +80,7 @@ class MainViewModel(
     private var selectedDayJob: Job? = null
     private var libraryJob: Job? = null
     private var groceryJob: Job? = null
+    private var isDisconnectingCatalog: Boolean = false
     private var isDatabaseImporting: Boolean = false
     private var catalogRefreshGeneration: Long = 0L
 
@@ -270,7 +271,11 @@ class MainViewModel(
             return
         }
         if (_state.value.isGrocerySyncing) return
-        _state.update { it.copy(isGrocerySyncing = true) }
+        if (isDisconnectingCatalog) {
+            _state.update { it.withSnackbar("Wait for grocery disconnect to finish") }
+            return
+        }
+        _state.update { it.copy(isGrocerySyncing = true, lastSyncError = null) }
         groceryJob = viewModelScope.launch {
             try {
                 repository.importFromDocument(uri.toString()).fold(
@@ -278,14 +283,16 @@ class MainViewModel(
                         _state.update {
                             it.copy(
                                 isGrocerySyncing = false,
-                                lastSyncResult = syncResult
+                                lastSyncResult = syncResult,
+                                lastSyncError = null
                             ).withSnackbar(formatSyncMessage("Grocery data imported", syncResult))
                         }
                     },
                     onFailure = { error ->
+                        val message = "Grocery import failed: ${error.message ?: "unknown error"}"
                         _state.update {
-                            it.copy(isGrocerySyncing = false)
-                                .withSnackbar("Grocery import failed: ${error.message ?: "unknown error"}")
+                            it.copy(isGrocerySyncing = false, lastSyncError = message)
+                                .withSnackbar(message)
                         }
                     }
                 )
@@ -294,9 +301,10 @@ class MainViewModel(
                 throw e
             } catch (e: Exception) {
                 Timber.e(e, "Grocery import failed")
+                val message = "Grocery import failed: ${e.message ?: "unknown error"}"
                 _state.update {
-                    it.copy(isGrocerySyncing = false)
-                        .withSnackbar("Grocery import failed: ${e.message ?: "unknown error"}")
+                    it.copy(isGrocerySyncing = false, lastSyncError = message)
+                        .withSnackbar(message)
                 }
             } finally {
                 _state.update { if (it.isGrocerySyncing) it.copy(isGrocerySyncing = false) else it }
@@ -319,7 +327,11 @@ class MainViewModel(
             return
         }
         if (_state.value.isGrocerySyncing) return
-        _state.update { it.copy(isGrocerySyncing = true) }
+        if (isDisconnectingCatalog) {
+            _state.update { it.withSnackbar("Wait for grocery disconnect to finish") }
+            return
+        }
+        _state.update { it.copy(isGrocerySyncing = true, lastSyncError = null) }
         groceryJob = viewModelScope.launch {
             try {
                 service.ingestAll().fold(
@@ -328,7 +340,8 @@ class MainViewModel(
                         _state.update {
                             it.copy(
                                 isGrocerySyncing = false,
-                                lastSyncResult = syncResult
+                                lastSyncResult = syncResult,
+                                lastSyncError = null
                             ).withSnackbar(formatSyncMessage("Grocery sync complete", syncResult))
                         }
                     },
@@ -338,10 +351,14 @@ class MainViewModel(
                             refreshCatalogConnectionNow()
                             "Grocery session expired. Please reconnect in Settings."
                         } else {
+                            // The service may have cleared an expired/rotated session
+                            // before returning a non-auth error.
+                            refreshCatalogConnectionNow()
                             "Grocery sync failed: ${error.message ?: "unknown error"}"
                         }
                         _state.update {
-                            it.copy(isGrocerySyncing = false).withSnackbar(message)
+                            it.copy(isGrocerySyncing = false, lastSyncError = message)
+                                .withSnackbar(message)
                         }
                     }
                 )
@@ -350,12 +367,45 @@ class MainViewModel(
                 throw e
             } catch (e: Exception) {
                 Timber.e(e, "Grocery sync failed")
+                refreshCatalogConnectionNow()
+                val message = "Grocery sync failed: ${e.message ?: "unknown error"}"
                 _state.update {
-                    it.copy(isGrocerySyncing = false)
-                        .withSnackbar("Grocery sync failed: ${e.message ?: "unknown error"}")
+                    it.copy(isGrocerySyncing = false, lastSyncError = message)
+                        .withSnackbar(message)
                 }
             } finally {
                 _state.update { if (it.isGrocerySyncing) it.copy(isGrocerySyncing = false) else it }
+            }
+        }
+    }
+
+    fun disconnectCatalog() {
+        if (_state.value.isGrocerySyncing) {
+            _state.update { it.withSnackbar("Wait for grocery sync to finish before disconnecting") }
+            return
+        }
+        if (isDisconnectingCatalog) return
+        isDisconnectingCatalog = true
+        viewModelScope.launch {
+            try {
+                val cleared = try {
+                    authManager?.clearCookies() ?: true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.e(e, "Failed to disconnect grocery account")
+                    false
+                }
+                if (!cleared) {
+                    _state.update { it.withSnackbar("Failed to disconnect grocery account") }
+                    return@launch
+                }
+                refreshCatalogConnectionNow()
+                _state.update {
+                    it.withSnackbar("Grocery account disconnected")
+                }
+            } finally {
+                isDisconnectingCatalog = false
             }
         }
     }

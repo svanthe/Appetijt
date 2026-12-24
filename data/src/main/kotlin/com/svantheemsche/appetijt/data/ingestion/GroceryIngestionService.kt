@@ -30,7 +30,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
-import okhttp3.Cookie
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -66,7 +65,8 @@ data class PageResult(
 private data class HttpResponse(
     val code: Int,
     val body: String,
-    val setCookies: List<String>
+    val setCookies: List<String>,
+    val bodyError: IOException? = null
 )
 
 class GroceryIngestionServiceImpl(
@@ -186,7 +186,7 @@ class GroceryIngestionServiceImpl(
             .addQueryParameter("userMostBought", "true")
             .build()
 
-    private suspend fun buildHeaders(): Headers {
+    private suspend fun buildHeaders(url: HttpUrl): Headers {
         val builder = Headers.Builder()
             .add("accept", "*/*")
             .add("accept-language", "nl,en-GB;q=0.9,en;q=0.8")
@@ -196,39 +196,53 @@ class GroceryIngestionServiceImpl(
         if (apiKey.isNotBlank()) {
             builder.add("x-cg-apikey", apiKey)
         }
-        authManager.getCookies()?.takeIf { it.isNotBlank() }?.let { cookies ->
+        authManager.getCookiesForUrl(url.toString())?.takeIf { it.isNotBlank() }?.let { cookies ->
             builder.add("cookie", cookies)
         }
         return builder.build()
     }
 
     private suspend fun fetchPage(url: HttpUrl): Result<String> {
-        val request = Request.Builder()
-            .url(url)
-            .headers(buildHeaders())
-            .get()
-            .build()
-
         var lastError: IOException? = null
         for (attempt in 0 until maxAttempts) {
+            // Rebuild each attempt so rotated cookies and fresh headers are sent.
+            val request = Request.Builder()
+                .url(url)
+                .headers(buildHeaders(url))
+                .get()
+                .build()
             try {
                 val response = executeCall(okHttpClient.newCall(request))
                 val code = response.code
-                when {
-                    code in 200..299 -> {
-                        applySetCookies(url, response.setCookies)
-                        return Result.success(response.body)
-                    }
-                    isAuthResponseCode(code) -> {
-                        val detail = "HTTP $code authentication failure"
-                        if (apiKey.isNotBlank()) {
-                            authManager.clearCookies()
-                            return Result.failure(SyncError.AuthError(detail))
+                if (isAuthResponseCode(code)) {
+                    val detail = "HTTP $code authentication failure"
+                    if (apiKey.isNotBlank()) {
+                        return if (authManager.clearCookies()) {
+                            Result.failure(SyncError.AuthError(detail))
+                        } else {
+                            Result.failure(
+                                SyncError.IoError("$detail; failed to clear stored grocery session")
+                            )
                         }
+                    }
+                    return Result.failure(
+                        SyncError.IoError("$detail: grocery API key is not configured")
+                    )
+                }
+                if (response.setCookies.isNotEmpty()) {
+                    val persisted = authManager.updateCookiesFromResponse(
+                        url = url.toString(),
+                        setCookieHeaders = response.setCookies
+                    )
+                    if (!persisted) {
                         return Result.failure(
-                            SyncError.IoError("$detail: grocery API key is not configured")
+                            SyncError.IoError("Failed to persist rotated grocery session")
                         )
                     }
+                }
+                response.bodyError?.let { throw it }
+                when {
+                    code in 200..299 -> return Result.success(response.body)
                     code in 500..599 && attempt < maxAttempts - 1 -> delay(backoffMillis(attempt))
                     else -> return Result.failure(
                         SyncError.IoError("API error: $code - ${response.body.take(512)}")
@@ -251,36 +265,6 @@ class GroceryIngestionServiceImpl(
     private fun isAuthResponseCode(code: Int): Boolean =
         code == 401 || code == 403 || code in 300..399
 
-    private suspend fun applySetCookies(url: HttpUrl, setCookieHeaders: List<String>) {
-        if (setCookieHeaders.isEmpty()) return
-        val cookiesByName = linkedMapOf<String, String>()
-        authManager.getCookies()?.split(';')?.forEach { part ->
-            val trimmed = part.trim()
-            val equalsIndex = trimmed.indexOf('=')
-            if (equalsIndex > 0) {
-                cookiesByName[trimmed.substring(0, equalsIndex).trim()] = trimmed
-            }
-        }
-        var changed = false
-        val now = System.currentTimeMillis()
-        for (header in setCookieHeaders) {
-            val cookie = Cookie.parse(url, header) ?: continue
-            if (cookie.expiresAt <= now) {
-                cookiesByName.remove(cookie.name)
-            } else {
-                cookiesByName[cookie.name] = "${cookie.name}=${cookie.value}"
-            }
-            changed = true
-        }
-        if (!changed) return
-        val merged = cookiesByName.values.joinToString("; ")
-        if (merged.isBlank()) {
-            authManager.clearCookies()
-        } else {
-            authManager.saveCookies(merged)
-        }
-    }
-
     private suspend fun executeCall(call: Call): HttpResponse =
         suspendCancellableCoroutine { continuation ->
             continuation.invokeOnCancellation { call.cancel() }
@@ -295,13 +279,25 @@ class GroceryIngestionServiceImpl(
                     try {
                         val result = response.use {
                             val code = it.code
+                            val setCookies = it.headers("Set-Cookie")
                             // Do not consume auth-failure bodies: a truncated body must not
                             // turn an auth failure into a network error/retry.
-                            val body = if (isAuthResponseCode(code)) "" else it.body?.string() ?: ""
+                            var body = ""
+                            var bodyError: IOException? = null
+                            if (!isAuthResponseCode(code)) {
+                                try {
+                                    body = it.body?.string() ?: ""
+                                } catch (e: IOException) {
+                                    // Keep status and Set-Cookie headers so rotation still
+                                    // applies before the retryable body failure.
+                                    bodyError = e
+                                }
+                            }
                             HttpResponse(
                                 code = code,
                                 body = body,
-                                setCookies = it.headers("Set-Cookie")
+                                setCookies = setCookies,
+                                bodyError = bodyError
                             )
                         }
                         if (continuation.isActive) {
@@ -324,8 +320,7 @@ class GroceryIngestionServiceImpl(
         (initialBackoffMillis shl attempt).coerceAtMost(MAX_BACKOFF_MILLIS)
 
     companion object {
-        internal const val SEARCH_URL =
-            "https://apip.colruyt.be/gateway/emec.colruyt.protected.bffsvc/cg/nl/api/product-search-prs"
+        internal const val SEARCH_URL = GroceryAuthManager.CATALOG_API_URL
         private const val USER_AGENT =
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36"

@@ -33,7 +33,7 @@ import java.math.BigDecimal
  */
 object GroceryJsonParser {
 
-    private val multiplierPattern = Regex("""^(\d+(?:[.,]\d+)?)\s*[x×]\s*(.+)$""")
+    private val multiplierPattern = Regex("""^(\d+(?:[.,]\d+)?)\s*[x×]\s*+(.+)$""")
     private val unitPattern = Regex("""^(\d+(?:[.,]\d+)?)\s*([a-zA-Z]+)$""")
     private const val MAX_CONTENT_MULTIPLIERS = 16
 

@@ -2,6 +2,8 @@ package com.svantheemsche.appetijt.data.export
 
 import android.content.ContentResolver
 import android.content.Context
+import android.content.ContextWrapper
+import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.os.Build
@@ -150,6 +152,7 @@ class DatabaseExporter(
 
                     // Validate the temp file is a valid SQLite database by opening it
                     // Do this BEFORE closing the original database so we can abort without side effects
+                    var needsLegacyMigration = false
                     SQLiteDatabase.openDatabase(tempDbFile!!.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
                         // Use rawQuery for PRAGMA integrity_check which returns rows
                         db.rawQuery("PRAGMA integrity_check", emptyArray<String>()).use { cursor ->
@@ -182,6 +185,20 @@ class DatabaseExporter(
                             throw IllegalStateException(
                                 "Database version mismatch: expected version ${AppetijtDatabase.DATABASE_VERSION}, found $userVersion"
                             )
+                        }
+                        needsLegacyMigration = userVersion == 1
+
+                        // Triggers in a restored database could execute arbitrary writes on
+                        // later grocery imports/syncs, so reject them before replacing the DB.
+                        db.rawQuery(
+                            "SELECT name FROM sqlite_master WHERE type = 'trigger' LIMIT 1",
+                            emptyArray<String>()
+                        ).use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                throw IllegalStateException(
+                                    "Database schema validation failed: triggers are not allowed (found ${cursor.getString(0)})"
+                                )
+                            }
                         }
 
                         // Validate complete Room schema - check column structure for required tables
@@ -239,6 +256,9 @@ class DatabaseExporter(
                                 throw IllegalStateException("Database foreign key check failed")
                             }
                         }
+                    }
+                    if (needsLegacyMigration) {
+                        preflightLegacyMigration(tempDbFile)
                     }
                     Timber.d("Temporary database file validated (integrity, schema, columns, and version)")
 
@@ -303,6 +323,79 @@ class DatabaseExporter(
                 }
             }
         }
+
+    /**
+     * Opens the selected legacy backup with Room in an isolated path so MIGRATION_1_2
+     * and Room schema validation run before the live database is displaced. On success
+     * the temp file is already upgraded to the current schema.
+     */
+    private fun preflightLegacyMigration(tempDbFile: File) {
+        val preflightContext = object : ContextWrapper(context.applicationContext) {
+            override fun getDatabasePath(name: String): File = tempDbFile
+
+            override fun openOrCreateDatabase(
+                name: String,
+                mode: Int,
+                factory: SQLiteDatabase.CursorFactory?
+            ): SQLiteDatabase = openOrCreateDatabase(name, mode, factory, null)
+
+            override fun openOrCreateDatabase(
+                name: String,
+                mode: Int,
+                factory: SQLiteDatabase.CursorFactory?,
+                errorHandler: DatabaseErrorHandler?
+            ): SQLiteDatabase {
+                val db = SQLiteDatabase.openOrCreateDatabase(
+                    tempDbFile.absolutePath,
+                    factory,
+                    errorHandler
+                )
+                if (mode and Context.MODE_ENABLE_WRITE_AHEAD_LOGGING != 0) {
+                    db.enableWriteAheadLogging()
+                }
+                return db
+            }
+
+            override fun deleteDatabase(name: String): Boolean = tempDbFile.delete()
+        }
+        var preflightDb: AppetijtDatabase? = null
+        var migrationFailure: Exception? = null
+        var closeFailure: Exception? = null
+        try {
+            preflightDb = AppetijtDatabase.buildDatabase(preflightContext, dbFileName)
+            preflightDb.openHelper.writableDatabase
+            Timber.d("Legacy database migration preflight succeeded")
+        } catch (e: Exception) {
+            migrationFailure = e
+        } finally {
+            try {
+                preflightDb?.close()
+            } catch (e: Exception) {
+                closeFailure = e
+                Timber.w(e, "Failed to close legacy migration preflight database")
+            }
+        }
+        if (closeFailure != null) {
+            // Without a successful close, migration pages may exist only in the WAL.
+            // Abort the import before the live database can be replaced.
+            throw IllegalStateException(
+                "Failed to close legacy database migration preflight",
+                closeFailure
+            )
+        }
+        listOf("-wal", "-shm", "-journal").forEach { suffix ->
+            val sidecar = File(tempDbFile.path + suffix)
+            if (sidecar.exists() && !sidecar.delete()) {
+                Timber.w("Failed to delete preflight sidecar: ${sidecar.absolutePath}")
+            }
+        }
+        if (migrationFailure != null) {
+            throw IllegalStateException(
+                "Legacy database migration preflight failed",
+                migrationFailure
+            )
+        }
+    }
 
     private data class ColumnSpec(
         val name: String,

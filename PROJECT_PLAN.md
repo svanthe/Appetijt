@@ -74,7 +74,7 @@
 
 ### 2.4c WebView Login Flow — COMPLETED
 - `GroceryAuthManager` / `GroceryAuthManagerImpl` — EncryptedSharedPreferences (`catalog_auth` / `catalog_session_cookies`), sanitizes cookie string, validates `clpbff_session`, clears on logout/401. Encryption failure fails closed (no plaintext fallback).
-- `GroceryLoginActivity` — WebView login on the provider site, captures `clpbff_session` from `CookieManager.getCookie()` across provider/identity URLs, clears jar before login and after capture, handles back/rotation/errors, returns `RESULT_OK`.
+- `GroceryLoginActivity` — WebView login on the provider site, captures `clpbff_session` from `CookieManager.getCookie()` for the catalog API URL (with path-scoped catalog fallbacks), clears jar before login and after capture, handles back/rotation/errors, returns `RESULT_OK`.
 - Settings UI — connection status ("Connected"/"Not connected"), "Connect account"/"Reconnect", "Sync catalog", last sync summary, import grocery JSON, export/import DB.
 - `MainActivity` — wires login ActivityResult launcher, JSON file picker and grocery repositories; reinitializes grocery dependencies after DB import.
 - 401 during sync → cookies cleared, status refreshed, snackbar prompts user to reconnect in Settings.

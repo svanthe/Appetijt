@@ -32,6 +32,7 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.svantheemsche.appetijt.data.auth.GroceryAuthManager
 import com.svantheemsche.appetijt.data.auth.GroceryAuthManagerImpl
@@ -52,10 +53,12 @@ class GroceryLoginActivity : ComponentActivity() {
     private var saving = false
     private var visitedIdentityProvider = false
     private var webViewDestroyed = false
+    private var loginReady = false
+    private var cleanupToken: String? = null
     private val handler = Handler(Looper.getMainLooper())
     private val cookiePoll = object : Runnable {
         override fun run() {
-            if (completed) return
+            if (completed || !loginReady) return
             if (maybeCompleteLogin(webView.url)) return
             handler.postDelayed(this, COOKIE_POLL_INTERVAL_MS)
         }
@@ -63,21 +66,45 @@ class GroceryLoginActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        restoreLoginState(savedInstanceState)
         authManager = GroceryAuthManagerImpl(applicationContext)
+        GroceryWebViewCleanup.beginLogin(applicationContext) { token ->
+            if (isFinishing || isDestroyed) return@beginLogin
+            if (token == null) {
+                Timber.e("Failed to prepare WebView cookie cleanup marker")
+                Toast.makeText(applicationContext, R.string.grocery_login_error, Toast.LENGTH_LONG).show()
+                finishWithoutWebView()
+                return@beginLogin
+            }
+            cleanupToken = token
+            startLogin(savedInstanceState)
+        }
+    }
+
+    private fun restoreLoginState(savedInstanceState: Bundle?) {
         completed = savedInstanceState?.getBoolean(KEY_COMPLETED, false) == true
         pendingResultCode = savedInstanceState?.getInt(KEY_RESULT_CODE, RESULT_CANCELED)
             ?: RESULT_CANCELED
         visitedIdentityProvider = savedInstanceState?.getBoolean(KEY_VISITED_IDENTITY, false) == true
+    }
+
+    private fun startLogin(savedInstanceState: Bundle?) {
         if (completed) {
             // The previous instance already saved or failed to save the session.
             // Finish cookie cleanup and return the same pending result.
             finishWithClearedCookies(pendingResultCode)
             return
         }
-        setContentView(R.layout.activity_grocery_login)
-
-        webView = findViewById(R.id.grocery_webview)
-        configureWebView()
+        try {
+            setContentView(R.layout.activity_grocery_login)
+            webView = findViewById(R.id.grocery_webview)
+            configureWebView()
+        } catch (e: RuntimeException) {
+            Timber.e(e, "Grocery login WebView unavailable")
+            Toast.makeText(applicationContext, R.string.grocery_login_error, Toast.LENGTH_LONG).show()
+            finishWithoutWebView()
+            return
+        }
 
         val restored = savedInstanceState != null && webView.restoreState(savedInstanceState) != null
         if (!restored) {
@@ -89,12 +116,15 @@ class GroceryLoginActivity : ComponentActivity() {
                 if (::webView.isInitialized && webView.canGoBack()) {
                     webView.goBack()
                 } else {
-                    completed = true
-                    pendingResultCode = RESULT_CANCELED
-                    finishWithClearedCookies(pendingResultCode)
+                    cancelLogin()
                 }
             }
         })
+        loginReady = true
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            handler.removeCallbacks(cookiePoll)
+            handler.post(cookiePoll)
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -155,7 +185,7 @@ class GroceryLoginActivity : ComponentActivity() {
         saving = true
         handler.removeCallbacks(cookiePoll)
         lifecycleScope.launch {
-            val saved = authManager.saveCookies(cookies)
+            val saved = authManager.saveCookies(cookies, GroceryAuthManager.CATALOG_API_URL)
             saving = false
             completed = true
             pendingResultCode = if (saved) {
@@ -177,17 +207,39 @@ class GroceryLoginActivity : ComponentActivity() {
         return true
     }
 
+    private fun cancelLogin() {
+        completed = true
+        pendingResultCode = RESULT_CANCELED
+        finishWithClearedCookies(pendingResultCode)
+    }
+
+    private fun finishWithoutWebView() {
+        completed = true
+        pendingResultCode = RESULT_CANCELED
+        GroceryWebViewCleanup.abandonLogin(cleanupToken)
+        setResult(RESULT_CANCELED)
+        finish()
+    }
+
     private fun finishWithClearedCookies(resultCode: Int) {
         handler.removeCallbacks(cookiePoll)
         // Stop WebView networking and destroy it before deleting cookies so a pending
         // response cannot recreate a session cookie after cleanup completes.
         stopWebView()
-        CookieManager.getInstance().removeAllCookies {
-            CookieManager.getInstance().flush()
-            if (!isFinishing && !isDestroyed) {
-                setResult(resultCode)
-                finish()
-            }
+        val token = cleanupToken
+        if (token == null) {
+            finishWithResult(resultCode)
+            return
+        }
+        GroceryWebViewCleanup.cleanupAfterLogin(applicationContext, token) {
+            finishWithResult(resultCode)
+        }
+    }
+
+    private fun finishWithResult(resultCode: Int) {
+        if (!isFinishing && !isDestroyed) {
+            setResult(resultCode)
+            finish()
         }
     }
 
@@ -203,7 +255,7 @@ class GroceryLoginActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (!completed) {
+        if (!completed && loginReady) {
             handler.removeCallbacks(cookiePoll)
             handler.post(cookiePoll)
         }
@@ -215,14 +267,24 @@ class GroceryLoginActivity : ComponentActivity() {
     }
 
     private fun clearAndLoadLoginPage() {
-        val cookieManager = CookieManager.getInstance()
-        // Always start from a clean cookie jar so an expired session cannot be
-        // mistaken for a successful login on the first page load.
-        cookieManager.removeAllCookies {
-            cookieManager.flush()
-            if (!isFinishing && !isDestroyed) {
-                webView.loadUrl(LOGIN_URL)
+        try {
+            val cookieManager = CookieManager.getInstance()
+            // Always start from a clean cookie jar so an expired session cannot be
+            // mistaken for a successful login on the first page load.
+            cookieManager.removeAllCookies {
+                try {
+                    cookieManager.flush()
+                } catch (e: RuntimeException) {
+                    Timber.w(e, "Failed to flush WebView cookies before login")
+                }
+                if (!isFinishing && !isDestroyed) {
+                    webView.loadUrl(LOGIN_URL)
+                }
             }
+        } catch (e: RuntimeException) {
+            Timber.e(e, "CookieManager unavailable before login")
+            Toast.makeText(applicationContext, R.string.grocery_login_error, Toast.LENGTH_LONG).show()
+            cancelLogin()
         }
     }
 
@@ -247,41 +309,53 @@ class GroceryLoginActivity : ComponentActivity() {
         host == IDENTITY_HOST || host?.endsWith(".$IDENTITY_HOST") == true
 
     private fun findSessionCookies(currentUrl: String?): String? {
-        val cookieManager = CookieManager.getInstance()
+        // Prefer exactly what the browser would send to the API URL so captured cookies
+        // already respect the browser's domain, path, and expiry scope.
+        val cookieManager = try {
+            CookieManager.getInstance()
+        } catch (e: RuntimeException) {
+            Timber.w(e, "CookieManager unavailable while reading session")
+            return null
+        }
+        val apiCookies = try {
+            cookieManager.getCookie(GroceryAuthManager.CATALOG_API_URL)
+        } catch (e: RuntimeException) {
+            Timber.w(e, "Failed to read API session cookies")
+            null
+        }
+        if (GroceryAuthManager.hasSessionCookie(apiCookies)) {
+            return apiCookies
+        }
+        // Some login flows complete with the session only visible on a path-scoped
+        // catalog URL. Capture just that session cookie; unrelated website cookies
+        // remain in the WebView jar, which is cleared after saving. Identity-host-only
+        // cookies are intentionally not copied: the browser would not send them to
+        // the catalog or API, so a successful return to the catalog does not rely on
+        // them and copying them would store a session the API never sees.
         val catalogCandidates = buildList {
-            // Prefer cookies for the exact API URL so path-scoped API cookies are not lost.
-            add(API_COOKIE_URL)
+            if (currentUrl != null && isCatalogHost(hostOf(currentUrl))) add(currentUrl)
             add(LOGIN_URL)
             add("https://www.$CATALOG_HOST/nl/")
-            add("https://$CATALOG_HOST")
-            if (isCatalogHost(hostOf(currentUrl))) {
-                add(currentUrl)
-            }
-        }.filterNotNull().distinct()
-        val catalogCookies = linkedMapOf<String, String>()
+        }.distinct()
         for (candidate in catalogCandidates) {
-            val cookies = cookieManager.getCookie(candidate) ?: continue
-            for (part in cookies.split(';')) {
-                val trimmed = part.trim()
-                if (trimmed.isEmpty()) continue
-                val name = trimmed.substringBefore('=', missingDelimiterValue = "")
-                if (name.isNotBlank() && name !in catalogCookies) {
-                    catalogCookies[name] = trimmed
-                }
+            val catalogCookies = try {
+                cookieManager.getCookie(candidate)
+            } catch (e: RuntimeException) {
+                Timber.w(e, "Failed to read catalog session cookies")
+                null
+            } ?: continue
+            val sessionCookie = catalogCookies.split(';')
+                .map { it.trim() }
+                .firstOrNull { GroceryAuthManager.hasSessionCookie(it) }
+                ?: continue
+            // Keep any API-applicable companion cookies already visible to the API URL.
+            return if (apiCookies.isNullOrBlank()) {
+                sessionCookie
+            } else {
+                "$sessionCookie; $apiCookies"
             }
         }
-        val combined = catalogCookies.values.joinToString("; ")
-        if (GroceryAuthManager.hasSessionCookie(combined)) {
-            return combined
-        }
-        // If the session cookie is only visible on the identity host, keep only that
-        // session cookie from it so unrelated identity cookies are never sent to the API.
-        val identityCookies = cookieManager.getCookie(IDENTITY_LOGIN_URL) ?: return null
-        val sessionCookie = identityCookies.split(';')
-            .map { it.trim() }
-            .firstOrNull { GroceryAuthManager.hasSessionCookie(it) }
-            ?: return null
-        return if (combined.isBlank()) sessionCookie else "$combined; $sessionCookie"
+        return null
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -297,9 +371,9 @@ class GroceryLoginActivity : ComponentActivity() {
     override fun onDestroy() {
         handler.removeCallbacks(cookiePoll)
         stopWebView()
-        if (isFinishing && !completed) {
-            CookieManager.getInstance().removeAllCookies(null)
-            CookieManager.getInstance().flush()
+        val token = cleanupToken
+        if (isFinishing && !completed && token != null) {
+            GroceryWebViewCleanup.cleanupAfterLogin(applicationContext, token) { }
         }
         super.onDestroy()
     }
@@ -312,8 +386,5 @@ class GroceryLoginActivity : ComponentActivity() {
         private const val CATALOG_HOST = "colruyt.be"
         private const val IDENTITY_HOST = "myxtra.be"
         const val LOGIN_URL = "https://www.colruyt.be"
-        const val IDENTITY_LOGIN_URL = "https://login.myxtra.be"
-        private const val API_COOKIE_URL =
-            "https://apip.colruyt.be/gateway/emec.colruyt.protected.bffsvc/cg/nl/api/product-search-prs"
     }
 }

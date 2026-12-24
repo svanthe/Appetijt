@@ -30,6 +30,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import okhttp3.Call
+import okhttp3.Cookie
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -38,6 +40,7 @@ import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -236,6 +239,86 @@ class GroceryIngestionServiceTest {
     }
 
     @Test
+    fun `rotated cookie from retryable server error is sent on retry`() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(500)
+                .addHeader("Set-Cookie", "clpbff_session=rotated; Path=/; HttpOnly")
+        )
+        server.enqueue(jsonResponse(pageTwoProducts = false))
+
+        val service = createService(maxAttempts = 2, initialBackoffMillis = 1L)
+        assertTrue(service.ingestPage(placeId = "924", skip = 0).isSuccess)
+        assertEquals("clpbff_session=rotated", fakeAuthManager.getCookies())
+
+        assertEquals("clpbff_session=session", server.takeRequest().getHeader("cookie"))
+        assertEquals("clpbff_session=rotated", server.takeRequest().getHeader("cookie"))
+    }
+
+    @Test
+    fun `rotated cookie is persisted before retrying a body read failure`() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("Set-Cookie", "clpbff_session=rotated; Path=/; HttpOnly")
+                .setBody("x".repeat(1_000_000))
+                .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+        )
+        server.enqueue(jsonResponse(pageTwoProducts = false))
+
+        val service = createService(maxAttempts = 2, initialBackoffMillis = 1L)
+        assertTrue(service.ingestPage(placeId = "924", skip = 0).isSuccess)
+        assertEquals("clpbff_session=rotated", fakeAuthManager.getCookies())
+
+        assertEquals("clpbff_session=session", server.takeRequest().getHeader("cookie"))
+        assertEquals("clpbff_session=rotated", server.takeRequest().getHeader("cookie"))
+    }
+
+    @Test
+    fun `failed rotated cookie persistence fails ingestion without upserting`() = runTest {
+        fakeAuthManager.updateResult = false
+        server.enqueue(
+            jsonResponse(pageTwoProducts = false)
+                .addHeader("Set-Cookie", "clpbff_session=rotated; Path=/; HttpOnly")
+        )
+
+        val result = createService().ingestAll()
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull() is SyncError.IoError)
+        assertEquals(1, fakeAuthManager.updateCalls)
+        assertEquals(0, fakeRepository.upsertCalls.size)
+    }
+
+    @Test
+    fun `authentication failure clears session even when rotation persistence fails`() = runTest {
+        fakeAuthManager.updateResult = false
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(401)
+                .addHeader("Set-Cookie", "clpbff_session=rotated; Path=/; HttpOnly")
+                .setBody("unauthorized")
+        )
+
+        val result = createService().ingestPage(placeId = "924", skip = 0)
+
+        assertTrue(result.exceptionOrNull() is SyncError.AuthError)
+        assertEquals(1, fakeAuthManager.clearCalls)
+        assertNull(fakeAuthManager.getCookies())
+    }
+
+    @Test
+    fun `failed cookie clear on authentication failure is not reported as AuthError`() = runTest {
+        fakeAuthManager.clearResult = false
+        server.enqueue(MockResponse().setResponseCode(401).setBody("unauthorized"))
+
+        val result = createService().ingestPage(placeId = "924", skip = 0)
+
+        assertTrue(result.exceptionOrNull() is SyncError.IoError)
+        assertEquals(1, fakeAuthManager.clearCalls)
+    }
+
+    @Test
     fun `ingestAll reports failure when page limit leaves products unfetched`() = runTest {
         server.enqueue(
             MockResponse().setResponseCode(200).setBody(
@@ -377,17 +460,57 @@ class GroceryIngestionServiceTest {
 
     private class FakeAuthManager(private var cookies: String?) : GroceryAuthManager {
         var clearCalls = 0
+        var updateCalls = 0
+        var updateResult = true
+        var clearResult = true
 
-        override suspend fun saveCookies(cookies: String): Boolean {
+        override suspend fun saveCookies(cookies: String, scopeUrl: String?): Boolean {
             this.cookies = cookies
             return true
         }
 
         override suspend fun getCookies(): String? = cookies
 
-        override suspend fun clearCookies() {
+        override suspend fun getCookiesForUrl(url: String): String? = cookies
+
+        override suspend fun updateCookiesFromResponse(
+            url: String,
+            setCookieHeaders: List<String>
+        ): Boolean {
+            updateCalls++
+            if (!updateResult) return false
+            val target = url.toHttpUrlOrNull() ?: return false
+            val cookiesByName = linkedMapOf<String, String>()
+            cookies?.split(';')?.forEach { part ->
+                val trimmed = part.trim()
+                val equalsIndex = trimmed.indexOf('=')
+                if (equalsIndex > 0) {
+                    cookiesByName[trimmed.substring(0, equalsIndex).trim()] = trimmed
+                }
+            }
+            var changed = false
+            val now = System.currentTimeMillis()
+            for (header in setCookieHeaders) {
+                val cookie = Cookie.parse(target, header) ?: continue
+                if (cookie.expiresAt <= now) {
+                    cookiesByName.remove(cookie.name)
+                } else {
+                    cookiesByName[cookie.name] = "${cookie.name}=${cookie.value}"
+                }
+                changed = true
+            }
+            if (!changed) return true
+            val merged = cookiesByName.values.joinToString("; ")
+            if (merged.isBlank()) return clearCookies()
+            cookies = merged
+            return true
+        }
+
+        override suspend fun clearCookies(): Boolean {
             clearCalls++
+            if (!clearResult) return false
             cookies = null
+            return true
         }
 
         override suspend fun hasSession(): Boolean = GroceryAuthManager.hasSessionCookie(cookies)
