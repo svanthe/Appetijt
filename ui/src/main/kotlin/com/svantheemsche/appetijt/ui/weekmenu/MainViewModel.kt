@@ -477,6 +477,10 @@ class MainViewModel(
         libraryJob = null
         groceryJob?.cancelAndJoin()
         groceryJob = null
+        // A cancelled grocery job may have cleared the stored session before it stopped
+        // updating state. Refresh from this still-active coroutine so the UI reflects it
+        // even when the database import later fails validation.
+        refreshCatalogConnectionNow()
         _state.update { if (it.isGrocerySyncing) it.copy(isGrocerySyncing = false) else it }
     }
 

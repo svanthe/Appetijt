@@ -147,6 +147,32 @@ class GroceryViewModelTest {
     }
 
     @Test
+    fun `failed database import refreshes catalog connection after cancelled sync`() = runTest {
+        val uri = Uri.parse("content://test/database.backup")
+        hasSession = true
+        viewModel.refreshCatalogConnection()
+        advanceUntilIdle()
+        val started = CompletableDeferred<Unit>()
+        coEvery { mockIngestionService.ingestAll(any()) } coAnswers {
+            started.complete(Unit)
+            CompletableDeferred<Unit>().await()
+            Result.failure(SyncError.IoError("cancelled"))
+        }
+        coEvery { mockDatabaseExporter.importFromUri(uri) } returns false
+
+        viewModel.syncCatalog()
+        runCurrent()
+        assertTrue(started.isCompleted)
+        hasSession = false
+        val imported = viewModel.importDatabase(uri)
+        advanceUntilIdle()
+
+        assertFalse(imported)
+        assertFalse(viewModel.state.value.isCatalogConnected)
+        assertEquals("Failed to import database", viewModel.state.value.errorMessage)
+    }
+
+    @Test
     fun `syncCatalog refuses to call API when not connected`() = runTest {
         viewModel.syncCatalog()
         advanceUntilIdle()
