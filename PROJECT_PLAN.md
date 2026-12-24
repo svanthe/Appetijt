@@ -1,4 +1,4 @@
-# Appetijt — Project Plan (Revised 2026-12-22)
+# Appetijt — Project Plan (Revised 2026-12-24)
 
 ## Current State Summary
 
@@ -7,6 +7,12 @@
 - **Room Migration v2→v1** — `MIGRATION_2_1` drops `grocery_items`/`purchase_log`, registered in `AppetijtDatabase`
 - **Move Recipe Bug** — Fixed `selectDay(toDate)` + `loadWeekState()`, added `recipeExistsOnDate` check
 - **Maestro/QA Fixes** (PR #3) — All CodeRabbit findings addressed
+
+### 🚧 IN REVIEW
+- **Phase 2: Grocery Foundation** — PR #31 on `feature/phase2-grocery-xtra-auth`
+  - Unit/UI tests (`domain`, `data`, `ui`, `app`), `assembleDebug`, and AndroidTest compilation passing.
+  - Local fresh CodeRabbit review: 0 findings.
+  - Live device smoke test passed 2026-12-24: WebView login with 2FA, encrypted session persistence across relaunch, initial catalog sync (231 products), and repeat sync (231 unchanged).
 
 ### ✅ Phase 1.2: Import/Restore — **COMPLETED**
 **Implemented** — `DatabaseExporter.importFromUri(uri)`:
@@ -38,7 +44,7 @@
 
 ---
 
-## ✅ Phase 2: Minimal Grocery Storage (Frequency Tracking) — **COMPLETED (2026-12-22)**
+## ✅ Phase 2: Minimal Grocery Storage (Frequency Tracking) — **COMPLETED & LIVE-VERIFIED (2026-12-24)**
 
 ### 2.1 Data Model — COMPLETED
 | Entity | Fields |
@@ -51,20 +57,20 @@
 
 ### 2.2 DAOs + Repository — COMPLETED
 - `GroceryItemDao` / `PurchaseLogDao` — CRUD + frequency aggregates (`totalPurchases`, `totalQuantity`, `avgPricePerUom`, `lastPricePerUom`)
-- `GrocerySyncRepository` — conflict-aware upsert on `technicalArticleNumber` preserving `skuId`, returns `SyncResult(inserted, updated, unchanged, conflicts)`
+- `GrocerySyncRepository` — conflict-aware upsert on `technicalArticleNumber` preserving `skuId`, returns `SyncResult(inserted, updated, unchanged, conflicts, skipped)`
 
 ### 2.4a Manual JSON Import (File Picker) — COMPLETED
-- `GroceryJsonParser` — parses nested `products` array and `productsFound`; handles `content` values like `600g`, `±1,5 L`, `6x1L`
-- `GrocerySyncRepositoryImpl` — JSON string / URI import with 10 MB input cap
+- `GroceryJsonParser` — parses nested `products` array and `productsFound`; skips malformed product entries individually while preserving the raw remote page count; handles `content` values like `600g`, `±1,5 L`, `6x1L`
+- `GrocerySyncRepositoryImpl` — JSON string / URI import with 10 MB input cap and cancellable bounded URI reads
 - Settings UI: Gear → SettingsDialog → "Import Grocery Data" (OpenDocument + `application/json` / `text/plain`)
-- Snackbar feedback with inserted/updated/unchanged/conflict counts
+- Snackbar feedback with inserted/updated/unchanged/conflict/skipped counts
 
 ### 2.4b Grocery Catalog Ingestion Service — COMPLETED
-- `GroceryIngestionService` + impl — pagination `size=50`, `skip` advancing by returned products until `productsFound`
+- `GroceryIngestionService` + impl — pagination `size=50`, `skip` advancing by raw returned products until `productsFound`; incomplete traversal fails instead of silently stopping
 - Provider headers (`accept`, `accept-language`, `origin`, `referer`, `user-agent`, `x-cg-apikey`, `cookie`)
-- `NetworkModule` — OkHttpClient (30s timeouts, redirects disabled to avoid leaking headers, BASIC logging so headers/cookies are never logged)
-- API key configured via `local.properties` (`groceryApiKey=...`) or `GROCERY_API_KEY` env var; empty by default
-- Retries 5xx/network errors with exponential backoff; 401 clears stored cookies and returns `SyncError.AuthError`; cancellation cancels the in-flight HTTP call
+- `NetworkModule` — OkHttpClient (30s connect/read/write, 60s call timeout, redirects disabled to avoid leaking headers, BASIC logging so headers/cookies are never logged)
+- API key configured via `local.properties` (`groceryApiKey=...`) or `GROCERY_API_KEY` env var; empty by default; `local.properties` is ignored and untracked
+- `Set-Cookie` rotation/expiry is merged into the stored cookie string; retries 5xx/network errors with exponential backoff; 401/403/3xx clears stored cookies (when API key is configured) and returns `SyncError.AuthError`; cancellation cancels the in-flight HTTP call
 
 ### 2.4c WebView Login Flow — COMPLETED
 - `GroceryAuthManager` / `GroceryAuthManagerImpl` — EncryptedSharedPreferences (`catalog_auth` / `catalog_session_cookies`), sanitizes cookie string, validates `clpbff_session`, clears on logout/401. Encryption failure fails closed (no plaintext fallback).
@@ -73,6 +79,11 @@
 - `MainActivity` — wires login ActivityResult launcher, JSON file picker and grocery repositories; reinitializes grocery dependencies after DB import.
 - 401 during sync → cookies cleared, status refreshed, snackbar prompts user to reconnect in Settings.
 - Database import cancels and joins any active grocery import/sync before replacing Room, and stale grocery dependencies are cleared on update.
+
+### 2.4d Backup & Security Hardening — COMPLETED
+- `DatabaseExporter` strictly validates v2 grocery tables (columns, indexes/uniqueness, foreign keys, `PRAGMA foreign_key_check`) while legacy v1 backups still restore through Room `MIGRATION_1_2`.
+- Android backup rules exclude `catalog_auth.xml` and `app_webview`, keeping encrypted session cookies and WebView state out of device backups.
+- `local.properties` (including `groceryApiKey`) is ignored and untracked; a missing key builds with an empty default and produces a clear configuration error at sync time.
 
 ---
 
@@ -129,11 +140,12 @@ Normalize provider `topCategoryName` paths (e.g. `Bereidingen/Charcuterie/Vis/Ve
 ```bash
 cd "/Volumes/Data 1/app-designs/mealplanner"
 
-# Optional: provide grocery API key (do not commit local.properties)
-echo "groceryApiKey=<x-cg-apikey>" >> local.properties
+# Ensure grocery API key is in ignored local.properties:
+# groceryApiKey=<x-cg-apikey>
+# (or export GROCERY_API_KEY=<x-cg-apikey>)
 
 ./gradlew test assembleDebug
 ```
 
-Then implement Phase 2.5 Category Normalizer and Phase 2.6 Recipe→Grocery Matcher.
-Test WebView login + real grocery sync on a device with an account.
+After PR #31 is merged, implement Phase 2.5 Category Normalizer and Phase 2.6 Recipe→Grocery Matcher.
+Phase 2 live validation is complete (2026-12-24); no further manual login/sync smoke test is required for this phase.
