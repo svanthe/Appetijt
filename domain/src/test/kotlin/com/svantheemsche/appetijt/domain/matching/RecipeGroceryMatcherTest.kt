@@ -1,0 +1,391 @@
+/*
+ * Appetijt: A local-first meal planning Android application.
+ * Copyright (C) 2026 Stefan Van Theemsche
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package com.svantheemsche.appetijt.domain.matching
+
+import com.svantheemsche.appetijt.domain.model.GroceryItem
+import com.svantheemsche.appetijt.domain.model.IngredientMatchResult
+import com.svantheemsche.appetijt.domain.model.ManualMatchReason
+import com.svantheemsche.appetijt.domain.model.MatchMethod
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RecipeGroceryMatcherTest {
+
+    private fun item(
+        tan: String,
+        name: String,
+        category: String = "Overig",
+        sku: String = "SKU_$tan"
+    ) = GroceryItem(
+        skuId = sku,
+        technicalArticleNumber = tan,
+        nameShort = name,
+        mainCategory = category,
+        unitOfMeasure = "STK",
+        standardUnitSize = 1.0
+    )
+
+    private fun assertMatched(result: IngredientMatchResult): IngredientMatchResult.Matched {
+        assertTrue("Expected a match, got $result", result is IngredientMatchResult.Matched)
+        return result as IngredientMatchResult.Matched
+    }
+
+    private fun assertManual(result: IngredientMatchResult): IngredientMatchResult.Manual {
+        assertTrue("Expected manual fallback, got $result", result is IngredientMatchResult.Manual)
+        return result as IngredientMatchResult.Manual
+    }
+
+    @Test
+    fun `matches exact TAN from ingredient text before fuzzy matching`() {
+        val catalog = listOf(
+            item("26444", "BONI PANNENK 600G", "Charcuterie"),
+            item("999", "BLOEM", "Droge voeding")
+        )
+
+        val result = assertMatched(RecipeGroceryMatcher.match("500g bloem TAN: 26444", catalog))
+
+        assertEquals(MatchMethod.EXACT_TAN, result.method)
+        assertEquals("26444", result.groceryItem.technicalArticleNumber)
+        assertEquals(1.0, result.score, 0.0)
+    }
+
+    @Test
+    fun `matches explicit TAN argument`() {
+        val catalog = listOf(item("abc-1", "Whatever"))
+
+        val result = assertMatched(
+            RecipeGroceryMatcher.match("500g bloem", catalog, technicalArticleNumber = " abc-1 ")
+        )
+
+        assertEquals(MatchMethod.EXACT_TAN, result.method)
+        assertEquals("abc-1", result.groceryItem.technicalArticleNumber)
+        assertEquals("abc-1", result.normalized.technicalArticleNumber)
+    }
+
+    @Test
+    fun `matches a bare numeric TAN in the ingredient text`() {
+        val catalog = listOf(item("26444", "BONI PANNENK 600G"))
+
+        val result = assertMatched(RecipeGroceryMatcher.match("26444", catalog))
+
+        assertEquals(MatchMethod.EXACT_TAN, result.method)
+        assertEquals("26444", result.groceryItem.technicalArticleNumber)
+        assertEquals("26444", result.normalized.technicalArticleNumber)
+        assertNull(result.normalized.quantity)
+    }
+
+    @Test
+    fun `reports unknown TAN when there is no ingredient name to fuzzy match`() {
+        val result = assertManual(
+            RecipeGroceryMatcher.match("TAN 00000", listOf(item("26444", "BLOEM")))
+        )
+
+        assertEquals(ManualMatchReason.TAN_NOT_FOUND, result.reason)
+        assertEquals(emptyList<GroceryItem>(), result.suggestions)
+    }
+
+    @Test
+    fun `falls back to fuzzy matching when a TAN is unknown but item text exists`() {
+        val catalog = listOf(item("999", "BLOEM", "Droge voeding"))
+
+        val result = assertMatched(
+            RecipeGroceryMatcher.match("500g bloem TAN 00000", catalog)
+        )
+
+        assertEquals(MatchMethod.CATEGORY_FILTERED_FUZZY, result.method)
+        assertEquals("999", result.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `filters fuzzy candidates by inferred category before ranking`() {
+        val catalog = listOf(
+            item("TAN1", "MELK", "Dranken"),
+            item("TAN2", "HALFVOLLE MELK", "Zuivel")
+        )
+
+        val result = assertMatched(RecipeGroceryMatcher.match("250 ml melk", catalog))
+
+        assertEquals(MatchMethod.CATEGORY_FILTERED_FUZZY, result.method)
+        assertEquals("TAN2", result.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `returns manual fallback with suggestions when category hint excludes all candidates`() {
+        val milk = item("TAN1", "MELK", "Dranken")
+
+        val result = assertManual(
+            RecipeGroceryMatcher.match("250 ml melk", listOf(milk))
+        )
+
+        assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, result.reason)
+        assertEquals(listOf(milk), result.suggestions)
+    }
+
+    @Test
+    fun `ranks matching qualifiers ahead of plain ingredient names`() {
+        val plain = item("TAN1", "BLOEM", "Droge voeding")
+        val wholeWheat = item("TAN2", "VOLKOREN BLOEM 1KG", "Droge voeding")
+
+        val result = assertMatched(
+            RecipeGroceryMatcher.match("500g volkoren bloem", listOf(plain, wholeWheat))
+        )
+
+        assertEquals("TAN2", result.groceryItem.technicalArticleNumber)
+        assertEquals(listOf(plain), result.alternatives)
+    }
+
+    @Test
+    fun `prefers shorter plain product name for an unqualified ingredient`() {
+        val plain = item("TAN1", "BLOEM", "Droge voeding")
+        val wholeWheat = item("TAN2", "VOLKOREN BLOEM 1KG", "Droge voeding")
+
+        val result = assertMatched(
+            RecipeGroceryMatcher.match("500g bloem", listOf(wholeWheat, plain))
+        )
+
+        assertEquals("TAN1", result.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `matches measurement words without a quantity`() {
+        val catalog = listOf(item("TAN1", "ZOUT", "Droge voeding"))
+
+        val result = assertMatched(RecipeGroceryMatcher.match("snufje zout", catalog))
+
+        assertEquals("TAN1", result.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `matches Dutch plural pears against a singular catalog name`() {
+        val catalog = listOf(item("TAN1", "PEER", "Groenten en fruit"))
+
+        val result = assertMatched(RecipeGroceryMatcher.match("2 peren", catalog))
+
+        assertEquals("TAN1", result.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `preserves product-defining parenthetical text for variant ranking`() {
+        val catalog = listOf(
+            item("TAN1", "BLOEM", "Droge voeding", "SKU1"),
+            item("TAN2", "ZELFRIJZENDE BLOEM", "Droge voeding", "SKU2")
+        )
+
+        val result = assertMatched(
+            RecipeGroceryMatcher.match("500 g bloem (zelfrijzend)", catalog)
+        )
+
+        assertEquals("TAN2", result.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `preserves parenthetical qualifier for variant ranking`() {
+        val catalog = listOf(
+            item("TAN1", "BLOEM", "Droge voeding", "SKU1"),
+            item("TAN2", "VOLKOREN BLOEM", "Droge voeding", "SKU2")
+        )
+
+        val result = assertMatched(
+            RecipeGroceryMatcher.match("500 g bloem (volkoren)", catalog)
+        )
+
+        assertEquals("TAN2", result.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `keeps canned drinks in their drink category`() {
+        val catalog = listOf(item("TAN1", "BIER", "Dranken"))
+
+        val result = assertMatched(RecipeGroceryMatcher.match("1 blik bier", catalog))
+
+        assertEquals("TAN1", result.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `uses qualifier to match fresh peppers instead of seasoning`() {
+        val catalog = listOf(
+            item("TAN1", "PEPER", "Droge voeding", "SKU1"),
+            item("TAN2", "RODE PEPER", "Groenten en fruit", "SKU2")
+        )
+
+        val result = assertMatched(RecipeGroceryMatcher.match("1 rode peper", catalog))
+
+        assertEquals("TAN2", result.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `uses packaging hint to match canned tomatoes instead of fresh tomatoes`() {
+        val catalog = listOf(
+            item("TAN1", "TOMAAT", "Groenten en fruit", "SKU1"),
+            item("TAN2", "TOMATEN", "Conserven", "SKU2")
+        )
+
+        val canned = assertMatched(RecipeGroceryMatcher.match("1 blik tomaten", catalog))
+        assertEquals("TAN2", canned.groceryItem.technicalArticleNumber)
+
+        val fresh = assertMatched(RecipeGroceryMatcher.match("2 tomaten", catalog))
+        assertEquals("TAN1", fresh.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `falls back to manual when a canned ingredient has no canned candidate`() {
+        val fresh = item("TAN1", "TOMAAT", "Groenten en fruit")
+
+        val result = assertManual(
+            RecipeGroceryMatcher.match("1 blik tomaten", listOf(fresh))
+        )
+
+        assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, result.reason)
+        assertEquals(listOf(fresh), result.suggestions)
+    }
+
+    @Test
+    fun `matches Dutch plural form against a singular catalog name`() {
+        val catalog = listOf(item("TAN1", "TOMAAT", "Groenten en fruit"))
+
+        val result = assertMatched(RecipeGroceryMatcher.match("2 tomaten", catalog))
+
+        assertEquals("TAN1", result.groceryItem.technicalArticleNumber)
+        assertTrue(result.score >= RecipeGroceryMatcher.MIN_AUTO_MATCH_SCORE)
+    }
+
+    @Test
+    fun `matches abbreviated catalog product names fuzzily`() {
+        val catalog = listOf(item("TAN1", "BONI PANNENK 600G"))
+
+        val result = assertMatched(RecipeGroceryMatcher.match("2 pannenkoeken", catalog))
+
+        assertEquals("TAN1", result.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `does not auto-match a short ingredient as a suffix of a longer product`() {
+        val catalog = listOf(item("TAN1", "PANEERMEEL", "Droge voeding"))
+
+        val result = assertManual(RecipeGroceryMatcher.match("100 g meel", catalog))
+
+        assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, result.reason)
+        assertEquals(listOf("PANEERMEEL"), result.suggestions.map { it.nameShort })
+    }
+
+    @Test
+    fun `prefers frozen product when ingredient has a storage qualifier`() {
+        val catalog = listOf(
+            item("TAN1", "ERWTEN", "Groenten en fruit", "SKU1"),
+            item("TAN2", "DIEPVRIES ERWTEN", "Diepvries", "SKU2")
+        )
+
+        val result = assertMatched(
+            RecipeGroceryMatcher.match("300 g diepvries erwten", catalog)
+        )
+
+        assertEquals("TAN2", result.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `falls back to manual with at most five ranked suggestions`() {
+        val catalog = (1..7).map { index ->
+            item("TAN$index", "BLOEM $index", "Droge voeding", "SKU$index")
+        }
+
+        val result = assertManual(RecipeGroceryMatcher.match("500g bl", catalog))
+
+        assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, result.reason)
+        assertEquals(RecipeGroceryMatcher.MAX_MANUAL_SUGGESTIONS, result.suggestions.size)
+        assertEquals(listOf("SKU1", "SKU2", "SKU3", "SKU4", "SKU5"), result.suggestions.map { it.skuId })
+    }
+
+    @Test
+    fun `returns manual result for blank ingredient`() {
+        val result = assertManual(RecipeGroceryMatcher.match("   ", listOf(item("TAN1", "BLOEM"))))
+
+        assertEquals("   ", result.rawIngredient)
+        assertNull(result.normalized)
+        assertEquals(ManualMatchReason.BLANK_INGREDIENT, result.reason)
+        assertEquals(emptyList<GroceryItem>(), result.suggestions)
+    }
+
+    @Test
+    fun `matches an explicit TAN even when ingredient text is blank`() {
+        val catalog = listOf(item("TAN1", "BLOEM", "Droge voeding"))
+
+        val result = assertMatched(
+            RecipeGroceryMatcher.match("   ", catalog, technicalArticleNumber = "TAN1")
+        )
+
+        assertEquals(MatchMethod.EXACT_TAN, result.method)
+        assertEquals("TAN1", result.groceryItem.technicalArticleNumber)
+        assertEquals("TAN1", result.normalized.technicalArticleNumber)
+        assertEquals("", result.normalized.item)
+    }
+
+    @Test
+    fun `falls back to manual when explicit TAN with blank ingredient is unknown`() {
+        val result = assertManual(
+            RecipeGroceryMatcher.match("", listOf(item("TAN1", "BLOEM")), technicalArticleNumber = "TAN2")
+        )
+
+        assertEquals(ManualMatchReason.TAN_NOT_FOUND, result.reason)
+        assertNull(result.normalized?.quantity)
+    }
+
+    @Test
+    fun `does not auto-match minced meat to a different product when gehakt is the noun`() {
+        val catalog = listOf(
+            item("TAN1", "GEMENGD SOEPVLEES", "Colruyt-beenhouwerij"),
+            item("TAN2", "GEHAKT", "Colruyt-beenhouwerij", "SKU2")
+        )
+
+        val result = assertManual(
+            RecipeGroceryMatcher.match("500 g gemengd gehakt", catalog)
+        )
+
+        assertEquals("gemengd gehakt", result.normalized?.item)
+        assertEquals("GEHAKT", result.suggestions.first().nameShort)
+    }
+
+    @Test
+    fun `returns manual result when quantity has no item`() {
+        val result = assertManual(RecipeGroceryMatcher.match("500g", listOf(item("TAN1", "BLOEM"))))
+
+        assertEquals(ManualMatchReason.BLANK_INGREDIENT, result.reason)
+        assertEquals(emptyList<GroceryItem>(), result.suggestions)
+    }
+
+    @Test
+    fun `returns manual result for empty catalog`() {
+        val result = assertManual(RecipeGroceryMatcher.match("500g bloem", emptyList()))
+
+        assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, result.reason)
+        assertEquals(emptyList<GroceryItem>(), result.suggestions)
+    }
+
+    @Test
+    fun `matchAll preserves input order and blank handling`() {
+        val catalog = listOf(item("TAN1", "BLOEM", "Droge voeding"))
+
+        val results = RecipeGroceryMatcher.matchAll(listOf("500g bloem", " "), catalog)
+
+        assertEquals(2, results.size)
+        assertMatched(results[0])
+        assertEquals(ManualMatchReason.BLANK_INGREDIENT, assertManual(results[1]).reason)
+    }
+}

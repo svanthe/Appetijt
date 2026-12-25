@@ -1,0 +1,121 @@
+/*
+ * Appetijt: A local-first meal planning Android application.
+ * Copyright (C) 2026 Stefan Van Theemsche
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package com.svantheemsche.appetijt.data.repository
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.svantheemsche.appetijt.data.local.AppetijtDatabase
+import com.svantheemsche.appetijt.data.local.dao.GroceryItemDao
+import com.svantheemsche.appetijt.data.local.entity.GroceryItemEntity
+import com.svantheemsche.appetijt.domain.model.IngredientMatchResult
+import com.svantheemsche.appetijt.domain.model.ManualMatchReason
+import com.svantheemsche.appetijt.domain.model.MatchMethod
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class RecipeGroceryMatcherRepositoryImplTest {
+
+    private lateinit var database: AppetijtDatabase
+    private lateinit var groceryItemDao: GroceryItemDao
+    private lateinit var repository: RecipeGroceryMatcherRepositoryImpl
+
+    @Before
+    fun setup() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        database = Room.inMemoryDatabaseBuilder(context, AppetijtDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        groceryItemDao = database.groceryItemDao()
+        repository = RecipeGroceryMatcherRepositoryImpl(groceryItemDao)
+    }
+
+    @After
+    fun teardown() {
+        database.close()
+    }
+
+    private fun entity(sku: String, tan: String, name: String, category: String) =
+        GroceryItemEntity(
+            skuId = sku,
+            technicalArticleNumber = tan,
+            nameShort = name,
+            mainCategory = category,
+            unitOfMeasure = "KG",
+            standardUnitSize = 1.0
+        )
+
+    @Test
+    fun `matches ingredients against stored local catalog`() = runBlocking {
+        groceryItemDao.insertGroceryItems(
+            listOf(
+                entity("SKU1", "TAN1", "VOLKOREN BLOEM 1KG", "Droge voeding"),
+                entity("SKU2", "TAN2", "HALFVOLLE MELK", "Zuivel")
+            )
+        )
+
+        val tanMatch = repository.matchIngredient("500g bloem", technicalArticleNumber = "TAN2")
+        assertTrue(tanMatch is IngredientMatchResult.Matched)
+        tanMatch as IngredientMatchResult.Matched
+        assertEquals(MatchMethod.EXACT_TAN, tanMatch.method)
+        assertEquals("SKU2", tanMatch.groceryItem.skuId)
+
+        val fuzzyMatch = repository.matchIngredient("500g volkoren bloem")
+        assertTrue(fuzzyMatch is IngredientMatchResult.Matched)
+        fuzzyMatch as IngredientMatchResult.Matched
+        assertEquals(MatchMethod.CATEGORY_FILTERED_FUZZY, fuzzyMatch.method)
+        assertEquals("SKU1", fuzzyMatch.groceryItem.skuId)
+
+        val milkMatch = repository.matchIngredient("250 ml melk")
+        assertTrue(milkMatch is IngredientMatchResult.Matched)
+        assertEquals("SKU2", (milkMatch as IngredientMatchResult.Matched).groceryItem.skuId)
+
+        val manual = repository.matchIngredient("2 onbekendingredient")
+        assertTrue(manual is IngredientMatchResult.Manual)
+        assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, (manual as IngredientMatchResult.Manual).reason)
+    }
+
+    @Test
+    fun `matches a batch and handles empty input`() = runBlocking {
+        groceryItemDao.insertGroceryItems(
+            listOf(entity("SKU1", "TAN1", "TOMAAT", "Groenten en fruit"))
+        )
+
+        val batch = repository.matchIngredients(listOf("2 tomaten", "   ", "1 onbekendingredient"))
+
+        assertEquals(3, batch.size)
+        assertTrue(batch[0] is IngredientMatchResult.Matched)
+        assertEquals(
+            ManualMatchReason.BLANK_INGREDIENT,
+            (batch[1] as IngredientMatchResult.Manual).reason
+        )
+        assertEquals(
+            ManualMatchReason.NO_CONFIDENT_MATCH,
+            (batch[2] as IngredientMatchResult.Manual).reason
+        )
+        assertEquals(emptyList<IngredientMatchResult>(), repository.matchIngredients(emptyList()))
+    }
+}
