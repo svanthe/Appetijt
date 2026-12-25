@@ -1,4 +1,4 @@
-# Appetijt — Project Plan (Revised 2026-12-24)
+# Appetijt — Project Plan (Revised 2026-12-25)
 
 ## Current State Summary
 
@@ -7,18 +7,17 @@
 - **Room Migration v2→v1** — `MIGRATION_2_1` drops `grocery_items`/`purchase_log`, registered in `AppetijtDatabase`
 - **Move Recipe Bug** — Fixed `selectDay(toDate)` + `loadWeekState()`, added `recipeExistsOnDate` check
 - **Maestro/QA Fixes** (PR #3) — All CodeRabbit findings addressed
-
-### 🚧 IN REVIEW
-- **Phase 2: Grocery Foundation** — PR #31 on `feature/phase2-grocery-xtra-auth`
+- **Phase 2: Grocery Foundation** — Merged via PR #31 (`feature/phase2-grocery-xtra-auth`)
   - Unit/UI tests (`domain`, `data`, `ui`, `app`), `assembleDebug`, and AndroidTest compilation passing.
   - Local fresh CodeRabbit review: 0 findings.
   - Live device smoke test passed 2026-12-24: WebView login with 2FA, encrypted session persistence across relaunch, initial catalog sync (231 products), and repeat sync (231 unchanged).
+- **Phase 2.5: Category Normalizer** — Merged via PR #32 (`feature/phase2.5-category-normalizer`)
 
 ### ✅ Phase 1.2: Import/Restore — **COMPLETED**
 **Implemented** — `DatabaseExporter.importFromUri(uri)`:
 - Validates database integrity (PRAGMA integrity_check)
 - Validates Appetijt schema (recipes, meal_plan tables)
-- Validates Room compatibility (current schema v2, plus legacy v1 backups via `V1_IDENTITY_HASH` + `MIGRATION_1_2`)
+- Validates Room compatibility (current schema v3, plus legacy v1/v2 backups via `V1_IDENTITY_HASH`/`V2_IDENTITY_HASH` + migrations)
 - Validates complete column structure (recipes, meal_plan tables)
 - All validation happens BEFORE closing original database
 - Atomic file replacement with proper recovery on failure
@@ -52,8 +51,8 @@
 | `GroceryItemEntity` | skuId (PK), technicalArticleNumber (UNIQUE), nameShort, mainCategory, unitOfMeasure, standardUnitSize, providerProductId |
 | `PurchaseLogEntity` | transactionId (PK), groceryIdFk (FK CASCADE), quantityPurchased, effectivePricePerUom |
 
-- Room database bumped to v2 with `MIGRATION_1_2` (creates both tables + indices) and `MIGRATION_2_1` downgrade retained.
-- `DatabaseExporter` accepts current v2 backups and legacy v1 backups (validated with `V1_IDENTITY_HASH`); Room migrates v1 on open.
+- Room database schema at v3: `MIGRATION_1_2` creates both tables + indices, `MIGRATION_2_3` adds `grocery_items.rawCategoryPath` (Phase 2.5), and `MIGRATION_2_1` downgrade is retained.
+- `DatabaseExporter` accepts current v3 backups and legacy v1/v2 backups (validated with `V1_IDENTITY_HASH`/`V2_IDENTITY_HASH`); Room migrates legacy backups on open.
 
 ### 2.2 DAOs + Repository — COMPLETED
 - `GroceryItemDao` / `PurchaseLogDao` — CRUD + frequency aggregates (`totalPurchases`, `totalQuantity`, `avgPricePerUom`, `lastPricePerUom`)
@@ -100,7 +99,7 @@ Implications for Appetijt: the WebView flow is the right approach for SMS 2FA; k
 
 ---
 
-## ✅ Phase 2.5: Category Normalizer — COMPLETED (branch `feature/phase2.5-category-normalizer`)
+## ✅ Phase 2.5: Category Normalizer — COMPLETED & MERGED TO MASTER (PR #32)
 
 - `CategoryNormalizer` maps provider `topCategoryName` paths to curated provider labels with an in-code mapping table; `Bereidingen/Charcuterie/Vis/Veggie` → `Charcuterie`, noisy `Veggie` tails are ignored, and unknown/blank paths fall back to the last meaningful segment or `Overig`.
 - `GroceryItem`/`GroceryItemEntity` retain `rawCategoryPath` for future remapping; Room bumped to v3 with `MIGRATION_2_3`.
@@ -157,5 +156,5 @@ cd "/Volumes/Data 1/app-designs/mealplanner"
 ./gradlew test assembleDebug
 ```
 
-After Phase 2.5 is merged, implement Phase 2.6 Recipe→Grocery Matcher.
-Phase 2 live validation is complete (2026-12-24); no further manual login/sync smoke test is required for this phase.
+Implement Phase 2.6 Recipe→Grocery Matcher.
+Phase 2.5 is merged to master (PR #32); Phase 2 live validation is complete (2026-12-24), so no further manual login/sync smoke test is required for this phase.
