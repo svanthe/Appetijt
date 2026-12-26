@@ -305,35 +305,77 @@ class RecipeScraper(
     ): JsonObject? {
         if (recipes.isEmpty()) return null
         val resolvedCandidates = recipes.map { recipe ->
-            recipe to recipeUrls(recipe).mapNotNull { candidateUrl ->
-                resolveUrl(candidateUrl, documentBaseUrl)
-            }
+            val references = recipeReferences(recipe)
+            Triple(
+                recipe,
+                references,
+                references.values.mapNotNull { candidateUrl ->
+                    resolveUrl(candidateUrl, documentBaseUrl)
+                }
+            )
         }
         for (pageUrls in listOf(primaryUrls, fallbackUrls)) {
             if (pageUrls.isEmpty()) continue
             val targets = pageUrls.mapNotNull { url -> resolveUrl(url, documentBaseUrl) }
-            resolvedCandidates.firstOrNull { (_, candidates) ->
+            resolvedCandidates.firstOrNull { (_, _, candidates) ->
                 candidates.any { candidate -> targets.any { target -> sameUrl(candidate, target) } }
             }?.let { return it.first }
         }
-        return recipes.firstOrNull { recipe -> recipeUrls(recipe).isEmpty() }
+        return resolvedCandidates.firstOrNull { (_, references, _) ->
+            !references.hasExplicitReference
+        }?.first
     }
 
-    private fun recipeUrls(recipe: JsonObject): List<String> {
+    private data class RecipeReferences(
+        val values: List<String>,
+        val hasExplicitReference: Boolean
+    )
+
+    private fun recipeUrls(recipe: JsonObject): List<String> =
+        recipeReferences(recipe).values
+
+    private fun recipeReferences(recipe: JsonObject): RecipeReferences {
         val urls = mutableListOf<String>()
+        var hasExplicitReference = false
         for (key in listOf("url", "@id")) {
             val value = recipe.get(key) ?: continue
-            if (value.isJsonPrimitive && value.asJsonPrimitive.isString) {
-                value.asString.trim().takeUnless { it.startsWith("_:") }?.let { urls += it }
-            } else if (value.isJsonArray) {
-                for (entry in value.asJsonArray) {
-                    if (entry.isJsonPrimitive && entry.asJsonPrimitive.isString) {
-                        entry.asString.trim().takeUnless { it.startsWith("_:") }?.let { urls += it }
-                    }
+            collectUrlReferences(value, urls, 0) { hasExplicitReference = true }
+        }
+        return RecipeReferences(urls, hasExplicitReference)
+    }
+
+    private fun collectUrlReferences(
+        element: JsonElement,
+        urls: MutableList<String>,
+        depth: Int,
+        markExplicit: () -> Unit
+    ) {
+        if (depth > MAX_JSON_LD_DEPTH) {
+            markExplicit()
+            return
+        }
+        when {
+            element.isJsonPrimitive && element.asJsonPrimitive.isString -> {
+                val value = element.asString.trim()
+                if (value.isNotEmpty() && !value.startsWith("_:")) {
+                    markExplicit()
+                    urls += value
+                }
+            }
+            element.isJsonArray -> {
+                for (entry in element.asJsonArray) {
+                    collectUrlReferences(entry, urls, depth + 1, markExplicit)
+                }
+            }
+            element.isJsonObject -> {
+                val id = element.asJsonObject.get("@id")
+                if (id != null) {
+                    collectUrlReferences(id, urls, depth + 1, markExplicit)
+                } else {
+                    markExplicit()
                 }
             }
         }
-        return urls
     }
 
     private fun sameUrl(candidate: URI, target: URI): Boolean =

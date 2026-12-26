@@ -546,6 +546,46 @@ class RecipeScraperTest {
     }
 
     @Test
+    fun `parseDocument reads url objects as explicit recipe urls`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": {"@id": "/soup"},
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(testUrl, Jsoup.parse(html))
+
+        assertEquals(emptyList<String>(), result.ingredients)
+
+        val matchingHtml = html.replace("\"url\": {\"@id\": \"/soup\"}", "\"url\": {\"@id\": \"/recipe-1\"}")
+        val matchingResult = scraper.parseDocument(testUrl, Jsoup.parse(matchingHtml))
+
+        assertEquals(listOf("1 krop sla"), matchingResult.ingredients)
+
+        val nestedUrl = "[".repeat(20) + "\"/recipe-1\"" + "]".repeat(20)
+        val deepHtml = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {"@type":"Recipe","url":$nestedUrl,"recipeIngredient":["1 krop sla"]}
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+        val deepResult = scraper.parseDocument(testUrl, Jsoup.parse(deepHtml))
+
+        assertEquals(emptyList<String>(), deepResult.ingredients)
+    }
+
+    @Test
     fun `parseDocument ignores malformed JSON-LD and stops at ingredient bounds`() {
         val longLine = "a".repeat(IngredientLimits.MAX_RECIPE_LINE_LENGTH * 2)
         val ingredients = (0 until IngredientLimits.MAX_BATCH_SIZE + 10).joinToString(",") { index ->
