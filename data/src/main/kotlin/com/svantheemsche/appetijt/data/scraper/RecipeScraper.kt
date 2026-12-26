@@ -117,14 +117,14 @@ class RecipeScraper(
 
                 if (resp.isSuccessful) {
                     val doc = Jsoup.parse(html, finalUrl)
-                    val recipe = parseDocument(finalUrl, doc)
+                    val recipe = parseDocument(url, doc, finalUrl)
                     return@withContext WorkResult.Success(recipe)
                 } else {
                     // Even if unsuccessful (404/403), try to parse the HTML for Meta tags
                     // as some sites (like XTRA) return metadata in the body of an error page
                     if (html.isNotBlank()) {
                         val doc = Jsoup.parse(html, finalUrl)
-                        val recipe = parseDocument(finalUrl, doc)
+                        val recipe = parseDocument(url, doc, finalUrl)
                         
                         // If we actually found a real title (not generic error text), treat as success
                         val isGenericErrorTitle = listOf("404", "not found", "error", "forbidden", "access denied")
@@ -201,22 +201,26 @@ class RecipeScraper(
         })
     }
 
-    internal fun parseDocument(url: String, doc: org.jsoup.nodes.Document): Recipe {
-        val sourceApp = SourceExtractor.getCleanSourceName(url)
+    internal fun parseDocument(
+        url: String,
+        doc: org.jsoup.nodes.Document,
+        documentUrl: String = url
+    ): Recipe {
+        val sourceApp = SourceExtractor.getCleanSourceName(documentUrl)
         
         // 1. Title extraction order: og:title -> h1 -> <title> -> host/domain
         var title = doc.select("meta[property=og:title]").attr("content").ifBlank {
             doc.select("h1").first()?.text()?.ifBlank {
                 doc.title().ifBlank {
-                    URL(url).host
+                    URL(documentUrl).host
                 }
-            } ?: doc.title().ifBlank { URL(url).host }
+            } ?: doc.title().ifBlank { URL(documentUrl).host }
         }
 
         // Clean up common "404" or "Not Found" generic titles
         val errorKeywords = listOf("404", "not found", "niet beschikbaar", "niet gevonden", "onbeschikbaar", "error")
         if (errorKeywords.any { title.lowercase().contains(it) }) {
-            title = if (sourceApp == "Xtra") "Xtra Recept" else if (sourceApp == "Colruyt") "Colruyt Recept" else URL(url).host
+            title = if (sourceApp == "Xtra") "Xtra Recept" else if (sourceApp == "Colruyt") "Colruyt Recept" else URL(documentUrl).host
         }
 
         // 2. Image extraction order: og:image -> twitter:image -> null
@@ -231,11 +235,15 @@ class RecipeScraper(
             title = HtmlSanitizer.sanitize(title),
             imageUrl = imageUrl,
             sourceApp = sourceApp,
-            ingredients = extractIngredients(doc, url)
+            ingredients = extractIngredients(doc, documentUrl, url)
         )
     }
 
-    private fun extractIngredients(doc: org.jsoup.nodes.Document, pageUrl: String): List<String> {
+    private fun extractIngredients(
+        doc: org.jsoup.nodes.Document,
+        documentUrl: String,
+        requestedUrl: String
+    ): List<String> {
         val recipes = mutableListOf<JsonObject>()
         val scripts = doc.select("script[type=application/ld+json]")
         for (script in scripts.take(MAX_JSON_LD_SCRIPTS)) {
@@ -253,9 +261,12 @@ class RecipeScraper(
         val canonicalUrl = doc.select("link[rel=canonical]").attr("href")
             .trim()
             .takeIf { it.isNotEmpty() }
-            ?.let { href -> resolveUrl(href, pageUrl)?.toString() }
-        val pageUrls = listOfNotNull(pageUrl, canonicalUrl)
-        val recipe = selectRecipe(recipes, pageUrl, pageUrls) ?: return emptyList()
+            ?.let { href -> resolveUrl(href, documentUrl)?.toString() }
+        val primaryUrls = listOfNotNull(documentUrl, canonicalUrl)
+            .filter { it.isNotEmpty() }
+            .distinct()
+        val fallbackUrls = listOf(requestedUrl.trim()).filter { it.isNotEmpty() }
+        val recipe = selectRecipe(recipes, documentUrl, primaryUrls, fallbackUrls) ?: return emptyList()
         val lines = mutableListOf<String>()
         (recipe.get("recipeIngredient") ?: recipe.get("ingredients"))?.let { value ->
             collectIngredientStrings(value, lines)
@@ -289,16 +300,22 @@ class RecipeScraper(
     private fun selectRecipe(
         recipes: List<JsonObject>,
         documentBaseUrl: String,
-        pageUrls: List<String>
+        primaryUrls: List<String>,
+        fallbackUrls: List<String>
     ): JsonObject? {
         if (recipes.isEmpty()) return null
-        val targets = pageUrls.mapNotNull { url -> resolveUrl(url, documentBaseUrl) }
-        recipes.firstOrNull { recipe ->
-            recipeUrls(recipe).any { candidateUrl ->
-                val candidate = resolveUrl(candidateUrl, documentBaseUrl) ?: return@any false
-                targets.any { target -> sameUrl(candidate, target) }
+        val resolvedCandidates = recipes.map { recipe ->
+            recipe to recipeUrls(recipe).mapNotNull { candidateUrl ->
+                resolveUrl(candidateUrl, documentBaseUrl)
             }
-        }?.let { return it }
+        }
+        for (pageUrls in listOf(primaryUrls, fallbackUrls)) {
+            if (pageUrls.isEmpty()) continue
+            val targets = pageUrls.mapNotNull { url -> resolveUrl(url, documentBaseUrl) }
+            resolvedCandidates.firstOrNull { (_, candidates) ->
+                candidates.any { candidate -> targets.any { target -> sameUrl(candidate, target) } }
+            }?.let { return it.first }
+        }
         return recipes.firstOrNull { recipe -> recipeUrls(recipe).isEmpty() } ?: recipes.first()
     }
 

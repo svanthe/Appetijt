@@ -121,6 +121,7 @@ class GroceryIngestionServiceImpl(
                 updated += syncResult.updated
                 unchanged += syncResult.unchanged
                 conflicts += syncResult.conflicts
+                skipped += syncResult.skipped
             }
             skipped += page.skipped
             Timber.d(

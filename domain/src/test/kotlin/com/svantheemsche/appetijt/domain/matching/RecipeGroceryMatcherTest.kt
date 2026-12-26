@@ -353,6 +353,30 @@ class RecipeGroceryMatcherTest {
     }
 
     @Test
+    fun `matches split multipack measurements without stripping product names`() {
+        val catalog = listOf(item("TAN1", "TOMATEN", "Groenten en fruit"))
+
+        val splitResult = assertMatched(RecipeGroceryMatcher.match("2x 400g tomaten", catalog))
+        assertEquals("TAN1", splitResult.groceryItem.technicalArticleNumber)
+
+        val attachedResult = assertMatched(RecipeGroceryMatcher.match("2x400g tomaten", catalog))
+        assertEquals("TAN1", attachedResult.groceryItem.technicalArticleNumber)
+
+        val productNameResult = assertMatched(
+            RecipeGroceryMatcher.match("3X", listOf(item("TAN3", "3X", "Overig", "SKU3")))
+        )
+        assertEquals("TAN3", productNameResult.groceryItem.technicalArticleNumber)
+
+        val qualifiedProductResult = assertMatched(
+            RecipeGroceryMatcher.match(
+                "1 3X 500ml light",
+                listOf(item("TAN4", "BONI 3X 500ML LIGHT", "Overig", "SKU4"))
+            )
+        )
+        assertEquals("TAN4", qualifiedProductResult.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
     fun `matches alphanumeric ingredient names with a quantity`() {
         val catalog = listOf(item("TAN1", "7UP", "Dranken"))
 

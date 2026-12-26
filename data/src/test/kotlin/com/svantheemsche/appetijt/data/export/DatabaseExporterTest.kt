@@ -1196,6 +1196,53 @@ class DatabaseExporterTest {
         }
     }
 
+    @Test
+    @Config(sdk = [29, 33])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `importFromUri rejects v4 database with unbounded recipe ingredients`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        AppetijtDatabase.clearInstance()
+        context.deleteDatabase("appetijt_database")
+        val inputFile = File(testDbDir, "unbounded_ingredients.db")
+        val inputUri = Uri.fromFile(inputFile)
+        coEvery { mockContentResolver.openOutputStream(inputUri, "wt") } answers { FileOutputStream(inputFile) }
+        val sourceRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "unbounded-source.db")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            val oversized = List(101) { "\"line\"" }.joinToString(prefix = "[", postfix = "]")
+            sourceRoom.openHelper.writableDatabase.execSQL(
+                "INSERT INTO recipes (id, url, title, ingredients) VALUES (1, 'https://example.com', 'Bad', ?)",
+                arrayOf(oversized)
+            )
+            assertThat(DatabaseExporter(sourceRoom, mockContext).exportToUri(inputUri)).isTrue()
+        } finally {
+            sourceRoom.close()
+        }
+
+        val currentRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "appetijt_database")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            currentRoom.openHelper.writableDatabase.execSQL(
+                "INSERT INTO recipes (id, url, title) VALUES (1, 'https://current.example', 'Current Recipe')"
+            )
+            val result = DatabaseExporter(currentRoom, context).importFromUri(Uri.fromFile(inputFile))
+            assertThat(result).isFalse()
+            currentRoom.openHelper.writableDatabase.query(
+                "SELECT title FROM recipes WHERE id = 1"
+            ).use { cursor ->
+                assertThat(cursor.moveToFirst()).isTrue()
+                assertThat(cursor.getString(0)).isEqualTo("Current Recipe")
+            }
+        } finally {
+            currentRoom.close()
+            AppetijtDatabase.clearInstance()
+            context.deleteDatabase("appetijt_database")
+            inputFile.delete()
+        }
+    }
+
     private fun readIdentityHash(room: RoomDatabase): String {
         val db = room.openHelper.writableDatabase
         return db.query(

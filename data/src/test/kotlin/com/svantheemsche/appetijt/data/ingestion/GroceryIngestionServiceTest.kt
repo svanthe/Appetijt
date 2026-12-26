@@ -88,6 +88,18 @@ class GroceryIngestionServiceTest {
     }
 
     @Test
+    fun `ingestAll includes repository skipped products in sync result`() = runTest {
+        fakeRepository.skippedPerUpsert = 1
+        server.enqueue(jsonResponse(pageTwoProducts = false))
+        server.enqueue(jsonResponse(pageTwoProducts = true))
+
+        val result = createService().ingestAll().getOrThrow()
+
+        assertEquals(1, result.inserted)
+        assertEquals(2, result.skipped)
+    }
+
+    @Test
     fun `buildHeaders sends stored session cookie and api key`() = runTest {
         server.enqueue(jsonResponse(pageTwoProducts = false))
 
@@ -485,6 +497,7 @@ class GroceryIngestionServiceTest {
 
     private class FakeGrocerySyncRepository : GrocerySyncRepository {
         val upsertCalls = mutableListOf<List<GroceryItem>>()
+        var skippedPerUpsert = 0
 
         override suspend fun importFromJson(json: String): Result<SyncResult> =
             Result.success(upsertAll(emptyList()))
@@ -494,7 +507,12 @@ class GroceryIngestionServiceTest {
 
         override suspend fun upsertAll(items: List<GroceryItem>): SyncResult {
             upsertCalls += items
-            return SyncResult(inserted = items.size, updated = 0, unchanged = 0)
+            return SyncResult(
+                inserted = items.size - skippedPerUpsert,
+                updated = 0,
+                unchanged = 0,
+                skipped = skippedPerUpsert
+            )
         }
     }
 

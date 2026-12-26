@@ -41,6 +41,7 @@ object IngredientNormalizer {
         RegexOption.IGNORE_CASE
     )
     private val HYPHENATED_WORD_PREFIX = Regex("""^[-–—]\s*\p{L}""")
+    private val MULTIPACK_PREFIX = Regex("""^(\d+(?:[.,]\d+)?)\s*[x×]\s*""")
 
     private val WHITESPACE = Regex("""\s+""")
     private val BULLETS = setOf('-', '–', '—', '•', '*', '·')
@@ -257,6 +258,18 @@ object IngredientNormalizer {
             val next = current.substring(match.range.last + 1).trimStart()
             if (next.isEmpty()) break
             current = next
+        }
+
+        val multipackMatch = MULTIPACK_PREFIX.find(current)
+        if (multipackMatch != null) {
+            val factor = multipackMatch.groupValues[1].replace(',', '.').toDoubleOrNull()
+            val inner = parseLeadingQuantity(
+                current.substring(multipackMatch.range.last + 1).trimStart()
+            )
+            if (factor != null && factor.isFinite() && factor > 0.0 && inner != null) {
+                val total = factor * inner.quantity
+                if (total.isFinite()) return QuantityParse(total, inner.remainder)
+            }
         }
 
         val first = parseSingleQuantity(current) ?: return null

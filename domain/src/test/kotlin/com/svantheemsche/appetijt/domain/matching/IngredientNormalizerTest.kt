@@ -218,6 +218,40 @@ class IngredientNormalizerTest {
         assertEquals(1.0, multipack.quantity!!, 0.0)
         assertEquals("pak", multipack.unit)
         assertEquals("melk", multipack.item)
+
+        val splitMultipack = IngredientNormalizer.normalize("2x 400g tomaten")!!
+
+        assertEquals(800.0, splitMultipack.quantity!!, 0.0)
+        assertEquals("g", splitMultipack.unit)
+        assertEquals("tomaten", splitMultipack.item)
+
+        val splitRange = IngredientNormalizer.normalize("2x 200-300g tomaten")!!
+
+        assertEquals(400.0, splitRange.quantity!!, 0.0)
+        assertEquals("g", splitRange.unit)
+        assertEquals("tomaten", splitRange.item)
+
+        val unicodeFraction = IngredientNormalizer.normalize("2x ½ l melk")!!
+
+        assertEquals(1.0, unicodeFraction.quantity!!, 0.0)
+        assertEquals("l", unicodeFraction.unit)
+        assertEquals("melk", unicodeFraction.item)
+
+        val productWithHyphen = IngredientNormalizer.normalize("2x 5-spice kruiden")!!
+
+        assertNull(productWithHyphen.quantity)
+        assertEquals("2x 5 spice kruiden", productWithHyphen.item)
+
+        val productWithMeasurement = IngredientNormalizer.normalize("1 3X 500ml")!!
+
+        assertEquals("3x", productWithMeasurement.item)
+        assertEquals(1.0, productWithMeasurement.quantity!!, 0.0)
+
+        val productWithQualifier = IngredientNormalizer.normalize("1 3X 500ml light")!!
+
+        assertEquals("3x", productWithQualifier.item)
+        assertEquals(listOf("light"), productWithQualifier.qualifiers)
+        assertEquals(1.0, productWithQualifier.quantity!!, 0.0)
     }
 
     @Test

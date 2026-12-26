@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import androidx.room.RoomDatabase
 import com.svantheemsche.appetijt.data.local.AppetijtDatabase
+import com.svantheemsche.appetijt.data.local.converter.RecipeIngredientConverters
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -224,6 +225,20 @@ class DatabaseExporter(
                             }
                             if (!columns.containsAll(requiredRecipeColumns)) {
                                 throw IllegalStateException("Database schema validation failed: recipes table missing required columns (need: $requiredRecipeColumns, found: $columns)")
+                            }
+                        }
+
+                        if (userVersion == AppetijtDatabase.DATABASE_VERSION) {
+                            val ingredientConverter = RecipeIngredientConverters()
+                            db.rawQuery("SELECT ingredients FROM recipes", emptyArray<String>()).use { cursor ->
+                                while (cursor.moveToNext()) {
+                                    val raw = if (cursor.isNull(0)) null else cursor.getString(0)
+                                    if (!ingredientConverter.isWithinBounds(raw)) {
+                                        throw IllegalStateException(
+                                            "Database schema validation failed: recipe ingredients exceed bounds"
+                                        )
+                                    }
+                                }
                             }
                         }
 

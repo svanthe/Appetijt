@@ -331,6 +331,84 @@ class RecipeScraperTest {
         )
 
         assertEquals(listOf("right unescaped recipe"), escapedResult.ingredients)
+
+        val requestedSchemeHtml = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/other-recipe",
+                    "recipeIngredient": ["wrong recipe"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "http://example.com/recipe",
+                    "recipeIngredient": ["requested url recipe"]
+                  }
+                ]
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val requestedSchemeResult = scraper.parseDocument(
+            "http://example.com/recipe",
+            Jsoup.parse(requestedSchemeHtml),
+            "https://example.com/recipe"
+        )
+
+        assertEquals(listOf("requested url recipe"), requestedSchemeResult.ingredients)
+
+        val bothUrlsHtml = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "http://example.com/recipe",
+                    "recipeIngredient": ["old recipe"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/recipe",
+                    "recipeIngredient": ["current recipe"]
+                  }
+                ]
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val bothUrlsResult = scraper.parseDocument(
+            "http://example.com/recipe",
+            Jsoup.parse(bothUrlsHtml),
+            "https://example.com/recipe"
+        )
+
+        assertEquals(listOf("current recipe"), bothUrlsResult.ingredients)
+    }
+
+    @Test
+    fun `cross-host redirect to an empty error page still returns failure`() = runBlocking {
+        val finalUrl = "http://127.0.0.1:${mockWebServer.port}/missing"
+        mockWebServer.enqueue(
+            MockResponse()
+                .setResponseCode(302)
+                .addHeader("Location", finalUrl)
+        )
+        mockWebServer.enqueue(
+            MockResponse()
+                .setResponseCode(404)
+                .setBody("<html><body></body></html>")
+        )
+
+        val result = scraper.scrape(mockWebServer.url("/go/42").toString())
+
+        assertTrue(result is WorkResult.Failure)
+        assertEquals(ErrorCodes.NETWORK_ERROR, (result as WorkResult.Failure).code)
     }
 
     @Test
@@ -371,10 +449,9 @@ class RecipeScraperTest {
         val result = scraper.scrape(sharedUrl)
 
         assertTrue(result is WorkResult.Success)
-        assertEquals(
-            listOf("200 g bloem", "2 eieren"),
-            (result as WorkResult.Success).data.ingredients
-        )
+        val recipe = (result as WorkResult.Success).data
+        assertEquals(sharedUrl, recipe.url)
+        assertEquals(listOf("200 g bloem", "2 eieren"), recipe.ingredients)
     }
 
     @Test
