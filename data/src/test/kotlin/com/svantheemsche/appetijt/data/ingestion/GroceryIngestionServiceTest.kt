@@ -159,6 +159,46 @@ class GroceryIngestionServiceTest {
     }
 
     @Test
+    fun `blocked response returns readable error without html body`() = runTest {
+        server.enqueue(
+            MockResponse().setResponseCode(456).setBody(
+                "<!DOCTYPE html><html><body><script>window.challenge = 'blocked';</script></body></html>"
+            )
+        )
+
+        val result = createService().ingestPage(placeId = "924", skip = 0)
+        val error = result.exceptionOrNull()
+
+        assertTrue(error is SyncError.IoError)
+        val message = error!!.message!!
+        assertTrue(message.contains("HTTP 456"))
+        assertTrue(message.contains("try again"))
+        assertTrue(!message.contains("<!DOCTYPE") && !message.contains("<script"))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `non-html error body is included in concise api error`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(400).setBody("bad placeId"))
+
+        val result = createService().ingestPage(placeId = "924", skip = 0)
+
+        assertEquals(
+            "Failed to read grocery data: API error: 400 - bad placeId",
+            result.exceptionOrNull()?.message
+        )
+    }
+
+    @Test
+    fun `html error body is omitted from api error`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(400).setBody("<html><body>bad request</body></html>"))
+
+        val result = createService().ingestPage(placeId = "924", skip = 0)
+
+        assertEquals("Failed to read grocery data: API error: 400", result.exceptionOrNull()?.message)
+    }
+
+    @Test
     fun `invalid json returns ParseError`() = runTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody("not json"))
 

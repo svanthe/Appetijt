@@ -245,7 +245,7 @@ class GroceryIngestionServiceImpl(
                     code in 200..299 -> return Result.success(response.body)
                     code in 500..599 && attempt < maxAttempts - 1 -> delay(backoffMillis(attempt))
                     else -> return Result.failure(
-                        SyncError.IoError("API error: $code - ${response.body.take(512)}")
+                        SyncError.IoError(httpErrorMessage(code, response.body))
                     )
                 }
             } catch (e: CancellationException) {
@@ -264,6 +264,21 @@ class GroceryIngestionServiceImpl(
 
     private fun isAuthResponseCode(code: Int): Boolean =
         code == 401 || code == 403 || code in 300..399
+
+    private fun httpErrorMessage(code: Int, body: String): String = when (code) {
+        456 -> "Grocery catalog is blocking automated requests right now (HTTP 456). Please wait a while and try again."
+        429 -> "Grocery catalog rate limit reached (HTTP 429). Please wait a while and try again."
+        else -> {
+            val detail = body.trim()
+                .takeIf { text ->
+                    text.isNotEmpty() &&
+                        text.length <= MAX_ERROR_DETAIL_LENGTH &&
+                        !text.contains('<') &&
+                        text.none(Char::isISOControl)
+                }
+            if (detail == null) "API error: $code" else "API error: $code - $detail"
+        }
+    }
 
     private suspend fun executeCall(call: Call): HttpResponse =
         suspendCancellableCoroutine { continuation ->
@@ -326,5 +341,6 @@ class GroceryIngestionServiceImpl(
                 "(KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36"
         private const val MAX_BACKOFF_MILLIS = 30_000L
         private const val MAX_PAGES = 10_000
+        private const val MAX_ERROR_DETAIL_LENGTH = 200
     }
 }
