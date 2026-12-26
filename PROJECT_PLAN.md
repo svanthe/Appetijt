@@ -1,4 +1,4 @@
-# Appetijt — Project Plan (Revised 2026-12-25)
+# Appetijt — Project Plan (Revised 2026-12-26)
 
 ## Current State Summary
 
@@ -12,6 +12,7 @@
   - Local fresh CodeRabbit review: 0 findings.
   - Live device smoke test passed 2026-12-24: WebView login with 2FA, encrypted session persistence across relaunch, initial catalog sync (231 products), and repeat sync (231 unchanged).
 - **Phase 2.5: Category Normalizer** — Merged via PR #32 (`feature/phase2.5-category-normalizer`)
+- **Phase 2.6: Recipe→Grocery Matcher** — Merged via PR #34 (`feature/phase2.6-recipe-grocery-matcher`); end-to-end testing deferred until UI wiring exists
 
 ### ✅ Phase 1.2: Import/Restore — **COMPLETED**
 **Implemented** — `DatabaseExporter.importFromUri(uri)`:
@@ -108,9 +109,12 @@ Implications for Appetijt: the WebView flow is the right approach for SMS 2FA; k
 
 ---
 
-## 🔄 NEXT: Phase 2.6 — Recipe→Grocery Matcher
+## ✅ Phase 2.6: Recipe→Grocery Matcher — COMPLETED & MERGED TO MASTER (PR #34)
 
-Normalize recipe ingredient text (`500g volkoren bloem` → qty=500, unit=g, item=bloem), then match exact TAN → category-filtered fuzzy → manual fallback.
+- Ingredient normalization (`500g volkoren bloem` → qty=500, unit=g, item=bloem), curated category mapping, and matcher strategy (exact TAN → category-filtered fuzzy → manual fallback).
+- Room-backed `RecipeGroceryMatcherRepositoryImpl` with domain and Robolectric tests; `./gradlew test assembleDebug` passing.
+- End-to-end/manual testing deferred until UI wiring is implemented.
+- CodeRabbit remarks from PR #34 logged as follow-up issues #35–#41.
 
 ---
 
@@ -118,8 +122,8 @@ Normalize recipe ingredient text (`500g volkoren bloem` → qty=500, unit=g, ite
 
 | Phase | Task | Status |
 |-------|------|--------|
-| 2.6 | Recipe→Grocery Matcher | Not Started |
-| 3 | Recipe→Grocery Matcher (full pipeline) | Not Started |
+| 2.6 | Recipe→Grocery Matcher | ✅ Done (PR #34; UI testing deferred) |
+| 3 | Recipe→Grocery Matcher (UI wiring + full pipeline) | Not Started |
 | 4 | Grocery List Bridge (Playwright) | Not Started |
 
 ---
@@ -156,5 +160,4 @@ cd "/Volumes/Data 1/app-designs/mealplanner"
 ./gradlew test assembleDebug
 ```
 
-Implement Phase 2.6 Recipe→Grocery Matcher.
-Phase 2.5 is merged to master (PR #32); Phase 2 live validation is complete (2026-12-24), so no further manual login/sync smoke test is required for this phase.
+Phase 2.6 is merged to master (PR #34); end-to-end testing is deferred until UI wiring exists. Follow-up issues #35–#41 track the CodeRabbit remarks; next up is wiring the matcher into the recipe/UI flow.
