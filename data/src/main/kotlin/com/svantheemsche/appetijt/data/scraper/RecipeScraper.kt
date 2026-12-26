@@ -316,7 +316,7 @@ class RecipeScraper(
                 candidates.any { candidate -> targets.any { target -> sameUrl(candidate, target) } }
             }?.let { return it.first }
         }
-        return recipes.firstOrNull { recipe -> recipeUrls(recipe).isEmpty() } ?: recipes.first()
+        return recipes.firstOrNull { recipe -> recipeUrls(recipe).isEmpty() }
     }
 
     private fun recipeUrls(recipe: JsonObject): List<String> {
@@ -324,11 +324,11 @@ class RecipeScraper(
         for (key in listOf("url", "@id")) {
             val value = recipe.get(key) ?: continue
             if (value.isJsonPrimitive && value.asJsonPrimitive.isString) {
-                urls += value.asString
+                value.asString.trim().takeUnless { it.startsWith("_:") }?.let { urls += it }
             } else if (value.isJsonArray) {
                 for (entry in value.asJsonArray) {
                     if (entry.isJsonPrimitive && entry.asJsonPrimitive.isString) {
-                        urls += entry.asString
+                        entry.asString.trim().takeUnless { it.startsWith("_:") }?.let { urls += it }
                     }
                 }
             }
@@ -341,7 +341,19 @@ class RecipeScraper(
             candidate.host.equals(target.host, ignoreCase = true) &&
             normalizedPort(candidate) == normalizedPort(target) &&
             candidate.rawPath == target.rawPath &&
-            candidate.rawQuery == target.rawQuery
+            normalizedQuery(candidate) == normalizedQuery(target)
+
+    private fun normalizedQuery(uri: URI): String {
+        val query = uri.rawQuery ?: return ""
+        return query.split('&')
+            .filter { part ->
+                val name = part.substringBefore('=').lowercase()
+                name.isNotEmpty() &&
+                    name !in TRACKING_QUERY_PARAMS &&
+                    TRACKING_QUERY_PREFIXES.none { prefix -> name.startsWith(prefix) }
+            }
+            .joinToString("&")
+    }
 
     private fun resolveUrl(rawUrl: String, baseUrl: String): URI? =
         try {
@@ -410,5 +422,7 @@ class RecipeScraper(
         const val MAX_JSON_LD_CHARS = 512 * 1024
         const val MAX_JSON_LD_DEPTH = 12
         const val MAX_JSON_LD_RECIPES = 10
+        val TRACKING_QUERY_PARAMS = setOf("fbclid", "gclid", "igshid", "mc_cid", "mc_eid")
+        val TRACKING_QUERY_PREFIXES = listOf("utm_")
     }
 }

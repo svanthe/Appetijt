@@ -455,6 +455,97 @@ class RecipeScraperTest {
     }
 
     @Test
+    fun `parseDocument matches recipe url while ignoring tracking query parameters`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": "https://example.com/soup",
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(
+            "https://example.com/soup?utm_source=share&fbclid=abc",
+            Jsoup.parse(html)
+        )
+
+        assertEquals(listOf("1 krop sla"), result.ingredients)
+    }
+
+    @Test
+    fun `parseDocument keeps non-tracking query parameters significant`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": "https://example.com/soup?id=1",
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(
+            "https://example.com/soup?id=2",
+            Jsoup.parse(html)
+        )
+
+        assertEquals(emptyList<String>(), result.ingredients)
+    }
+
+    @Test
+    fun `parseDocument treats blank node identifiers as url-less recipes`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@context": "https://schema.org",
+                  "@type": "Recipe",
+                  "@id": "_:recipe",
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(testUrl, Jsoup.parse(html))
+
+        assertEquals(listOf("1 krop sla"), result.ingredients)
+    }
+
+    @Test
+    fun `parseDocument ignores unrelated recipe with an explicit url`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": "https://example.com/soup",
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(testUrl, Jsoup.parse(html))
+
+        assertEquals(emptyList<String>(), result.ingredients)
+    }
+
+    @Test
     fun `parseDocument ignores malformed JSON-LD and stops at ingredient bounds`() {
         val longLine = "a".repeat(IngredientLimits.MAX_RECIPE_LINE_LENGTH * 2)
         val ingredients = (0 until IngredientLimits.MAX_BATCH_SIZE + 10).joinToString(",") { index ->
