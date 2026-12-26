@@ -42,7 +42,8 @@ class RecipeDaoTest {
             url = "https://example.com/recipe",
             title = "Test Recipe",
             imageUrl = "https://example.com/image.jpg",
-            sourceApp = "TestApp"
+            sourceApp = "TestApp",
+            ingredients = listOf("500 g bloem", "2 eieren")
         )
 
         // When

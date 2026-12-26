@@ -18,9 +18,14 @@
 
 package com.svantheemsche.appetijt.data.scraper
 
+import com.google.gson.JsonArray
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import com.svantheemsche.appetijt.data.BuildConfig
 import com.svantheemsche.appetijt.data.security.SourceExtractor
 import com.svantheemsche.appetijt.data.utils.HtmlSanitizer
+import com.svantheemsche.appetijt.domain.matching.IngredientLimits
 import com.svantheemsche.appetijt.domain.model.ErrorCodes
 import com.svantheemsche.appetijt.domain.model.Recipe
 import com.svantheemsche.appetijt.domain.model.WorkResult
@@ -39,6 +44,7 @@ import okhttp3.logging.HttpLoggingInterceptor
 import org.jsoup.Jsoup
 import timber.log.Timber
 import java.io.IOException
+import java.net.URI
 import java.net.URL
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
@@ -106,24 +112,25 @@ class RecipeScraper(
             val response = executeRequest(request)
             
             response.use { resp ->
+                val finalUrl = resp.request.url.toString()
                 val html = resp.body?.string() ?: ""
 
                 if (resp.isSuccessful) {
-                    val doc = Jsoup.parse(html, url)
-                    val recipe = parseDocument(url, doc)
+                    val doc = Jsoup.parse(html, finalUrl)
+                    val recipe = parseDocument(finalUrl, doc)
                     return@withContext WorkResult.Success(recipe)
                 } else {
                     // Even if unsuccessful (404/403), try to parse the HTML for Meta tags
                     // as some sites (like XTRA) return metadata in the body of an error page
                     if (html.isNotBlank()) {
-                        val doc = Jsoup.parse(html, url)
-                        val recipe = parseDocument(url, doc)
+                        val doc = Jsoup.parse(html, finalUrl)
+                        val recipe = parseDocument(finalUrl, doc)
                         
                         // If we actually found a real title (not generic error text), treat as success
                         val isGenericErrorTitle = listOf("404", "not found", "error", "forbidden", "access denied")
                             .any { recipe.title.lowercase().contains(it) }
 
-                        if (!isGenericErrorTitle && recipe.title != URL(url).host) {
+                        if (!isGenericErrorTitle && recipe.title != URL(finalUrl).host) {
                             Timber.d("Recovered metadata from error page: ${recipe.title}")
                             return@withContext WorkResult.Success(recipe)
                         }
@@ -223,7 +230,168 @@ class RecipeScraper(
             url = url,
             title = HtmlSanitizer.sanitize(title),
             imageUrl = imageUrl,
-            sourceApp = sourceApp
+            sourceApp = sourceApp,
+            ingredients = extractIngredients(doc, url)
         )
+    }
+
+    private fun extractIngredients(doc: org.jsoup.nodes.Document, pageUrl: String): List<String> {
+        val recipes = mutableListOf<JsonObject>()
+        val scripts = doc.select("script[type=application/ld+json]")
+        for (script in scripts.take(MAX_JSON_LD_SCRIPTS)) {
+            if (recipes.size >= MAX_JSON_LD_RECIPES) break
+            val rawJson = script.data()
+            if (rawJson.isBlank() || rawJson.length > MAX_JSON_LD_CHARS) continue
+            val parsed = try {
+                JsonParser.parseString(rawJson)
+            } catch (e: Exception) {
+                Timber.d(e, "Ignoring invalid recipe JSON-LD")
+                continue
+            }
+            collectRecipeObjects(parsed, 0, recipes)
+        }
+        val canonicalUrl = doc.select("link[rel=canonical]").attr("href")
+            .trim()
+            .takeIf { it.isNotEmpty() }
+            ?.let { href -> resolveUrl(href, pageUrl)?.toString() }
+        val pageUrls = listOfNotNull(pageUrl, canonicalUrl)
+        val recipe = selectRecipe(recipes, pageUrl, pageUrls) ?: return emptyList()
+        val lines = mutableListOf<String>()
+        (recipe.get("recipeIngredient") ?: recipe.get("ingredients"))?.let { value ->
+            collectIngredientStrings(value, lines)
+        }
+        return IngredientLimits.sanitizeIngredientLines(lines)
+    }
+
+    private fun collectRecipeObjects(
+        element: JsonElement?,
+        depth: Int,
+        out: MutableList<JsonObject>
+    ) {
+        if (element == null || depth > MAX_JSON_LD_DEPTH || out.size >= MAX_JSON_LD_RECIPES) return
+        when (element) {
+            is JsonArray -> {
+                for (child in element) collectRecipeObjects(child, depth + 1, out)
+            }
+            is JsonObject -> {
+                if (isRecipeObject(element)) {
+                    out += element
+                } else {
+                    for ((_, value) in element.entrySet()) {
+                        collectRecipeObjects(value, depth + 1, out)
+                    }
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    private fun selectRecipe(
+        recipes: List<JsonObject>,
+        documentBaseUrl: String,
+        pageUrls: List<String>
+    ): JsonObject? {
+        if (recipes.isEmpty()) return null
+        val targets = pageUrls.mapNotNull { url -> resolveUrl(url, documentBaseUrl) }
+        recipes.firstOrNull { recipe ->
+            recipeUrls(recipe).any { candidateUrl ->
+                val candidate = resolveUrl(candidateUrl, documentBaseUrl) ?: return@any false
+                targets.any { target -> sameUrl(candidate, target) }
+            }
+        }?.let { return it }
+        return recipes.firstOrNull { recipe -> recipeUrls(recipe).isEmpty() } ?: recipes.first()
+    }
+
+    private fun recipeUrls(recipe: JsonObject): List<String> {
+        val urls = mutableListOf<String>()
+        for (key in listOf("url", "@id")) {
+            val value = recipe.get(key) ?: continue
+            if (value.isJsonPrimitive && value.asJsonPrimitive.isString) {
+                urls += value.asString
+            } else if (value.isJsonArray) {
+                for (entry in value.asJsonArray) {
+                    if (entry.isJsonPrimitive && entry.asJsonPrimitive.isString) {
+                        urls += entry.asString
+                    }
+                }
+            }
+        }
+        return urls
+    }
+
+    private fun sameUrl(candidate: URI, target: URI): Boolean =
+        candidate.scheme.equals(target.scheme, ignoreCase = true) &&
+            candidate.host.equals(target.host, ignoreCase = true) &&
+            normalizedPort(candidate) == normalizedPort(target) &&
+            candidate.rawPath == target.rawPath &&
+            candidate.rawQuery == target.rawQuery
+
+    private fun resolveUrl(rawUrl: String, baseUrl: String): URI? =
+        try {
+            URI(baseUrl.trim()).resolve(rawUrl.trim())
+        } catch (e: Exception) {
+            null
+        }
+
+    private fun normalizedPort(uri: URI): Int {
+        if (uri.port != -1) return uri.port
+        return when (uri.scheme?.lowercase()) {
+            "http" -> 80
+            "https" -> 443
+            else -> -1
+        }
+    }
+
+    private fun isRecipeObject(obj: JsonObject): Boolean {
+        val type = obj.get("@type")
+        if (type == null) return obj.has("recipeIngredient")
+        return when {
+            type.isJsonPrimitive && type.asJsonPrimitive.isString -> {
+                val value = type.asString
+                value.equals("Recipe", ignoreCase = true) ||
+                    value.endsWith("/Recipe", ignoreCase = true) ||
+                    value.endsWith("#Recipe", ignoreCase = true)
+            }
+            type.isJsonArray -> type.asJsonArray.any { entry ->
+                entry.isJsonPrimitive && entry.asJsonPrimitive.isString && run {
+                    val value = entry.asString
+                    value.equals("Recipe", ignoreCase = true) ||
+                        value.endsWith("/Recipe", ignoreCase = true) ||
+                        value.endsWith("#Recipe", ignoreCase = true)
+                }
+            }
+            else -> false
+        }
+    }
+
+    private fun collectIngredientStrings(element: JsonElement, out: MutableList<String>) {
+        if (out.size >= IngredientLimits.MAX_BATCH_SIZE) return
+        when {
+            element.isJsonArray -> {
+                for (entry in element.asJsonArray) {
+                    if (out.size >= IngredientLimits.MAX_BATCH_SIZE) break
+                    if (entry.isJsonPrimitive && entry.asJsonPrimitive.isString) {
+                        addIngredient(entry.asString, out)
+                    }
+                }
+            }
+            element.isJsonPrimitive && element.asJsonPrimitive.isString -> {
+                addIngredient(element.asString, out)
+            }
+        }
+    }
+
+    private fun addIngredient(rawLine: String, out: MutableList<String>) {
+        if (out.size >= IngredientLimits.MAX_BATCH_SIZE) return
+        val boundedRaw = rawLine.take(IngredientLimits.MAX_RECIPE_LINE_LENGTH * 4)
+        val sanitized = HtmlSanitizer.sanitize(boundedRaw)
+        if (sanitized.isNotBlank()) out += sanitized
+    }
+
+    private companion object {
+        const val MAX_JSON_LD_SCRIPTS = 20
+        const val MAX_JSON_LD_CHARS = 512 * 1024
+        const val MAX_JSON_LD_DEPTH = 12
+        const val MAX_JSON_LD_RECIPES = 10
     }
 }

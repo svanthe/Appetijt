@@ -35,6 +35,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -55,7 +56,8 @@ fun RecipeCard(
     recipe: Recipe,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onMatchIngredients: (() -> Unit)? = null
 ) {
     val sanitizedTitle = remember(recipe.title) { HtmlSanitizer.sanitize(recipe.title) }
 
@@ -104,7 +106,7 @@ fun RecipeCard(
             
             Spacer(modifier = Modifier.width(12.dp))
             
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = sanitizedTitle,
                     style = MaterialTheme.typography.titleMedium,
@@ -117,6 +119,22 @@ fun RecipeCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+                if (recipe.ingredients.isNotEmpty()) {
+                    val count = recipe.ingredients.size
+                    Text(
+                        text = if (count == 1) "1 ingredient" else "$count ingredients",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            if (onMatchIngredients != null && recipe.ingredients.isNotEmpty()) {
+                TextButton(
+                    onClick = onMatchIngredients,
+                    modifier = Modifier.testTag("match_ingredients_${recipe.id}")
+                ) {
+                    Text("Match")
                 }
             }
         }

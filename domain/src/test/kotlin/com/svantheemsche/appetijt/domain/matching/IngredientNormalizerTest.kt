@@ -187,6 +187,40 @@ class IngredientNormalizerTest {
     }
 
     @Test
+    fun `keeps recognized qualifiers when parenthetical mixes preparation notes`() {
+        val result = IngredientNormalizer.normalize("1 peper (rood, in ringen)")!!
+
+        assertEquals(1.0, result.quantity!!, 0.0)
+        assertEquals("peper", result.item)
+        assertEquals(listOf("rood"), result.qualifiers)
+
+        val servingNote = IngredientNormalizer.normalize("1 ei (voor garnering van de salade)")!!
+
+        assertEquals("ei", servingNote.item)
+        assertEquals(emptyList<String>(), servingNote.qualifiers)
+
+        val styleNote = IngredientNormalizer.normalize("1 ei (vers, naar smaak)")!!
+
+        assertEquals("ei", styleNote.item)
+        assertEquals(listOf("vers"), styleNote.qualifiers)
+    }
+
+    @Test
+    fun `strips trailing attached measurements from the item`() {
+        val result = IngredientNormalizer.normalize("1 blik tomaten 400g")!!
+
+        assertEquals(1.0, result.quantity!!, 0.0)
+        assertEquals("blik", result.unit)
+        assertEquals("tomaten", result.item)
+
+        val multipack = IngredientNormalizer.normalize("1 pak melk 2x1 l")!!
+
+        assertEquals(1.0, multipack.quantity!!, 0.0)
+        assertEquals("pak", multipack.unit)
+        assertEquals("melk", multipack.item)
+    }
+
+    @Test
     fun `normalizes case diacritics and preparation qualifiers`() {
         val creme = IngredientNormalizer.normalize("Crème fraîche")!!
         assertEquals("creme fraiche", creme.item)
@@ -249,6 +283,12 @@ class IngredientNormalizerTest {
         assertNull(pakChoi.unit)
         assertEquals("pak choi", pakChoi.item)
 
+        val spacedPakChoi = IngredientNormalizer.normalize("2 pak choi")!!
+
+        assertEquals(2.0, spacedPakChoi.quantity!!, 0.0)
+        assertNull(spacedPakChoi.unit)
+        assertEquals("pak choi", spacedPakChoi.item)
+
         val packet = IngredientNormalizer.normalize("2 pak rijst")!!
 
         assertEquals(2.0, packet.quantity!!, 0.0)
@@ -260,6 +300,16 @@ class IngredientNormalizerTest {
         assertNull(percentage.quantity)
         assertNull(percentage.unit)
         assertEquals("100 pindakaas", percentage.item)
+    }
+
+    @Test
+    fun `preserves digits in quantity-bearing alphanumeric ingredient names`() {
+        val result = IngredientNormalizer.normalize("2 7Up")!!
+
+        assertEquals(2.0, result.quantity!!, 0.0)
+        assertNull(result.unit)
+        assertEquals("7up", result.item)
+        assertEquals(emptyList<String>(), result.qualifiers)
     }
 
     @Test

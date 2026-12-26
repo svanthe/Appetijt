@@ -1,5 +1,6 @@
 package com.svantheemsche.appetijt.data.scraper
 
+import com.svantheemsche.appetijt.domain.matching.IngredientLimits
 import com.svantheemsche.appetijt.domain.model.ErrorCodes
 import com.svantheemsche.appetijt.domain.model.WorkResult
 import kotlinx.coroutines.runBlocking
@@ -118,6 +119,289 @@ class RecipeScraperTest {
         val doc = Jsoup.parse("<html><title>Page Not Found</title></html>")
         val result = scraper.parseDocument("https://mijnxtra.be/recept", doc)
         assertEquals("Xtra Recept", result.title)
+    }
+
+    @Test
+    fun `parseDocument extracts recipe ingredients from JSON-LD graph`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@context": "https://schema.org",
+                  "@graph": [
+                    {"@type": "WebPage", "name": "Pasta"},
+                    {
+                      "@type": "Recipe",
+                      "name": "Pasta",
+                      "recipeIngredient": [
+                        "500 g <b>spaghetti</b>",
+                        "  2   eieren ",
+                        "1 blik tomaten (400 g)",
+                        "1 blik tomaten (400 g)"
+                      ]
+                    }
+                  ]
+                }
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(testUrl, Jsoup.parse(html))
+
+        assertEquals(
+            listOf(
+                "500 g spaghetti",
+                "2 eieren",
+                "1 blik tomaten (400 g)",
+                "1 blik tomaten (400 g)"
+            ),
+            result.ingredients
+        )
+    }
+
+    @Test
+    fun `parseDocument uses only the recipe matching the page url`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@context": "https://schema.org",
+                  "@graph": [
+                    {
+                      "@type": "Recipe",
+                      "url": "https://example.com/recipe-1",
+                      "recipeIngredient": ["200 g pasta", "2 eieren"]
+                    },
+                    {
+                      "@type": "Recipe",
+                      "url": "https://example.com/other-recipe",
+                      "recipeIngredient": ["1 krop sla", "1 komkommer"]
+                    }
+                  ]
+                }
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(testUrl, Jsoup.parse(html))
+
+        assertEquals(listOf("200 g pasta", "2 eieren"), result.ingredients)
+    }
+
+    @Test
+    fun `parseDocument resolves relative recipe urls without confusing path suffixes`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "/other/recipe-1",
+                    "recipeIngredient": ["1 krop sla"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "/recipe-1",
+                    "recipeIngredient": ["200 g pasta"]
+                  }
+                ]
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(testUrl, Jsoup.parse(html))
+
+        assertEquals(listOf("200 g pasta"), result.ingredients)
+
+        val caseHtml = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/cake",
+                    "recipeIngredient": ["lowercase"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/Cake",
+                    "recipeIngredient": ["uppercase"]
+                  }
+                ]
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val caseResult = scraper.parseDocument("https://example.com/Cake", Jsoup.parse(caseHtml))
+
+        assertEquals(listOf("uppercase"), caseResult.ingredients)
+
+        val canonicalHtml = """
+            <html>
+            <head>
+              <link rel="canonical" href="/pasta">
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "/other",
+                    "recipeIngredient": ["1 krop sla"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "/pasta",
+                    "recipeIngredient": ["200 g pasta"]
+                  }
+                ]
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val canonicalResult = scraper.parseDocument(
+            "https://example.com/pasta?utm_source=share",
+            Jsoup.parse(canonicalHtml)
+        )
+
+        assertEquals(listOf("200 g pasta"), canonicalResult.ingredients)
+
+        val fixedBaseHtml = """
+            <html>
+            <head>
+              <link rel="canonical" href="https://example.com/recipes/pancakes">
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "pancakes",
+                    "recipeIngredient": ["wrong relative recipe"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/recipes/pancakes",
+                    "recipeIngredient": ["right recipe"]
+                  }
+                ]
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val fixedBaseResult = scraper.parseDocument(
+            "https://example.com/share/42",
+            Jsoup.parse(fixedBaseHtml)
+        )
+
+        assertEquals(listOf("right recipe"), fixedBaseResult.ingredients)
+
+        val escapedHtml = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/recipes/a%2Fb",
+                    "recipeIngredient": ["wrong escaped recipe"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/recipes/a/b",
+                    "recipeIngredient": ["right unescaped recipe"]
+                  }
+                ]
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val escapedResult = scraper.parseDocument(
+            "https://example.com/recipes/a/b",
+            Jsoup.parse(escapedHtml)
+        )
+
+        assertEquals(listOf("right unescaped recipe"), escapedResult.ingredients)
+    }
+
+    @Test
+    fun `scrape selects ingredients using the final url after a redirect`() = runBlocking {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "/recipes/soup",
+                    "recipeIngredient": ["1 krop sla"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "/recipes/pancakes",
+                    "recipeIngredient": ["200 g bloem", "2 eieren"]
+                  }
+                ]
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+        val finalUrl = mockWebServer.url("/recipes/pancakes").toString()
+        mockWebServer.enqueue(
+            MockResponse()
+                .setResponseCode(302)
+                .addHeader("Location", finalUrl)
+        )
+        mockWebServer.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(html)
+        )
+
+        val sharedUrl = mockWebServer.url("/go/42").toString()
+        val result = scraper.scrape(sharedUrl)
+
+        assertTrue(result is WorkResult.Success)
+        assertEquals(
+            listOf("200 g bloem", "2 eieren"),
+            (result as WorkResult.Success).data.ingredients
+        )
+    }
+
+    @Test
+    fun `parseDocument ignores malformed JSON-LD and stops at ingredient bounds`() {
+        val longLine = "a".repeat(IngredientLimits.MAX_RECIPE_LINE_LENGTH * 2)
+        val ingredients = (0 until IngredientLimits.MAX_BATCH_SIZE + 10).joinToString(",") { index ->
+            if (index == 0) "\"$longLine\"" else "\"ingredient $index\""
+        }
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">{not valid json</script>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "recipeIngredient": [$ingredients]
+                }
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(testUrl, Jsoup.parse(html))
+
+        assertEquals(IngredientLimits.MAX_BATCH_SIZE, result.ingredients.size)
+        assertEquals(IngredientLimits.MAX_RECIPE_LINE_LENGTH, result.ingredients.first().length)
+        assertEquals("ingredient 1", result.ingredients[1])
     }
 
     @Test

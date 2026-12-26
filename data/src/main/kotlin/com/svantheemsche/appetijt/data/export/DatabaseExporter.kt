@@ -94,6 +94,7 @@ class DatabaseExporter(
     companion object {
         private const val LEGACY_VERSION_V1 = 1
         private const val LEGACY_VERSION_V2 = 2
+        private const val LEGACY_VERSION_V3 = 3
 
         // Activity recreation can create another exporter while a previous call is unwinding.
         private val exportMutex = Mutex()
@@ -185,12 +186,13 @@ class DatabaseExporter(
                             }
                         }
                         if (userVersion != AppetijtDatabase.DATABASE_VERSION &&
+                            userVersion != LEGACY_VERSION_V3 &&
                             userVersion != LEGACY_VERSION_V2 &&
                             userVersion != LEGACY_VERSION_V1
                         ) {
                             throw IllegalStateException(
                                 "Database version mismatch: expected version ${AppetijtDatabase.DATABASE_VERSION} " +
-                                    "(or legacy v1/v2), found $userVersion"
+                                    "(or legacy v1/v2/v3), found $userVersion"
                             )
                         }
                         needsLegacyMigration = userVersion != AppetijtDatabase.DATABASE_VERSION
@@ -215,7 +217,11 @@ class DatabaseExporter(
                             while (cursor.moveToNext()) {
                                 columns.add(cursor.getString(1)) // column name
                             }
-                            val requiredRecipeColumns = setOf("id", "url", "title", "imageUrl", "sourceApp")
+                            val requiredRecipeColumns = if (userVersion == AppetijtDatabase.DATABASE_VERSION) {
+                                setOf("id", "url", "title", "imageUrl", "sourceApp", "ingredients")
+                            } else {
+                                setOf("id", "url", "title", "imageUrl", "sourceApp")
+                            }
                             if (!columns.containsAll(requiredRecipeColumns)) {
                                 throw IllegalStateException("Database schema validation failed: recipes table missing required columns (need: $requiredRecipeColumns, found: $columns)")
                             }
@@ -238,15 +244,17 @@ class DatabaseExporter(
                         // backups omit them and are upgraded by Room migrations.
                         when (userVersion) {
                             LEGACY_VERSION_V2 -> validateGrocerySchema(db, includeRawCategoryPath = false)
+                            LEGACY_VERSION_V3,
                             AppetijtDatabase.DATABASE_VERSION -> validateGrocerySchema(db, includeRawCategoryPath = true)
                         }
 
                         // Validate Room schema compatibility by checking room_master_table identity_hash.
-                        // Legacy backups must match the known v1/v2 schema hashes so Room can
+                        // Legacy backups must match the known v1/v2/v3 schema hashes so Room can
                         // safely apply migrations on open.
                         val expectedIdentityHash = when (userVersion) {
                             LEGACY_VERSION_V1 -> AppetijtDatabase.V1_IDENTITY_HASH
                             LEGACY_VERSION_V2 -> AppetijtDatabase.V2_IDENTITY_HASH
+                            LEGACY_VERSION_V3 -> AppetijtDatabase.V3_IDENTITY_HASH
                             else -> getExpectedIdentityHash()
                         }
                         db.rawQuery("SELECT identity_hash FROM room_master_table WHERE id = 42", emptyArray<String>()).use { cursor ->

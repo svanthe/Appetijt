@@ -18,6 +18,7 @@
 
 package com.svantheemsche.appetijt.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -27,5 +28,7 @@ data class RecipeEntity(
     val url: String,
     val title: String,
     val imageUrl: String?,
-    val sourceApp: String?
+    val sourceApp: String?,
+    @ColumnInfo(defaultValue = "")
+    val ingredients: List<String> = emptyList()
 )

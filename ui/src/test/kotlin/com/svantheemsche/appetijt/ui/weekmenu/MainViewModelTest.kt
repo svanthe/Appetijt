@@ -3,8 +3,15 @@ package com.svantheemsche.appetijt.ui.weekmenu
 import com.svantheemsche.appetijt.data.export.DatabaseExporter
 
 import androidx.lifecycle.viewModelScope
+import com.svantheemsche.appetijt.domain.matching.IngredientLimits
+import com.svantheemsche.appetijt.domain.model.GroceryItem
+import com.svantheemsche.appetijt.domain.model.IngredientMatchResult
+import com.svantheemsche.appetijt.domain.model.ManualMatchReason
+import com.svantheemsche.appetijt.domain.model.MatchMethod
+import com.svantheemsche.appetijt.domain.model.NormalizedIngredient
 import com.svantheemsche.appetijt.domain.model.Recipe
 import com.svantheemsche.appetijt.domain.repository.MealPlanRepository
+import com.svantheemsche.appetijt.domain.repository.RecipeGroceryMatcherRepository
 import com.svantheemsche.appetijt.domain.usecase.AddSharedRecipeUseCase
 import com.svantheemsche.appetijt.domain.usecase.GetRecipesForDateUseCase
 import com.svantheemsche.appetijt.domain.model.WorkResult
@@ -47,6 +54,7 @@ class MainViewModelTest {
     private val mockGetLibraryUseCase: GetLibraryRecipesUseCase = mockk()
     private val mockAddLibraryUseCase: AddLibraryRecipeToDateUseCase = mockk()
     private val mockDatabaseExporter: DatabaseExporter = mockk()
+    private val mockMatcherRepository: RecipeGroceryMatcherRepository = mockk()
     private val todayRecipes = MutableStateFlow<List<Recipe>>(emptyList())
     
     private lateinit var viewModel: MainViewModel
@@ -63,9 +71,19 @@ class MainViewModelTest {
             addSharedRecipeUseCase = mockAddSharedUseCase,
             getLibraryRecipesUseCase = mockGetLibraryUseCase,
             addLibraryRecipeToDateUseCase = mockAddLibraryUseCase,
-            databaseExporter = mockDatabaseExporter
+            databaseExporter = mockDatabaseExporter,
+            recipeGroceryMatcherRepository = mockMatcherRepository
         )
     }
+
+    private fun groceryItem(tan: String = "TAN1", name: String = "BLOEM") = GroceryItem(
+        skuId = "SKU_$tan",
+        technicalArticleNumber = tan,
+        nameShort = name,
+        mainCategory = "Droge voeding",
+        unitOfMeasure = "KG",
+        standardUnitSize = 1.0
+    )
 
     @After
     fun tearDown() {
@@ -277,6 +295,172 @@ class MainViewModelTest {
         advanceUntilIdle()
 
         assertEquals("Pasta", viewModel.state.value.librarySearchQuery)
+    }
+
+    @Test
+    fun matchIngredientsForRecipe_sanitizesBoundsInputAndPublishesResults() = runTest {
+        val results = listOf(
+            IngredientMatchResult.Matched(
+                rawIngredient = "500g bloem",
+                normalized = NormalizedIngredient(raw = "500g bloem", quantity = 500.0, unit = "g", item = "bloem"),
+                groceryItem = groceryItem(),
+                method = MatchMethod.CATEGORY_FILTERED_FUZZY,
+                score = 0.9
+            )
+        )
+        coEvery { mockMatcherRepository.matchIngredients(any()) } returns results
+        val ingredients = buildList {
+            add("  500g   bloem ")
+            add("   ")
+            add("a".repeat(IngredientLimits.MAX_RECIPE_LINE_LENGTH + 10))
+            repeat(IngredientLimits.MAX_BATCH_SIZE + 5) { add("extra $it") }
+        }
+        val recipe = Recipe(id = 7, url = "u", title = "Pasta", imageUrl = null, sourceApp = "S", ingredients = ingredients)
+
+        viewModel.matchIngredientsForRecipe(recipe)
+        advanceUntilIdle()
+
+        coVerify {
+            mockMatcherRepository.matchIngredients(
+                match { lines ->
+                    lines.size == IngredientLimits.MAX_BATCH_SIZE &&
+                        lines.first() == "500g bloem" &&
+                        lines.all { it.length <= IngredientLimits.MAX_RECIPE_LINE_LENGTH }
+                }
+            )
+        }
+        val state = viewModel.state.value
+        assertEquals(7L, state.matchingIngredientRecipeId)
+        assertEquals(results, state.ingredientMatches)
+        assertFalse(state.isMatchingIngredients)
+        assertNull(state.ingredientMatchError)
+    }
+
+    @Test
+    fun matchIngredientsForRecipe_showsErrorWhenRecipeHasNoIngredients() = runTest {
+        val recipe = Recipe(id = 8, url = "u", title = "Empty", imageUrl = null, sourceApp = "S")
+
+        viewModel.matchIngredientsForRecipe(recipe)
+        advanceUntilIdle()
+
+        val state = viewModel.state.value
+        assertEquals(8L, state.matchingIngredientRecipeId)
+        assertEquals("No ingredients found for this recipe", state.ingredientMatchError)
+        assertFalse(state.isMatchingIngredients)
+        coVerify(exactly = 0) { mockMatcherRepository.matchIngredients(any()) }
+    }
+
+    @Test
+    fun matchIngredientsForRecipe_handlesMatcherFailure() = runTest {
+        coEvery { mockMatcherRepository.matchIngredients(any()) } throws IllegalStateException("db closed")
+        val recipe = Recipe(
+            id = 9,
+            url = "u",
+            title = "Pasta",
+            imageUrl = null,
+            sourceApp = "S",
+            ingredients = listOf("500g bloem")
+        )
+
+        viewModel.matchIngredientsForRecipe(recipe)
+        advanceUntilIdle()
+
+        val state = viewModel.state.value
+        assertEquals("Failed to match ingredients", state.ingredientMatchError)
+        assertFalse(state.isMatchingIngredients)
+        assertTrue(state.ingredientMatches.isEmpty())
+    }
+
+    @Test
+    fun matchIngredientsForRecipe_reportsUnavailableMatcher() = runTest {
+        val viewModelWithoutMatcher = MainViewModel(
+            mealPlanRepository = mockRepository,
+            getRecipesForDateUseCase = mockGetRecipesUseCase,
+            addSharedRecipeUseCase = mockAddSharedUseCase,
+            getLibraryRecipesUseCase = mockGetLibraryUseCase,
+            addLibraryRecipeToDateUseCase = mockAddLibraryUseCase,
+            databaseExporter = mockDatabaseExporter
+        )
+        val recipe = Recipe(
+            id = 9,
+            url = "u",
+            title = "Pasta",
+            imageUrl = null,
+            sourceApp = "S",
+            ingredients = listOf("500g bloem")
+        )
+
+        viewModelWithoutMatcher.matchIngredientsForRecipe(recipe)
+
+        assertEquals("Grocery matching is not available", viewModelWithoutMatcher.state.value.ingredientMatchError)
+        assertFalse(viewModelWithoutMatcher.state.value.isMatchingIngredients)
+        viewModelWithoutMatcher.viewModelScope.cancel()
+    }
+
+    @Test
+    fun dismissIngredientMatches_clearsState() = runTest {
+        val recipe = Recipe(
+            id = 10,
+            url = "u",
+            title = "Pasta",
+            imageUrl = null,
+            sourceApp = "S",
+            ingredients = listOf("500g bloem")
+        )
+        coEvery { mockMatcherRepository.matchIngredients(any()) } returns listOf(
+            IngredientMatchResult.Manual(
+                rawIngredient = "500g bloem",
+                normalized = null,
+                reason = ManualMatchReason.BLANK_INGREDIENT
+            )
+        )
+        viewModel.matchIngredientsForRecipe(recipe)
+        advanceUntilIdle()
+
+        viewModel.dismissIngredientMatches()
+
+        val state = viewModel.state.value
+        assertNull(state.matchingIngredientRecipeId)
+        assertTrue(state.ingredientMatches.isEmpty())
+        assertNull(state.ingredientMatchError)
+        assertFalse(state.isMatchingIngredients)
+    }
+
+    @Test
+    fun updateDependencies_replacesMatcherRepository() = runTest {
+        coEvery { mockMatcherRepository.matchIngredients(any()) } returns emptyList()
+        val replacement = mockk<RecipeGroceryMatcherRepository>()
+        coEvery { replacement.matchIngredients(any()) } returns listOf(
+            IngredientMatchResult.Manual(
+                rawIngredient = "1 ui",
+                normalized = null,
+                reason = ManualMatchReason.NO_CONFIDENT_MATCH
+            )
+        )
+        val recipe = Recipe(
+            id = 11,
+            url = "u",
+            title = "Soep",
+            imageUrl = null,
+            sourceApp = "S",
+            ingredients = listOf("1 ui")
+        )
+
+        viewModel.updateDependencies(
+            repository = mockRepository,
+            databaseExporter = mockDatabaseExporter,
+            grocerySyncRepository = null,
+            groceryIngestionService = null,
+            authManager = null,
+            recipeGroceryMatcherRepository = replacement
+        )
+        advanceUntilIdle()
+        viewModel.matchIngredientsForRecipe(recipe)
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { mockMatcherRepository.matchIngredients(any()) }
+        coVerify(exactly = 1) { replacement.matchIngredients(listOf("1 ui")) }
+        assertEquals(1, viewModel.state.value.ingredientMatches.size)
     }
 
     @Test

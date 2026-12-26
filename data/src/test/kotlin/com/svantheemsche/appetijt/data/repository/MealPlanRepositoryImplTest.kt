@@ -111,6 +111,35 @@ class MealPlanRepositoryImplTest {
     }
 
     @Test
+    fun `addRecipeFromSharedText persists scraped ingredients`() = runBlocking {
+        val text = "https://example.com"
+        val url = "https://example.com"
+        val date = LocalDate.now()
+        val ingredients = listOf("500 g bloem", "2 eieren")
+        val metadata = Recipe(
+            url = url,
+            title = "Pannenkoeken",
+            imageUrl = null,
+            sourceApp = "App",
+            ingredients = ingredients
+        )
+        every { extractor.extractUrl(text) } returns WorkResult.Success(url)
+        every { extractor.extractTitleGuess(any(), any()) } returns null
+        coEvery { scraper.scrape(url) } returns WorkResult.Success(metadata)
+        coEvery { recipeDao.insertRecipe(any()) } returns 1L
+        coEvery { mealEntryDao.insertMealEntry(any()) } returns Unit
+
+        val result = repository.addRecipeFromSharedText(text, date)
+
+        assertTrue(result is WorkResult.Success)
+        coVerify {
+            recipeDao.insertRecipe(
+                match { entity -> entity.title == "Pannenkoeken" && entity.ingredients == ingredients }
+            )
+        }
+    }
+
+    @Test
     fun `addRecipeFromSharedText returns DATABASE_ERROR when saving fails`() = runBlocking {
         // Given
         val text = "https://example.com"
@@ -136,7 +165,14 @@ class MealPlanRepositoryImplTest {
         // Given
         val date = LocalDate.now()
         val entities = listOf(
-            RecipeEntity(id = 1L, url = "u1", title = "T1", imageUrl = "i1", sourceApp = "S1")
+            RecipeEntity(
+                id = 1L,
+                url = "u1",
+                title = "T1",
+                imageUrl = "i1",
+                sourceApp = "S1",
+                ingredients = listOf("500 g bloem", "2 eieren")
+            )
         )
         every { mealEntryDao.getRecipesForDate(date) } returns flowOf(entities)
 
@@ -146,6 +182,7 @@ class MealPlanRepositoryImplTest {
         // Then
         assertEquals(1, result.size)
         assertEquals("T1", result[0].title)
+        assertEquals(listOf("500 g bloem", "2 eieren"), result[0].ingredients)
     }
 
     @Test
