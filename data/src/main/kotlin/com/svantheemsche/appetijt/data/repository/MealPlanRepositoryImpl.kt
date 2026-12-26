@@ -75,7 +75,8 @@ class MealPlanRepositoryImpl(
                 url = url,
                 title = displayTitle,
                 imageUrl = null,
-                sourceApp = sourceApp
+                sourceApp = sourceApp,
+                ingredients = emptyList()
             )
         }
 
@@ -87,7 +88,8 @@ class MealPlanRepositoryImpl(
                     url = metadata.url,
                     title = metadata.title,
                     imageUrl = metadata.imageUrl,
-                    sourceApp = metadata.sourceApp
+                    sourceApp = metadata.sourceApp,
+                    ingredients = metadata.ingredients
                 )
             )
             
@@ -117,7 +119,8 @@ class MealPlanRepositoryImpl(
                     url = entity.url,
                     title = entity.title,
                     imageUrl = entity.imageUrl,
-                    sourceApp = entity.sourceApp
+                    sourceApp = entity.sourceApp,
+                    ingredients = entity.ingredients
                 )
             }
         }
@@ -178,7 +181,8 @@ class MealPlanRepositoryImpl(
                     url = recipe.url,
                     title = recipe.title,
                     imageUrl = recipe.imageUrl,
-                    sourceApp = recipe.sourceApp
+                    sourceApp = recipe.sourceApp,
+                    ingredients = recipe.ingredients
                 )
             )
             mealEntryDao.insertMealEntry(
@@ -198,6 +202,7 @@ class MealPlanRepositoryImpl(
         url = url,
         title = title,
         imageUrl = imageUrl,
-        sourceApp = sourceApp
+        sourceApp = sourceApp,
+        ingredients = ingredients
     )
 }

@@ -39,6 +39,7 @@ import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -127,6 +128,61 @@ class GrocerySyncRepositoryImplTest {
         val logs = database.purchaseLogDao().getAllPurchaseLogs().first()
         assertEquals(2, logs.size)
         assertTrue(logs.all { it.groceryIdFk == "SKU1" })
+    }
+
+    @Test
+    fun `importFromJson truncates oversized catalog fields and keeps subsequent updates working`() = runBlocking {
+        val oversizedPath = "Bereidingen/" + "A".repeat(MAX_RAW_CATEGORY_PATH_LENGTH * 3)
+        val json = """
+            {
+              "productsFound": 1,
+              "products": [
+                {
+                  "technicalArticleNumber": "TAN1",
+                  "commercialArticleNumber": "SKU1",
+                  "ShortName": "${"N".repeat(MAX_GROCERY_NAME_LENGTH * 2)}",
+                  "content": "100g",
+                  "OrderUnit": "P",
+                  "topCategoryName": "$oversizedPath"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val first = repository.importFromJson(json).getOrThrow()
+        assertEquals(1, first.inserted)
+
+        val stored = database.groceryItemDao().getGroceryItemByTechnicalArticleNumber("TAN1")!!
+        assertEquals(MAX_RAW_CATEGORY_PATH_LENGTH, stored.rawCategoryPath!!.length)
+        assertEquals(MAX_GROCERY_NAME_LENGTH, stored.nameShort.length)
+        assertEquals(MAX_GROCERY_CATEGORY_LENGTH, stored.mainCategory.length)
+
+        val updated = repository.importFromJson(
+            json.replace("N".repeat(MAX_GROCERY_NAME_LENGTH * 2), "Short name")
+        ).getOrThrow()
+        assertEquals(1, updated.updated)
+        assertEquals("Short name", database.groceryItemDao().getGroceryItemByTechnicalArticleNumber("TAN1")!!.nameShort)
+    }
+
+    @Test
+    fun `importFromJson skips overlong identifiers instead of truncating them`() = runBlocking {
+        val overlong = "A".repeat(MAX_GROCERY_IDENTIFIER_LENGTH + 1)
+        val json = """
+            {
+              "productsFound": 2,
+              "products": [
+                {"technicalArticleNumber": "TAN1", "commercialArticleNumber": "SKU1", "ShortName": "One", "content": "100g", "OrderUnit": "P"},
+                {"technicalArticleNumber": "$overlong", "commercialArticleNumber": "SKU2", "ShortName": "Two", "content": "100g", "OrderUnit": "P"}
+              ]
+            }
+        """.trimIndent()
+
+        val result = repository.importFromJson(json).getOrThrow()
+
+        assertEquals(1, result.inserted)
+        assertEquals(1, result.skipped)
+        assertNull(database.groceryItemDao().getGroceryItemByTechnicalArticleNumber(overlong))
+        assertNull(database.groceryItemDao().getGroceryItemByTechnicalArticleNumber(overlong.take(MAX_GROCERY_IDENTIFIER_LENGTH)))
     }
 
     @Test

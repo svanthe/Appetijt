@@ -33,18 +33,29 @@ import com.svantheemsche.appetijt.domain.model.NormalizedIngredient
 object RecipeGroceryMatcher {
     const val MIN_AUTO_MATCH_SCORE = 0.75
     const val MAX_MANUAL_SUGGESTIONS = 5
+    const val MAX_RECIPE_LINE_LENGTH = IngredientLimits.MAX_RECIPE_LINE_LENGTH
+    const val MAX_BATCH_SIZE = IngredientLimits.MAX_BATCH_SIZE
+    const val MAX_CONCURRENT_MATCHES = IngredientLimits.MAX_CONCURRENT_MATCHES
 
     private const val ITEM_WEIGHT = 0.85
     private const val QUALIFIER_WEIGHT = 0.15
     private const val MAX_ALTERNATIVES = 3
 
     private val DIGITS_ONLY = Regex("""^\d+$""")
+    private val OPPOSITE_QUALIFIERS = listOf(
+        "ongezouten" to "gezouten",
+        "ongezoet" to "gezoet",
+        "ongezuurd" to "gezuurd"
+    )
 
     fun match(
         rawIngredient: String,
         catalog: List<GroceryItem>,
         technicalArticleNumber: String? = null
     ): IngredientMatchResult {
+        if (rawIngredient.length > MAX_RECIPE_LINE_LENGTH) {
+            return ingredientTooLong(rawIngredient)
+        }
         val trimmedTan = technicalArticleNumber?.trim()?.takeIf { it.isNotEmpty() }
         val normalized = IngredientNormalizer.normalize(rawIngredient)
         if (normalized == null) {
@@ -66,6 +77,9 @@ object RecipeGroceryMatcher {
         catalog: List<GroceryItem>,
         technicalArticleNumber: String? = null
     ): IngredientMatchResult {
+        if (ingredient.raw.length > MAX_RECIPE_LINE_LENGTH) {
+            return ingredientTooLong(ingredient.raw)
+        }
         val explicitTan = technicalArticleNumber?.trim()?.takeIf { it.isNotEmpty() }
         val effectiveIngredient = if (explicitTan != null) {
             ingredient.copy(technicalArticleNumber = explicitTan)
@@ -106,8 +120,9 @@ object RecipeGroceryMatcher {
             )
         }
 
-        val itemTokens = IngredientText.tokenize(normalizedIngredient.item)
-            .filterNot { token -> token.any(Char::isDigit) }
+        val itemTokens = IngredientText.stripMeasurementTokens(
+            IngredientText.tokenize(normalizedIngredient.item)
+        )
         if (itemTokens.isEmpty()) {
             return IngredientMatchResult.Manual(
                 rawIngredient = raw,
@@ -120,17 +135,28 @@ object RecipeGroceryMatcher {
                 }
             )
         }
-        val qualifierTokens = normalizedIngredient.qualifiers
-            .flatMap { qualifier -> IngredientText.tokenize(qualifier) }
-            .filterNot { token -> token.any(Char::isDigit) }
+        val qualifierTokens = IngredientText.stripMeasurementTokens(
+            normalizedIngredient.qualifiers
+                .flatMap { qualifier -> IngredientText.tokenize(qualifier) }
+        )
 
         val scored = catalog.mapNotNull { item ->
-            val productTokens = IngredientText.tokenize(item.nameShort)
-                .filterNot { token -> token.any(Char::isDigit) }
+            val productTokens = IngredientText.stripMeasurementTokens(
+                IngredientText.tokenize(item.nameShort)
+            )
             val score = score(itemTokens, qualifierTokens, productTokens)
-            if (score > 0.0) ScoredCandidate(item, score) else null
+            if (score > 0.0) {
+                ScoredCandidate(
+                    item = item,
+                    score = score,
+                    hasContradictoryQualifier = hasContradictoryQualifier(qualifierTokens, productTokens)
+                )
+            } else {
+                null
+            }
         }.sortedWith(
-            compareByDescending<ScoredCandidate> { it.score }
+            compareBy<ScoredCandidate> { it.hasContradictoryQualifier }
+                .thenByDescending { it.score }
                 .thenBy { it.item.nameShort.length }
                 .thenBy { it.item.skuId }
                 .thenBy { it.item.technicalArticleNumber }
@@ -145,22 +171,30 @@ object RecipeGroceryMatcher {
             scored
         }
 
-        val best = eligible.firstOrNull()
-        if (best != null && best.score >= MIN_AUTO_MATCH_SCORE) {
+        val best = eligible.firstOrNull { candidate ->
+            !candidate.hasContradictoryQualifier && candidate.score >= MIN_AUTO_MATCH_SCORE
+        }
+        if (best != null) {
             return IngredientMatchResult.Matched(
                 rawIngredient = raw,
                 normalized = normalizedIngredient,
                 groceryItem = best.item,
                 method = MatchMethod.CATEGORY_FILTERED_FUZZY,
                 score = best.score,
-                alternatives = eligible.drop(1).take(MAX_ALTERNATIVES).map { it.item }
+                alternatives = eligible
+                    .filter { it !== best && !it.hasContradictoryQualifier }
+                    .take(MAX_ALTERNATIVES)
+                    .map { it.item }
             )
         }
 
         return IngredientMatchResult.Manual(
             rawIngredient = raw,
             normalized = normalizedIngredient,
-            suggestions = scored.take(MAX_MANUAL_SUGGESTIONS).map { it.item },
+            suggestions = scored
+                .filterNot { it.hasContradictoryQualifier }
+                .take(MAX_MANUAL_SUGGESTIONS)
+                .map { it.item },
             reason = ManualMatchReason.NO_CONFIDENT_MATCH
         )
     }
@@ -168,13 +202,26 @@ object RecipeGroceryMatcher {
     fun matchAll(
         rawIngredients: List<String>,
         catalog: List<GroceryItem>
-    ): List<IngredientMatchResult> = rawIngredients.map { match(it, catalog) }
+    ): List<IngredientMatchResult> {
+        require(rawIngredients.size <= MAX_BATCH_SIZE) {
+            "Ingredient batch exceeds maximum of $MAX_BATCH_SIZE lines"
+        }
+        return rawIngredients.map { match(it, catalog) }
+    }
+
+    private fun ingredientTooLong(rawIngredient: String): IngredientMatchResult.Manual =
+        IngredientMatchResult.Manual(
+            rawIngredient = IngredientLimits.truncateLine(rawIngredient),
+            normalized = null,
+            suggestions = emptyList(),
+            reason = ManualMatchReason.INGREDIENT_TOO_LONG
+        )
 
     private fun findImplicitTan(ingredient: NormalizedIngredient, explicitTan: String?): ImplicitTan? {
         if (explicitTan != null) return null
         if (DIGITS_ONLY.matches(ingredient.item)) return ImplicitTan(ingredient.item, fromBareNumber = false)
         if (ingredient.item.isEmpty() && ingredient.unit == null) {
-            val raw = ingredient.raw.trim()
+            val raw = IngredientNormalizer.stripLeadingBullet(ingredient.raw.trim()).trim()
             if (DIGITS_ONLY.matches(raw)) return ImplicitTan(raw, fromBareNumber = true)
         }
         return null
@@ -217,9 +264,23 @@ object RecipeGroceryMatcher {
         return best
     }
 
+    private fun hasContradictoryQualifier(
+        qualifierTokens: List<String>,
+        productTokens: List<String>
+    ): Boolean = OPPOSITE_QUALIFIERS.any { (positive, negative) ->
+        val allowsPositive = positive in qualifierTokens
+        val allowsNegative = negative in qualifierTokens
+        when {
+            allowsPositive && !allowsNegative -> negative in productTokens
+            allowsNegative && !allowsPositive -> positive in productTokens
+            else -> false
+        }
+    }
+
     private data class ScoredCandidate(
         val item: GroceryItem,
-        val score: Double
+        val score: Double,
+        val hasContradictoryQualifier: Boolean
     )
 
     private data class ImplicitTan(

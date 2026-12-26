@@ -172,6 +172,14 @@ internal object IngredientCategoryMapper {
         "rood", "rode", "groen", "groene", "geel", "gele", "vers", "verse"
     )
 
+    private val DRIED_QUALIFIERS: Set<String> = setOf("gedroogd", "gedroogde")
+
+    private val DRIED_HERB_WORDS: Set<String> = setOf(
+        "basilicum", "peterselie", "bieslook", "koriander", "munt", "tijm",
+        "rozemarijn", "dille", "salie", "laurier", "oregano", "dragon",
+        "kervel", "marjolein", "majoraan"
+    )
+
     fun resolve(ingredient: NormalizedIngredient): String? {
         for (qualifier in ingredient.qualifiers) {
             for (token in IngredientText.tokenize(qualifier, dropStopWords = false)) {
@@ -227,6 +235,16 @@ internal object IngredientCategoryMapper {
                 bestScore = score
                 bestCategory = category
             }
+        }
+        val driedHerbOverride = qualifierTokens.any { token -> token in DRIED_QUALIFIERS } &&
+            itemTokens.any { token ->
+                token in DRIED_HERB_WORDS || IngredientText.stem(token) in DRIED_HERB_WORDS
+            }
+        if (
+            driedHerbOverride &&
+            (bestCategory == null || bestCategory == "Groenten en fruit" || bestCategory == "Droge voeding")
+        ) {
+            return "Droge voeding"
         }
         return bestCategory
     }

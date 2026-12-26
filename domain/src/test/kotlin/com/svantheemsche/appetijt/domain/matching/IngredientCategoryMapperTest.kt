@@ -71,6 +71,14 @@ class IngredientCategoryMapperTest {
     }
 
     @Test
+    fun `uses dried qualifiers to map dried herbs to dry goods`() {
+        assertEquals("Droge voeding", categoryOf("1 tl gedroogde basilicum"))
+        assertEquals("Droge voeding", categoryOf("1 el gedroogde oregano"))
+        assertEquals("Groenten en fruit", categoryOf("1 takje verse basilicum"))
+        assertEquals("Zuivel", categoryOf("100 g mozzarella met gedroogde basilicum"))
+    }
+
+    @Test
     fun `returns null for unknown or blank ingredients`() {
         assertNull(categoryOf("2 onbekendingredient"))
         assertNull(categoryOf("500g"))

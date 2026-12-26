@@ -42,6 +42,10 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 private const val MAX_JSON_BYTES = 10 * 1024 * 1024
+internal const val MAX_RAW_CATEGORY_PATH_LENGTH = 512
+internal const val MAX_GROCERY_CATEGORY_LENGTH = 128
+internal const val MAX_GROCERY_NAME_LENGTH = 512
+internal const val MAX_GROCERY_IDENTIFIER_LENGTH = 128
 
 class GrocerySyncRepositoryImpl(
     private val groceryItemDao: GroceryItemDao,
@@ -175,16 +179,23 @@ class GrocerySyncRepositoryImpl(
 
     override suspend fun upsertAll(items: List<GroceryItem>): SyncResult {
         return withContext(Dispatchers.IO) {
-            val entities = items.map { item ->
+            val accepted = items.filter { item ->
+                val providerProductId = item.providerProductId
+                item.skuId.length <= MAX_GROCERY_IDENTIFIER_LENGTH &&
+                    item.technicalArticleNumber.length <= MAX_GROCERY_IDENTIFIER_LENGTH &&
+                    (providerProductId == null ||
+                        providerProductId.length <= MAX_GROCERY_IDENTIFIER_LENGTH)
+            }
+            val entities = accepted.map { item ->
                 GroceryItemEntity(
                     skuId = item.skuId,
                     technicalArticleNumber = item.technicalArticleNumber,
-                    nameShort = item.nameShort,
-                    mainCategory = item.mainCategory,
-                    unitOfMeasure = item.unitOfMeasure,
+                    nameShort = item.nameShort.take(MAX_GROCERY_NAME_LENGTH),
+                    mainCategory = item.mainCategory.take(MAX_GROCERY_CATEGORY_LENGTH),
+                    unitOfMeasure = item.unitOfMeasure.take(MAX_GROCERY_IDENTIFIER_LENGTH),
                     standardUnitSize = item.standardUnitSize,
                     providerProductId = item.providerProductId,
-                    rawCategoryPath = item.rawCategoryPath
+                    rawCategoryPath = item.rawCategoryPath?.take(MAX_RAW_CATEGORY_PATH_LENGTH)
                 )
             }
             val result = groceryItemDao.upsertAllAndCount(entities)
@@ -192,7 +203,8 @@ class GrocerySyncRepositoryImpl(
                 inserted = result.inserted,
                 updated = result.updated,
                 unchanged = result.unchanged,
-                conflicts = result.conflicts
+                conflicts = result.conflicts,
+                skipped = items.size - accepted.size
             )
         }
     }

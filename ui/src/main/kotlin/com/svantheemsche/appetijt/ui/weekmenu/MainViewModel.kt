@@ -24,10 +24,12 @@ import androidx.lifecycle.viewModelScope
 import com.svantheemsche.appetijt.data.auth.GroceryAuthManager
 import com.svantheemsche.appetijt.data.export.DatabaseExporter
 import com.svantheemsche.appetijt.data.ingestion.GroceryIngestionService
+import com.svantheemsche.appetijt.domain.matching.IngredientLimits
 import com.svantheemsche.appetijt.domain.model.Recipe
 import com.svantheemsche.appetijt.domain.model.SyncError
 import com.svantheemsche.appetijt.domain.model.WorkResult
 import com.svantheemsche.appetijt.domain.repository.MealPlanRepository
+import com.svantheemsche.appetijt.domain.repository.RecipeGroceryMatcherRepository
 import com.svantheemsche.appetijt.domain.sync.GrocerySyncRepository
 import com.svantheemsche.appetijt.domain.usecase.AddSharedRecipeUseCase
 import com.svantheemsche.appetijt.domain.usecase.GetRecipesForDateUseCase
@@ -62,7 +64,8 @@ class MainViewModel(
     private var databaseExporter: DatabaseExporter,
     private var grocerySyncRepository: GrocerySyncRepository? = null,
     private var groceryIngestionService: GroceryIngestionService? = null,
-    private var authManager: GroceryAuthManager? = null
+    private var authManager: GroceryAuthManager? = null,
+    private var recipeGroceryMatcherRepository: RecipeGroceryMatcherRepository? = null
 ) : ViewModel() {
 
     // Callback to be invoked after successful database import
@@ -80,6 +83,8 @@ class MainViewModel(
     private var selectedDayJob: Job? = null
     private var libraryJob: Job? = null
     private var groceryJob: Job? = null
+    private var matchIngredientsJob: Job? = null
+    private var ingredientMatchGeneration: Long = 0L
     private var isDisconnectingCatalog: Boolean = false
     private var isDatabaseImporting: Boolean = false
     private var catalogRefreshGeneration: Long = 0L
@@ -198,6 +203,77 @@ class MainViewModel(
             } else if (result is WorkResult.Failure) {
                 _state.update { it.copy(errorMessage = result.message) }
             }
+        }
+    }
+
+    /**
+     * Runs the recipe ingredient lines through the bounded matcher and exposes the
+     * per-line results for the ingredient match dialog.
+     */
+    fun matchIngredientsForRecipe(recipe: Recipe) {
+        matchIngredientsJob?.cancel()
+        matchIngredientsJob = null
+        val generation = ++ingredientMatchGeneration
+        val repository = recipeGroceryMatcherRepository
+        val lines = IngredientLimits.sanitizeIngredientLines(recipe.ingredients)
+        val error = when {
+            repository == null -> "Grocery matching is not available"
+            lines.isEmpty() -> "No ingredients found for this recipe"
+            else -> null
+        }
+        _state.update {
+            it.copy(
+                matchingIngredientRecipeId = recipe.id,
+                ingredientMatches = emptyList(),
+                isMatchingIngredients = repository != null && lines.isNotEmpty(),
+                ingredientMatchError = error
+            )
+        }
+        if (repository == null || lines.isEmpty()) return
+
+        matchIngredientsJob = viewModelScope.launch {
+            try {
+                val matches = repository.matchIngredients(lines)
+                _state.update { current ->
+                    if (generation != ingredientMatchGeneration) {
+                        current
+                    } else {
+                        current.copy(
+                            ingredientMatches = matches,
+                            isMatchingIngredients = false,
+                            ingredientMatchError = null
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to match ingredients for recipe ${recipe.id}")
+                _state.update { current ->
+                    if (generation != ingredientMatchGeneration) {
+                        current
+                    } else {
+                        current.copy(
+                            isMatchingIngredients = false,
+                            ingredientMatchError = "Failed to match ingredients"
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun dismissIngredientMatches() {
+        matchIngredientsJob?.cancel()
+        matchIngredientsJob = null
+        ingredientMatchGeneration++
+        _state.update {
+            it.copy(
+                matchingIngredientRecipeId = null,
+                ingredientMatches = emptyList(),
+                isMatchingIngredients = false,
+                ingredientMatchError = null
+            )
         }
     }
 
@@ -477,6 +553,8 @@ class MainViewModel(
         libraryJob = null
         groceryJob?.cancelAndJoin()
         groceryJob = null
+        matchIngredientsJob?.cancelAndJoin()
+        dismissIngredientMatches()
         // A cancelled grocery job may have cleared the stored session before it stopped
         // updating state. Refresh from this still-active coroutine so the UI reflects it
         // even when the database import later fails validation.
@@ -494,7 +572,8 @@ class MainViewModel(
         databaseExporter: DatabaseExporter,
         grocerySyncRepository: GrocerySyncRepository?,
         groceryIngestionService: GroceryIngestionService?,
-        authManager: GroceryAuthManager?
+        authManager: GroceryAuthManager?,
+        recipeGroceryMatcherRepository: RecipeGroceryMatcherRepository? = null
     ) {
         // This method is called after database import to update the repository and exporter.
         // Grocery dependencies are required arguments (nullable for tests that intentionally
@@ -505,6 +584,8 @@ class MainViewModel(
         this.grocerySyncRepository = grocerySyncRepository
         this.groceryIngestionService = groceryIngestionService
         this.authManager = authManager
+        this.recipeGroceryMatcherRepository = recipeGroceryMatcherRepository
+        dismissIngredientMatches()
         refreshCatalogConnection()
         // Recreate use cases that depend on the repository
         this.getRecipesForDateUseCase = GetRecipesForDateUseCase(repository)

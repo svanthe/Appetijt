@@ -56,6 +56,52 @@ internal object IngredientText {
         }
     }
 
+    private val ATTACHED_MEASUREMENT = Regex(
+        """^\d+(?:[.,]\d+)?(?:x\d+(?:[.,]\d+)?)*(?:grams?|gr|g|kilograms?|kilos?|kg|milligrams?|mg|milliliters?|ml|centiliters?|cl|deciliters?|dl|liters?|litres?|lt|l|eetlepels?|el|theelepels?|tl|stuks?|stk|st)$"""
+    )
+    private val MULTIPACK_MEASUREMENT = Regex(
+        """^\d+(?:[.,]\d+)?(?:x\d+(?:[.,]\d+)?)+$"""
+    )
+
+    private val MEASUREMENT_UNIT_TOKENS = setOf(
+        "g", "gr", "gram", "grams", "kg", "kilo", "kilos", "kilogram", "kilograms",
+        "mg", "milligram", "milligrams", "ml", "milliliter", "milliliters",
+        "cl", "centiliter", "centiliters", "dl", "deciliter", "deciliters",
+        "l", "lt", "liter", "liters", "litre", "litres",
+        "el", "eetlepel", "eetlepels", "tl", "theelepel", "theelepels",
+        "st", "stk", "stuk", "stuks"
+    )
+
+    /**
+     * True for standalone or attached measurements such as `500`, `400g`, or
+     * `2x250ml`, but not for alphanumeric product names like `7up`.
+     */
+    fun isMeasurementToken(token: String): Boolean =
+        token.isNotEmpty() && (
+            token.all(Char::isDigit) ||
+                ATTACHED_MEASUREMENT.matches(token) ||
+                MULTIPACK_MEASUREMENT.matches(token)
+            )
+
+    /** Drops measurement tokens and unit tokens that directly follow them. */
+    fun stripMeasurementTokens(tokens: List<String>): List<String> {
+        val result = ArrayList<String>(tokens.size)
+        var expectsUnit = false
+        for (token in tokens) {
+            if (isMeasurementToken(token)) {
+                expectsUnit = true
+                continue
+            }
+            if (expectsUnit && token in MEASUREMENT_UNIT_TOKENS) {
+                expectsUnit = false
+                continue
+            }
+            expectsUnit = false
+            result += token
+        }
+        return result
+    }
+
     /**
      * Lightweight Dutch plural normalization. Stems are computed identically for
      * both query and catalog tokens, so spelling changes like `appels`/`appel`

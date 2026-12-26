@@ -41,6 +41,7 @@ object IngredientNormalizer {
         RegexOption.IGNORE_CASE
     )
     private val HYPHENATED_WORD_PREFIX = Regex("""^[-–—]\s*\p{L}""")
+    private val MULTIPACK_PREFIX = Regex("""^(\d+(?:[.,]\d+)?)\s*[x×]\s*""")
 
     private val WHITESPACE = Regex("""\s+""")
     private val BULLETS = setOf('-', '–', '—', '•', '*', '·')
@@ -154,7 +155,7 @@ object IngredientNormalizer {
 
         val tokens = IngredientText.tokenize(remainder).let { allTokens ->
             if (quantity != null) {
-                allTokens.filterNot { token -> token.any(Char::isDigit) }
+                IngredientText.stripMeasurementTokens(allTokens)
             } else {
                 allTokens
             }
@@ -188,7 +189,7 @@ object IngredientNormalizer {
         )
     }
 
-    private fun stripLeadingBullet(text: String): String {
+    internal fun stripLeadingBullet(text: String): String {
         var start = 0
         while (start < text.length && (text[start].isWhitespace() || text[start] in BULLETS)) {
             start++
@@ -218,10 +219,10 @@ object IngredientNormalizer {
                 val tokens = IngredientText.tokenize(content).filterNot { token ->
                     token.any(Char::isDigit)
                 }
+                val containsNote = tokens.any { token -> token in PARENTHETICAL_NOTE_TOKENS }
                 when {
                     tokens.isEmpty() -> emptyList()
-                    content.any(Char::isDigit) -> tokens.filter { token -> token in QUALIFIERS }
-                    tokens.any { token -> token in PARENTHETICAL_NOTE_TOKENS } -> emptyList()
+                    content.any(Char::isDigit) || containsNote -> tokens.filter { token -> token in QUALIFIERS }
                     else -> tokens
                 }
             }
@@ -257,6 +258,18 @@ object IngredientNormalizer {
             val next = current.substring(match.range.last + 1).trimStart()
             if (next.isEmpty()) break
             current = next
+        }
+
+        val multipackMatch = MULTIPACK_PREFIX.find(current)
+        if (multipackMatch != null) {
+            val factor = multipackMatch.groupValues[1].replace(',', '.').toDoubleOrNull()
+            val inner = parseLeadingQuantity(
+                current.substring(multipackMatch.range.last + 1).trimStart()
+            )
+            if (factor != null && factor.isFinite() && factor > 0.0 && inner != null) {
+                val total = factor * inner.quantity
+                if (total.isFinite()) return QuantityParse(total, inner.remainder)
+            }
         }
 
         val first = parseSingleQuantity(current) ?: return null
@@ -329,14 +342,28 @@ object IngredientNormalizer {
                 continue
             }
             if (end == text.length || !text[end].isLetterOrDigit()) {
+                val remainder = text.substring(end).trimStart()
+                if (isProtectedSpacedCompound(canonical, remainder)) continue
                 return UnitParse(
                     unit = canonical,
-                    remainder = text.substring(end).trimStart()
+                    remainder = remainder
                 )
             }
         }
         return null
     }
+
+    private fun isProtectedSpacedCompound(canonicalUnit: String, remainder: String): Boolean {
+        val protectedWords = PROTECTED_SPACED_COMPOUNDS[canonicalUnit] ?: return false
+        return protectedWords.any { word ->
+            remainder.regionMatches(0, word, 0, word.length, ignoreCase = true) &&
+                (remainder.length == word.length || !remainder[word.length].isLetterOrDigit())
+        }
+    }
+
+    private val PROTECTED_SPACED_COMPOUNDS: Map<String, Set<String>> = mapOf(
+        "pak" to setOf("choi")
+    )
 
     private data class QuantityParse(val quantity: Double, val remainder: String)
     private data class UnitParse(val unit: String, val remainder: String)

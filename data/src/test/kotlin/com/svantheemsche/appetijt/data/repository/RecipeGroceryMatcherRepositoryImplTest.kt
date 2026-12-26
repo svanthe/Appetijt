@@ -24,6 +24,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.svantheemsche.appetijt.data.local.AppetijtDatabase
 import com.svantheemsche.appetijt.data.local.dao.GroceryItemDao
 import com.svantheemsche.appetijt.data.local.entity.GroceryItemEntity
+import com.svantheemsche.appetijt.domain.matching.RecipeGroceryMatcher
 import com.svantheemsche.appetijt.domain.model.IngredientMatchResult
 import com.svantheemsche.appetijt.domain.model.ManualMatchReason
 import com.svantheemsche.appetijt.domain.model.MatchMethod
@@ -96,6 +97,44 @@ class RecipeGroceryMatcherRepositoryImplTest {
         val manual = repository.matchIngredient("2 onbekendingredient")
         assertTrue(manual is IngredientMatchResult.Manual)
         assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, (manual as IngredientMatchResult.Manual).reason)
+    }
+
+    @Test
+    fun `returns manual result for oversized ingredient line without reading catalog`() = runBlocking {
+        val oversized = "a".repeat(RecipeGroceryMatcher.MAX_RECIPE_LINE_LENGTH + 1)
+
+        val result = repository.matchIngredient(oversized)
+
+        assertTrue(result is IngredientMatchResult.Manual)
+        result as IngredientMatchResult.Manual
+        assertEquals(ManualMatchReason.INGREDIENT_TOO_LONG, result.reason)
+        assertEquals(RecipeGroceryMatcher.MAX_RECIPE_LINE_LENGTH, result.rawIngredient.length)
+    }
+
+    @Test
+    fun `rejects batches larger than configured maximum`() = runBlocking {
+        val batch = List(RecipeGroceryMatcher.MAX_BATCH_SIZE + 1) { "500g bloem" }
+
+        val error = runCatching { repository.matchIngredients(batch) }.exceptionOrNull()
+
+        assertTrue(error is IllegalArgumentException)
+    }
+
+    @Test
+    fun `batch reports oversized lines as manual matches and still matches normal lines`() = runBlocking {
+        groceryItemDao.insertGroceryItems(
+            listOf(entity("SKU1", "TAN1", "BLOEM", "Droge voeding"))
+        )
+        val oversized = "a".repeat(RecipeGroceryMatcher.MAX_RECIPE_LINE_LENGTH + 1)
+
+        val batch = repository.matchIngredients(listOf(oversized, "500g bloem"))
+
+        assertEquals(2, batch.size)
+        assertEquals(
+            ManualMatchReason.INGREDIENT_TOO_LONG,
+            (batch[0] as IngredientMatchResult.Manual).reason
+        )
+        assertTrue(batch[1] is IngredientMatchResult.Matched)
     }
 
     @Test
