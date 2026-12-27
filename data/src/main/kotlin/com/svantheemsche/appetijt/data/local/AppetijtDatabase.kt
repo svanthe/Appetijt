@@ -130,9 +130,23 @@ abstract class AppetijtDatabase : RoomDatabase() {
 
         private val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(database: SupportSQLiteDatabase) {
-                database.execSQL(
-                    "ALTER TABLE `recipes` ADD COLUMN `ingredients` TEXT NOT NULL DEFAULT ''"
-                )
+                // Backups exported for compatibility with the previous release use the v3
+                // schema version while already carrying the optional ingredients column.
+                val hasIngredients = database.query("PRAGMA table_info(`recipes`)").use { cursor ->
+                    var found = false
+                    while (cursor.moveToNext()) {
+                        if (cursor.getString(1) == "ingredients") {
+                            found = true
+                            break
+                        }
+                    }
+                    found
+                }
+                if (!hasIngredients) {
+                    database.execSQL(
+                        "ALTER TABLE `recipes` ADD COLUMN `ingredients` TEXT NOT NULL DEFAULT ''"
+                    )
+                }
             }
         }
 

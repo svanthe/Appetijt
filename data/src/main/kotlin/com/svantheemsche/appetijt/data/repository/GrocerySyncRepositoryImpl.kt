@@ -24,6 +24,7 @@ import android.net.Uri
 import android.os.CancellationSignal
 import com.svantheemsche.appetijt.data.local.dao.GroceryItemDao
 import com.svantheemsche.appetijt.data.local.entity.GroceryItemEntity
+import com.svantheemsche.appetijt.domain.matching.IngredientLimits
 import com.svantheemsche.appetijt.domain.model.GroceryItem
 import com.svantheemsche.appetijt.domain.model.SyncError
 import com.svantheemsche.appetijt.domain.model.SyncResult
@@ -190,12 +191,14 @@ class GrocerySyncRepositoryImpl(
                 GroceryItemEntity(
                     skuId = item.skuId,
                     technicalArticleNumber = item.technicalArticleNumber,
-                    nameShort = item.nameShort.take(MAX_GROCERY_NAME_LENGTH),
-                    mainCategory = item.mainCategory.take(MAX_GROCERY_CATEGORY_LENGTH),
-                    unitOfMeasure = item.unitOfMeasure.take(MAX_GROCERY_IDENTIFIER_LENGTH),
+                    nameShort = IngredientLimits.truncateLine(item.nameShort, MAX_GROCERY_NAME_LENGTH),
+                    mainCategory = IngredientLimits.truncateLine(item.mainCategory, MAX_GROCERY_CATEGORY_LENGTH),
+                    unitOfMeasure = IngredientLimits.truncateLine(item.unitOfMeasure, MAX_GROCERY_IDENTIFIER_LENGTH),
                     standardUnitSize = item.standardUnitSize,
                     providerProductId = item.providerProductId,
-                    rawCategoryPath = item.rawCategoryPath?.take(MAX_RAW_CATEGORY_PATH_LENGTH)
+                    rawCategoryPath = item.rawCategoryPath?.let {
+                        IngredientLimits.truncateLine(it, MAX_RAW_CATEGORY_PATH_LENGTH)
+                    }
                 )
             }
             val result = groceryItemDao.upsertAllAndCount(entities)

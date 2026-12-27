@@ -106,6 +106,7 @@ class DatabaseExporter(
             var snapshotFile: File? = null
             try {
                 snapshotFile = createDatabaseSnapshot()
+                makeBackwardCompatibleSnapshot(snapshotFile)
                 copySnapshotToUri(snapshotFile, uri)
                 Timber.d("Database exported successfully to $uri")
                 true
@@ -213,11 +214,13 @@ class DatabaseExporter(
 
                         // Validate complete Room schema - check column structure for required tables
                         // Check recipes table structure
+                        var recipesHaveIngredients = false
                         db.rawQuery("PRAGMA table_info(recipes)", emptyArray<String>()).use { cursor ->
                             val columns = mutableSetOf<String>()
                             while (cursor.moveToNext()) {
                                 columns.add(cursor.getString(1)) // column name
                             }
+                            recipesHaveIngredients = "ingredients" in columns
                             val requiredRecipeColumns = if (userVersion == AppetijtDatabase.DATABASE_VERSION) {
                                 setOf("id", "url", "title", "imageUrl", "sourceApp", "ingredients")
                             } else {
@@ -228,7 +231,7 @@ class DatabaseExporter(
                             }
                         }
 
-                        if (userVersion == AppetijtDatabase.DATABASE_VERSION) {
+                        if (userVersion == AppetijtDatabase.DATABASE_VERSION || recipesHaveIngredients) {
                             val ingredientConverter = RecipeIngredientConverters()
                             db.rawQuery("SELECT ingredients FROM recipes", emptyArray<String>()).use { cursor ->
                                 while (cursor.moveToNext()) {
@@ -677,6 +680,38 @@ class DatabaseExporter(
             return snapshotFile
         } finally {
             if (!completed) deleteSnapshot(snapshotFile)
+        }
+    }
+
+    /**
+     * Exports stay importable by the previous release, which only accepts user_version 3
+     * and its Room identity hash. The recipes.ingredients column is additive and ignored
+     * by that release; this app's 3 -> 4 migration preserves it when restoring.
+     */
+    private fun makeBackwardCompatibleSnapshot(snapshotFile: File) {
+        SQLiteDatabase.openDatabase(
+            snapshotFile.path,
+            null,
+            SQLiteDatabase.OPEN_READWRITE
+        ).use { snapshot ->
+            snapshot.beginTransaction()
+            try {
+                val updated = snapshot.compileStatement(
+                    "UPDATE room_master_table SET identity_hash = ? WHERE id = 42"
+                ).use { statement ->
+                    statement.bindString(1, AppetijtDatabase.V3_IDENTITY_HASH)
+                    statement.executeUpdateDelete()
+                }
+                if (updated != 1) {
+                    throw IllegalStateException(
+                        "Failed to write backward-compatible identity hash (updated $updated rows)"
+                    )
+                }
+                snapshot.version = LEGACY_VERSION_V3
+                snapshot.setTransactionSuccessful()
+            } finally {
+                snapshot.endTransaction()
+            }
         }
     }
 

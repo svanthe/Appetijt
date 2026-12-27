@@ -586,6 +586,137 @@ class RecipeScraperTest {
     }
 
     @Test
+    fun `parseDocument requires an explicit url to match instead of letting @id override it`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": "https://example.com/other-recipe",
+                  "@id": "$testUrl",
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(testUrl, Jsoup.parse(html))
+
+        assertEquals(emptyList<String>(), result.ingredients)
+    }
+
+    @Test
+    fun `parseDocument matches an explicit url even when @id differs`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": "$testUrl",
+                  "@id": "https://example.com/other-id",
+                  "recipeIngredient": ["200 g pasta"]
+                }
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(testUrl, Jsoup.parse(html))
+
+        assertEquals(listOf("200 g pasta"), result.ingredients)
+    }
+
+    @Test
+    fun `parseDocument preserves local @id matching when no url is present`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "@id": "/recipe-1",
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(testUrl, Jsoup.parse(html))
+
+        assertEquals(listOf("1 krop sla"), result.ingredients)
+    }
+
+    @Test
+    fun `parseDocument bounds url references per recipe and in total`() {
+        val references = (0..RecipeScraper.MAX_URL_REFERENCES_PER_RECIPE)
+            .joinToString(",") { index -> "\"https://example.com/other-$index\"" }
+        val beyondPerRecipe = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": [$references, "$testUrl"],
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val perRecipeResult = scraper.parseDocument(testUrl, Jsoup.parse(beyondPerRecipe))
+        assertEquals(emptyList<String>(), perRecipeResult.ingredients)
+
+        val nonMatchingRecipe = """
+            {"@type":"Recipe","url":[$references],"recipeIngredient":["wrong"]}
+        """.trimIndent()
+        val nonMatchingCount = RecipeScraper.MAX_URL_REFERENCES_TOTAL /
+            RecipeScraper.MAX_URL_REFERENCES_PER_RECIPE
+        val recipes = buildList {
+            repeat(nonMatchingCount) { index ->
+                add(nonMatchingRecipe.replace("wrong", "wrong $index"))
+            }
+            add("""{"@type":"Recipe","url":"$testUrl","recipeIngredient":["late match"]}""")
+        }.joinToString(",")
+        val beyondTotal = """
+            <html>
+            <head>
+              <script type="application/ld+json">[$recipes]</script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val totalResult = scraper.parseDocument(testUrl, Jsoup.parse(beyondTotal))
+        assertEquals(emptyList<String>(), totalResult.ingredients)
+    }
+
+    @Test
+    fun `parseDocument ignores overlong url references`() {
+        val longUrl = "https://example.com/" + "a".repeat(RecipeScraper.MAX_URL_REFERENCE_LENGTH)
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": "$longUrl",
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(longUrl, Jsoup.parse(html))
+
+        assertEquals(emptyList<String>(), result.ingredients)
+    }
+
+    @Test
     fun `parseDocument ignores malformed JSON-LD and stops at ingredient bounds`() {
         val longLine = "a".repeat(IngredientLimits.MAX_RECIPE_LINE_LENGTH * 2)
         val ingredients = (0 until IngredientLimits.MAX_BATCH_SIZE + 10).joinToString(",") { index ->

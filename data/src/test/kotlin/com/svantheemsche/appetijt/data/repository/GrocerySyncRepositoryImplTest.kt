@@ -22,6 +22,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.svantheemsche.appetijt.data.local.AppetijtDatabase
+import com.svantheemsche.appetijt.domain.model.GroceryItem
 import com.svantheemsche.appetijt.domain.model.SyncError
 import io.mockk.every
 import io.mockk.mockk
@@ -183,6 +184,35 @@ class GrocerySyncRepositoryImplTest {
         assertEquals(1, result.skipped)
         assertNull(database.groceryItemDao().getGroceryItemByTechnicalArticleNumber(overlong))
         assertNull(database.groceryItemDao().getGroceryItemByTechnicalArticleNumber(overlong.take(MAX_GROCERY_IDENTIFIER_LENGTH)))
+    }
+
+    @Test
+    fun `upsertAll preserves surrogate pairs when truncating catalog fields`() = runBlocking {
+        val emoji = "\uD83C\uDF45"
+        val result = repository.upsertAll(
+            listOf(
+                GroceryItem(
+                    skuId = "SKU1",
+                    technicalArticleNumber = "TAN1",
+                    nameShort = "n".repeat(MAX_GROCERY_NAME_LENGTH - 1) + emoji,
+                    mainCategory = "c".repeat(MAX_GROCERY_CATEGORY_LENGTH - 1) + emoji,
+                    unitOfMeasure = "u".repeat(MAX_GROCERY_IDENTIFIER_LENGTH - 1) + emoji,
+                    standardUnitSize = 1.0,
+                    rawCategoryPath = "p".repeat(MAX_RAW_CATEGORY_PATH_LENGTH - 1) + emoji
+                )
+            )
+        )
+
+        assertEquals(1, result.inserted)
+        val stored = database.groceryItemDao().getGroceryItemByTechnicalArticleNumber("TAN1")!!
+        assertEquals(MAX_GROCERY_NAME_LENGTH - 1, stored.nameShort.length)
+        assertEquals(MAX_GROCERY_CATEGORY_LENGTH - 1, stored.mainCategory.length)
+        assertEquals(MAX_GROCERY_IDENTIFIER_LENGTH - 1, stored.unitOfMeasure.length)
+        assertEquals(MAX_RAW_CATEGORY_PATH_LENGTH - 1, stored.rawCategoryPath!!.length)
+        assertTrue(stored.nameShort.last() == 'n')
+        assertTrue(stored.mainCategory.last() == 'c')
+        assertTrue(stored.unitOfMeasure.last() == 'u')
+        assertTrue(stored.rawCategoryPath!!.last() == 'p')
     }
 
     @Test

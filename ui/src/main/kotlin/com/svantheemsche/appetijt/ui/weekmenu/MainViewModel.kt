@@ -98,6 +98,7 @@ class MainViewModel(
     }
 
     fun shiftWeeks(weeks: Long) {
+        if (isDatabaseImporting) return
         displayedWeekStart = displayedWeekStart.plusWeeks(weeks)
         val newWeekDates = (0 until 7).map { displayedWeekStart.plusDays(it.toLong()) }
         
@@ -108,6 +109,7 @@ class MainViewModel(
     }
 
     fun selectDay(date: LocalDate) {
+        if (isDatabaseImporting) return
         selectedDayJob?.cancel()
         _state.update { currentState ->
             currentState.copy(
@@ -133,6 +135,7 @@ class MainViewModel(
     }
 
     fun saveSharedRecipe(sharedText: String, title: String?, date: LocalDate) {
+        if (rejectDuringDatabaseImport()) return
         _state.update { it.copy(isLoading = true, errorMessage = null) }
 
         viewModelScope.launch {
@@ -152,6 +155,7 @@ class MainViewModel(
     }
 
     fun deleteRecipe(recipeId: Long, date: LocalDate) {
+        if (rejectDuringDatabaseImport()) return
         viewModelScope.launch {
             val result = mealPlanRepository.deleteMealEntry(date, recipeId)
             if (result is WorkResult.Success) {
@@ -161,6 +165,7 @@ class MainViewModel(
     }
 
     fun moveRecipe(recipeId: Long, fromDate: LocalDate, toDate: LocalDate) {
+        if (rejectDuringDatabaseImport()) return
         viewModelScope.launch {
             val result = mealPlanRepository.updateRecipeDate(recipeId, fromDate, toDate)
             when (result) {
@@ -172,6 +177,7 @@ class MainViewModel(
         }
     }
     fun searchLibrary(query: String) {
+        if (isDatabaseImporting) return
         _state.update { it.copy(librarySearchQuery = query) }
         loadLibrary()
     }
@@ -194,6 +200,7 @@ class MainViewModel(
     }
 
     fun addLibraryRecipeToDate(recipe: Recipe, date: LocalDate) {
+        if (rejectDuringDatabaseImport()) return
         viewModelScope.launch {
             val result = addLibraryRecipeToDateUseCase(recipe, date)
             if (result is WorkResult.Success) {
@@ -211,6 +218,7 @@ class MainViewModel(
      * per-line results for the ingredient match dialog.
      */
     fun matchIngredientsForRecipe(recipe: Recipe) {
+        if (rejectDuringDatabaseImport()) return
         matchIngredientsJob?.cancel()
         matchIngredientsJob = null
         val generation = ++ingredientMatchGeneration
@@ -277,6 +285,12 @@ class MainViewModel(
         }
     }
 
+    private fun rejectDuringDatabaseImport(): Boolean {
+        if (!isDatabaseImporting) return false
+        _state.update { it.withSnackbar("Database import in progress") }
+        return true
+    }
+
     fun exportDatabase(uri: android.net.Uri) {
         _state.update { it.copy(isLoading = true, errorMessage = null) }
         viewModelScope.launch {
@@ -309,13 +323,17 @@ class MainViewModel(
                 val success = databaseExporter.importFromUri(uri)
                 Timber.d("Import database result: $success")
                 if (!success) {
+                    isDatabaseImporting = false
                     restartDatabaseObservers()
                     _state.update { it.copy(isLoading = false, errorMessage = "Failed to import database") }
                     return@async false
                 }
 
                 _state.update { it.copy(isLoading = false) }
-                // Invoke the success callback to trigger reinitialization
+                // Invoke the success callback to trigger reinitialization. Release the
+                // import guard first; the callback and observer restarts run synchronously
+                // on this dispatcher before any other UI action can interleave.
+                isDatabaseImporting = false
                 val callback = onImportSuccess
                 if (callback != null) {
                     callback()
@@ -327,6 +345,7 @@ class MainViewModel(
                 throw e
             } catch (e: Exception) {
                 Timber.e(e, "Import database failed")
+                isDatabaseImporting = false
                 restartDatabaseObservers()
                 _state.update { it.copy(isLoading = false, errorMessage = "Failed to import database: ${e.message}") }
                 false

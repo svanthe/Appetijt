@@ -35,6 +35,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -461,6 +464,50 @@ class MainViewModelTest {
         coVerify(exactly = 0) { mockMatcherRepository.matchIngredients(any()) }
         coVerify(exactly = 1) { replacement.matchIngredients(listOf("1 ui")) }
         assertEquals(1, viewModel.state.value.ingredientMatches.size)
+    }
+
+    @Test
+    fun matchIngredientsForRecipe_isIgnoredDuringDatabaseImport() = runTest {
+        val uri = mockk<android.net.Uri>()
+        val importGate = CompletableDeferred<Boolean>()
+        coEvery { mockDatabaseExporter.importFromUri(uri) } coAnswers { importGate.await() }
+        val recipe = Recipe(
+            id = 12,
+            url = "u",
+            title = "Soep",
+            imageUrl = null,
+            sourceApp = "S",
+            ingredients = listOf("1 ui")
+        )
+        val importJob = launch { viewModel.importDatabase(uri) }
+        runCurrent()
+
+        viewModel.matchIngredientsForRecipe(recipe)
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { mockMatcherRepository.matchIngredients(any()) }
+        assertNull(viewModel.state.value.matchingIngredientRecipeId)
+        assertEquals("Database import in progress", viewModel.state.value.snackbarMessage)
+        importGate.complete(true)
+        importJob.join()
+    }
+
+    @Test
+    fun selectDay_isIgnoredDuringDatabaseImport() = runTest {
+        val uri = mockk<android.net.Uri>()
+        val importGate = CompletableDeferred<Boolean>()
+        coEvery { mockDatabaseExporter.importFromUri(uri) } coAnswers { importGate.await() }
+        val originalDate = viewModel.state.value.selectedDate
+        val importJob = launch { viewModel.importDatabase(uri) }
+        runCurrent()
+
+        viewModel.selectDay(originalDate.plusDays(2))
+        advanceUntilIdle()
+
+        assertEquals(originalDate, viewModel.state.value.selectedDate)
+        assertTrue(viewModel.state.value.isLoading)
+        importGate.complete(false)
+        importJob.join()
     }
 
     @Test

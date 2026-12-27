@@ -304,50 +304,76 @@ class RecipeScraper(
         fallbackUrls: List<String>
     ): JsonObject? {
         if (recipes.isEmpty()) return null
-        val resolvedCandidates = recipes.map { recipe ->
-            val references = recipeReferences(recipe)
-            Triple(
-                recipe,
-                references,
-                references.values.mapNotNull { candidateUrl ->
-                    resolveUrl(candidateUrl, documentBaseUrl)
-                }
-            )
+        val budget = ReferenceBudget(MAX_URL_REFERENCES_TOTAL)
+        val candidates = recipes.map { recipe ->
+            recipe to recipeReferences(recipe, budget)
         }
         for (pageUrls in listOf(primaryUrls, fallbackUrls)) {
             if (pageUrls.isEmpty()) continue
             val targets = pageUrls.mapNotNull { url -> resolveUrl(url, documentBaseUrl) }
-            resolvedCandidates.firstOrNull { (_, _, candidates) ->
-                candidates.any { candidate -> targets.any { target -> sameUrl(candidate, target) } }
+            candidates.firstOrNull { (_, references) ->
+                references.matchCandidates.any { candidateUrl ->
+                    val candidate = resolveUrl(candidateUrl, documentBaseUrl)
+                    candidate != null && targets.any { target -> sameUrl(candidate, target) }
+                }
             }?.let { return it.first }
         }
-        return resolvedCandidates.firstOrNull { (_, references, _) ->
+        return candidates.firstOrNull { (_, references) ->
             !references.hasExplicitReference
         }?.first
     }
 
     private data class RecipeReferences(
-        val values: List<String>,
+        val urlReferences: List<String>,
+        val idReferences: List<String>,
+        val hasExplicitUrl: Boolean,
+        val hasExplicitId: Boolean
+    ) {
+        val matchCandidates: List<String>
+            get() = if (hasExplicitUrl) urlReferences else idReferences
+
         val hasExplicitReference: Boolean
-    )
+            get() = hasExplicitUrl || hasExplicitId
+    }
 
-    private fun recipeUrls(recipe: JsonObject): List<String> =
-        recipeReferences(recipe).values
-
-    private fun recipeReferences(recipe: JsonObject): RecipeReferences {
-        val urls = mutableListOf<String>()
-        var hasExplicitReference = false
-        for (key in listOf("url", "@id")) {
-            val value = recipe.get(key) ?: continue
-            collectUrlReferences(value, urls, 0) { hasExplicitReference = true }
+    private class ReferenceBudget(var remaining: Int) {
+        fun tryConsume(): Boolean {
+            if (remaining <= 0) return false
+            remaining--
+            return true
         }
-        return RecipeReferences(urls, hasExplicitReference)
+    }
+
+    private fun recipeReferences(recipe: JsonObject, budget: ReferenceBudget): RecipeReferences {
+        val urlReferences = mutableListOf<String>()
+        val idReferences = mutableListOf<String>()
+        var retainedCount = 0
+        var hasExplicitUrl = false
+        var hasExplicitId = false
+        fun collect(key: String, target: MutableList<String>, onExplicit: () -> Unit) {
+            val value = recipe.get(key) ?: return
+            collectUrlReferences(
+                element = value,
+                urls = target,
+                depth = 0,
+                budget = budget,
+                retainedCount = { retainedCount },
+                retain = { retainedCount++ },
+                markExplicit = onExplicit
+            )
+        }
+        collect("url", urlReferences) { hasExplicitUrl = true }
+        collect("@id", idReferences) { hasExplicitId = true }
+        return RecipeReferences(urlReferences, idReferences, hasExplicitUrl, hasExplicitId)
     }
 
     private fun collectUrlReferences(
         element: JsonElement,
         urls: MutableList<String>,
         depth: Int,
+        budget: ReferenceBudget,
+        retainedCount: () -> Int,
+        retain: () -> Unit,
         markExplicit: () -> Unit
     ) {
         if (depth > MAX_JSON_LD_DEPTH) {
@@ -359,18 +385,28 @@ class RecipeScraper(
                 val value = element.asString.trim()
                 if (value.isNotEmpty() && !value.startsWith("_:")) {
                     markExplicit()
-                    urls += value
+                    if (value.length <= MAX_URL_REFERENCE_LENGTH &&
+                        retainedCount() < MAX_URL_REFERENCES_PER_RECIPE &&
+                        budget.tryConsume()
+                    ) {
+                        retain()
+                        urls += value
+                    }
                 }
             }
             element.isJsonArray -> {
                 for (entry in element.asJsonArray) {
-                    collectUrlReferences(entry, urls, depth + 1, markExplicit)
+                    if (retainedCount() >= MAX_URL_REFERENCES_PER_RECIPE) {
+                        markExplicit()
+                        break
+                    }
+                    collectUrlReferences(entry, urls, depth + 1, budget, retainedCount, retain, markExplicit)
                 }
             }
             element.isJsonObject -> {
                 val id = element.asJsonObject.get("@id")
                 if (id != null) {
-                    collectUrlReferences(id, urls, depth + 1, markExplicit)
+                    collectUrlReferences(id, urls, depth + 1, budget, retainedCount, retain, markExplicit)
                 } else {
                     markExplicit()
                 }
@@ -459,11 +495,14 @@ class RecipeScraper(
         if (sanitized.isNotBlank()) out += sanitized
     }
 
-    private companion object {
-        const val MAX_JSON_LD_SCRIPTS = 20
-        const val MAX_JSON_LD_CHARS = 512 * 1024
-        const val MAX_JSON_LD_DEPTH = 12
-        const val MAX_JSON_LD_RECIPES = 10
+    internal companion object {
+        private const val MAX_JSON_LD_SCRIPTS = 20
+        private const val MAX_JSON_LD_CHARS = 512 * 1024
+        private const val MAX_JSON_LD_DEPTH = 12
+        internal const val MAX_JSON_LD_RECIPES = 10
+        internal const val MAX_URL_REFERENCES_PER_RECIPE = 4
+        internal const val MAX_URL_REFERENCES_TOTAL = 32
+        internal const val MAX_URL_REFERENCE_LENGTH = 2048
         val TRACKING_QUERY_PARAMS = setOf("fbclid", "gclid", "igshid", "mc_cid", "mc_eid")
         val TRACKING_QUERY_PREFIXES = listOf("utm_")
     }
