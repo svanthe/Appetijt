@@ -180,6 +180,43 @@ internal object IngredientCategoryMapper {
         "kervel", "marjolein", "majoraan"
     )
 
+    private val HERB_PLANT_PARTS: Set<String> = setOf(
+        "blad", "bladeren", "blaadje", "blaadjes",
+        "tak", "takk", "takje", "takjes", "takken",
+        "twijg", "twijgje", "twijgjes",
+        "steel", "stelen", "steeltje", "steeltjes",
+        "stengel", "stengels", "stengeltje", "stengeltjes"
+    )
+
+    private val HERB_USE_NOTE_PHRASES: List<List<String>> = listOf(
+        listOf("naar", "smaak"),
+        listOf("naar", "wens"),
+        listOf("ter", "garnering"),
+        listOf("ter", "versiering"),
+        listOf("ter", "decoratie"),
+        listOf("indien", "nodig"),
+        listOf("om", "te", "garneren"),
+        listOf("om", "te", "versieren"),
+        listOf("om", "te", "decoreren"),
+        listOf("om", "garneren"),
+        listOf("om", "versieren"),
+        listOf("om", "decoreren")
+    )
+
+    private val HERB_USE_NOTE_WORDS: Set<String> = setOf(
+        "optioneel", "optionele", "eventueel", "eventuele",
+        "garnering", "garnituur", "garneren", "versieren", "decoreren",
+        "serveren", "servering", "versiering", "decoratie"
+    )
+
+    private val HERB_PREPARATION_NOTE_WORDS: Set<String> = setOf(
+        "verkruimeld", "verkruimelde", "gemalen", "fijngemalen",
+        "gekneusd", "gekneusde", "verbrijzeld", "verbrijzelde",
+        "fijngehakt", "fijngehakte", "fijngesneden", "fijngesneden",
+        "grofgehakt", "grofgehakte", "grofgesneden",
+        "gebroken", "gehalveerd", "gekwartierd"
+    )
+
     fun resolve(ingredient: NormalizedIngredient): String? {
         for (qualifier in ingredient.qualifiers) {
             for (token in IngredientText.tokenize(qualifier, dropStopWords = false)) {
@@ -236,10 +273,16 @@ internal object IngredientCategoryMapper {
                 bestCategory = category
             }
         }
-        val driedHerbOverride = qualifierTokens.any { token -> token in DRIED_QUALIFIERS } &&
-            itemTokens.any { token ->
-                token in DRIED_HERB_WORDS || IngredientText.stem(token) in DRIED_HERB_WORDS
-            }
+        val herbItemTokens = removeUseNotePhrases(
+            IngredientText.stripMeasurementTokens(itemTokens)
+        ).filterNot { token ->
+            token in HERB_USE_NOTE_WORDS || token in HERB_PREPARATION_NOTE_WORDS
+        }
+        val hasHerbToken = herbItemTokens.any { token -> isDriedHerbToken(token) }
+        val isHerbOnly = hasHerbToken && herbItemTokens.all { token ->
+            isDriedHerbToken(token) || isHerbPlantPart(token)
+        }
+        val driedHerbOverride = qualifierTokens.any { token -> token in DRIED_QUALIFIERS } && isHerbOnly
         if (
             driedHerbOverride &&
             (bestCategory == null || bestCategory == "Groenten en fruit" || bestCategory == "Droge voeding")
@@ -248,6 +291,40 @@ internal object IngredientCategoryMapper {
         }
         return bestCategory
     }
+
+    private fun removeUseNotePhrases(tokens: List<String>): List<String> {
+        var result = tokens
+        for (phrase in HERB_USE_NOTE_PHRASES) {
+            var index = 0
+            while (index + phrase.size <= result.size) {
+                if (result.subList(index, index + phrase.size) == phrase) {
+                    result = result.subList(0, index) + result.subList(index + phrase.size, result.size)
+                } else {
+                    index++
+                }
+            }
+        }
+        val withoutExclusions = ArrayList<String>(result.size)
+        var index = 0
+        while (index < result.size) {
+            if (result[index] == "zonder" &&
+                index + 1 < result.size &&
+                isHerbPlantPart(result[index + 1])
+            ) {
+                index += 2
+            } else {
+                withoutExclusions += result[index]
+                index++
+            }
+        }
+        return withoutExclusions
+    }
+
+    private fun isDriedHerbToken(token: String): Boolean =
+        token in DRIED_HERB_WORDS || IngredientText.stem(token) in DRIED_HERB_WORDS
+
+    private fun isHerbPlantPart(token: String): Boolean =
+        token in HERB_PLANT_PARTS || IngredientText.stem(token) in HERB_PLANT_PARTS
 
     private fun keywordScore(token: String, keyword: String): Int {
         if (token == keyword) return maxOf(token.length, keyword.length) * 2

@@ -149,7 +149,8 @@ object RecipeGroceryMatcher {
                 ScoredCandidate(
                     item = item,
                     score = score,
-                    hasContradictoryQualifier = hasContradictoryQualifier(qualifierTokens, productTokens)
+                    hasContradictoryQualifier = hasContradictoryQualifier(qualifierTokens, productTokens),
+                    hasTruncatedName = item.nameWasTruncated
                 )
             } else {
                 null
@@ -172,7 +173,9 @@ object RecipeGroceryMatcher {
         }
 
         val best = eligible.firstOrNull { candidate ->
-            !candidate.hasContradictoryQualifier && candidate.score >= MIN_AUTO_MATCH_SCORE
+            !candidate.hasContradictoryQualifier &&
+                !candidate.hasTruncatedName &&
+                candidate.score >= MIN_AUTO_MATCH_SCORE
         }
         if (best != null) {
             return IngredientMatchResult.Matched(
@@ -280,7 +283,8 @@ object RecipeGroceryMatcher {
     private data class ScoredCandidate(
         val item: GroceryItem,
         val score: Double,
-        val hasContradictoryQualifier: Boolean
+        val hasContradictoryQualifier: Boolean,
+        val hasTruncatedName: Boolean
     )
 
     private data class ImplicitTan(

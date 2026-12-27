@@ -67,6 +67,18 @@ class RecipeIngredientConvertersTest {
     }
 
     @Test
+    fun `validation payload counts empty arrays and nonempty whitespace`() {
+        assertEquals(RecipeIngredientConverters.IngredientPayload(0, 0), converters.validate(null))
+        assertEquals(RecipeIngredientConverters.IngredientPayload(0, 0), converters.validate(""))
+        assertEquals(RecipeIngredientConverters.IngredientPayload(0, 2), converters.validate("[]"))
+        assertEquals(RecipeIngredientConverters.IngredientPayload(0, 3), converters.validate("   "))
+        assertEquals(
+            RecipeIngredientConverters.IngredientPayload(1, """["500 g bloem"]""".length),
+            converters.validate("""["500 g bloem"]""")
+        )
+    }
+
+    @Test
     fun `validates restored ingredient bounds`() {
         val oversizedLine = "\"" + "a".repeat(IngredientLimits.MAX_RECIPE_LINE_LENGTH + 1) + "\""
         val oversizedBatch = List(IngredientLimits.MAX_BATCH_SIZE + 1) { "\"line\"" }

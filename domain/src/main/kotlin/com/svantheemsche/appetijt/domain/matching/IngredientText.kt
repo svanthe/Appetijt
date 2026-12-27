@@ -56,21 +56,20 @@ internal object IngredientText {
         }
     }
 
+    private val UNIT_ALIAS_PATTERN = IngredientNormalizer.UNIT_ALIASES
+        .joinToString("|") { (alias, _) -> Regex.escape(alias) }
+
     private val ATTACHED_MEASUREMENT = Regex(
-        """^\d+(?:[.,]\d+)?(?:x\d+(?:[.,]\d+)?)*(?:grams?|gr|g|kilograms?|kilos?|kg|milligrams?|mg|milliliters?|ml|centiliters?|cl|deciliters?|dl|liters?|litres?|lt|l|eetlepels?|el|theelepels?|tl|stuks?|stk|st)$"""
+        "^\\d+(?:[.,]\\d+)?(?:x\\d+(?:[.,]\\d+)?)*(?:$UNIT_ALIAS_PATTERN)$"
     )
     private val MULTIPACK_MEASUREMENT = Regex(
         """^\d+(?:[.,]\d+)?(?:x\d+(?:[.,]\d+)?)+$"""
     )
 
-    private val MEASUREMENT_UNIT_TOKENS = setOf(
-        "g", "gr", "gram", "grams", "kg", "kilo", "kilos", "kilogram", "kilograms",
-        "mg", "milligram", "milligrams", "ml", "milliliter", "milliliters",
-        "cl", "centiliter", "centiliters", "dl", "deciliter", "deciliters",
-        "l", "lt", "liter", "liters", "litre", "litres",
-        "el", "eetlepel", "eetlepels", "tl", "theelepel", "theelepels",
-        "st", "stk", "stuk", "stuks"
-    )
+    private val MEASUREMENT_UNIT_TOKENS = IngredientNormalizer.UNIT_ALIASES
+        .mapTo(HashSet()) { (alias, _) -> alias }
+
+    private val UNIT_CANONICAL_BY_ALIAS = IngredientNormalizer.UNIT_ALIASES.toMap()
 
     /**
      * True for standalone or attached measurements such as `500`, `400g`, or
@@ -87,12 +86,17 @@ internal object IngredientText {
     fun stripMeasurementTokens(tokens: List<String>): List<String> {
         val result = ArrayList<String>(tokens.size)
         var expectsUnit = false
-        for (token in tokens) {
+        for ((index, token) in tokens.withIndex()) {
             if (isMeasurementToken(token)) {
                 expectsUnit = true
                 continue
             }
             if (expectsUnit && token in MEASUREMENT_UNIT_TOKENS) {
+                if (isProtectedUnitCompound(token, tokens.getOrNull(index + 1))) {
+                    expectsUnit = false
+                    result += token
+                    continue
+                }
                 expectsUnit = false
                 continue
             }
@@ -100,6 +104,13 @@ internal object IngredientText {
             result += token
         }
         return result
+    }
+
+    private fun isProtectedUnitCompound(alias: String, nextToken: String?): Boolean {
+        val canonicalUnit = UNIT_CANONICAL_BY_ALIAS[alias] ?: return false
+        val protectedWords = IngredientNormalizer.PROTECTED_SPACED_COMPOUNDS[canonicalUnit]
+            ?: return false
+        return nextToken != null && nextToken in protectedWords
     }
 
     /**

@@ -79,6 +79,34 @@ class IngredientCategoryMapperTest {
     }
 
     @Test
+    fun `does not let a dried herb override a non-herb base ingredient`() {
+        assertEquals("Groenten en fruit", categoryOf("1 kg aardappelen met gedroogde rozemarijn"))
+        assertEquals("Groenten en fruit", categoryOf("1 tomaat met gedroogde basilicum"))
+        assertEquals("Droge voeding", categoryOf("1 tl gedroogde rozemarijn"))
+        assertEquals("Droge voeding", categoryOf("gedroogde tijm en basilicum"))
+    }
+
+    @Test
+    fun `allows plant part words in dried herb descriptions`() {
+        assertEquals("Droge voeding", categoryOf("1 tl gedroogde basilicum blaadjes"))
+        assertEquals("Droge voeding", categoryOf("1 el gedroogde tijm takjes"))
+        assertEquals("Droge voeding", categoryOf("2 takken gedroogde tijm"))
+        assertEquals("Droge voeding", categoryOf("gedroogde tijm steeltjes"))
+        assertEquals("Droge voeding", categoryOf("gedroogde tijm stengeltjes"))
+        assertEquals("Droge voeding", categoryOf("1 tl gedroogde tijm naar smaak"))
+        assertEquals("Droge voeding", categoryOf("gedroogde basilicum ter garnering"))
+        assertEquals("Droge voeding", categoryOf("gedroogde basilicum naar wens"))
+        assertEquals("Droge voeding", categoryOf("1 tl gedroogde tijm, verkruimeld"))
+        assertEquals("Droge voeding", categoryOf("1 el gedroogde oregano gemalen"))
+        assertEquals("Droge voeding", categoryOf("1 tl gedroogde peterselie zonder steeltjes"))
+        assertEquals("Droge voeding", categoryOf("1 tl gedroogde peterselie zonder steeltjes, verkruimeld"))
+        assertEquals("Droge voeding", categoryOf("1 tl gedroogde tijm om te garneren"))
+        assertEquals("Groenten en fruit", categoryOf("1 tomaat met gedroogde basilicum naar smaak"))
+        assertEquals("Groenten en fruit", categoryOf("1 tomaat met gedroogde basilicum zonder steeltjes"))
+        assertEquals("Groenten en fruit", categoryOf("1 tomaat met gedroogde basilicum ter garnering"))
+    }
+
+    @Test
     fun `returns null for unknown or blank ingredients`() {
         assertNull(categoryOf("2 onbekendingredient"))
         assertNull(categoryOf("500g"))

@@ -96,12 +96,13 @@ class RecipeGroceryMatcherRepositoryImpl(
     private fun GroceryItemEntity.toDomain(): GroceryItem = GroceryItem(
         skuId = skuId,
         technicalArticleNumber = technicalArticleNumber,
-        nameShort = nameShort,
+        nameShort = IngredientLimits.truncateLine(nameShort, MAX_GROCERY_NAME_LENGTH),
         mainCategory = mainCategory,
         unitOfMeasure = unitOfMeasure,
         standardUnitSize = standardUnitSize,
         providerProductId = providerProductId,
-        rawCategoryPath = rawCategoryPath
+        rawCategoryPath = rawCategoryPath,
+        nameWasTruncated = nameShort.length > MAX_GROCERY_NAME_LENGTH
     )
 
     private companion object {

@@ -186,6 +186,32 @@ class RecipeGroceryMatcherTest {
     }
 
     @Test
+    fun `strips attached unit aliases without removing product names`() {
+        val catalog = listOf(
+            item("TAN1", "KNOFLOOK", "Groenten en fruit", "SKU1"),
+            item("TAN2", "7UP", "Dranken", "SKU2"),
+            item("TAN3", "3X", "Overig", "SKU3")
+        )
+
+        val garlic = assertMatched(RecipeGroceryMatcher.match("knoflook 2teentjes", catalog))
+        assertEquals("SKU1", garlic.groceryItem.skuId)
+
+        val productName = assertMatched(RecipeGroceryMatcher.match("2 7Up", catalog))
+        assertEquals("SKU2", productName.groceryItem.skuId)
+
+        val shortProduct = assertMatched(RecipeGroceryMatcher.match("3X", catalog))
+        assertEquals("SKU3", shortProduct.groceryItem.skuId)
+
+        val pakChoiCatalog = listOf(item("TAN4", "2 PAK CHOI", "Groenten en fruit", "SKU4"))
+        val pakChoi = assertMatched(RecipeGroceryMatcher.match("2 pak choi", pakChoiCatalog))
+        assertEquals("SKU4", pakChoi.groceryItem.skuId)
+
+        val pakBloemCatalog = listOf(item("TAN5", "2 PAK BLOEM", "Droge voeding", "SKU5"))
+        val pakBloem = assertMatched(RecipeGroceryMatcher.match("2 pak bloem", pakBloemCatalog))
+        assertEquals("SKU5", pakBloem.groceryItem.skuId)
+    }
+
+    @Test
     fun `matches Dutch plural pears against a singular catalog name`() {
         val catalog = listOf(item("TAN1", "PEER", "Groenten en fruit"))
 

@@ -479,6 +479,113 @@ class RecipeScraperTest {
     }
 
     @Test
+    fun `parseDocument compares equivalent unicode and percent-encoded recipe paths`() {
+        val unicodeHtml = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": "https://example.com/purée",
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val unicodeResult = scraper.parseDocument(
+            "https://example.com/pur%C3%A9e",
+            Jsoup.parse(unicodeHtml)
+        )
+
+        assertEquals(listOf("1 krop sla"), unicodeResult.ingredients)
+
+        val encodedHtml = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": "https://example.com/pur%c3%a9e",
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val encodedResult = scraper.parseDocument(
+            "https://example.com/purée",
+            Jsoup.parse(encodedHtml)
+        )
+
+        assertEquals(listOf("1 krop sla"), encodedResult.ingredients)
+    }
+
+    @Test
+    fun `parseDocument preserves canonically equivalent unicode path distinctions`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/cafe\u0301",
+                    "recipeIngredient": ["decomposed recipe"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/caf\u00e9",
+                    "recipeIngredient": ["composed recipe"]
+                  }
+                ]
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(
+            "https://example.com/caf\u00e9",
+            Jsoup.parse(html)
+        )
+
+        assertEquals(listOf("composed recipe"), result.ingredients)
+    }
+
+    @Test
+    fun `parseDocument keeps escaped path separators distinct after case normalization`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": "https://example.com/recipes/a%2fb",
+                  "recipeIngredient": ["wrong escaped recipe"]
+                }
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(
+            "https://example.com/recipes/a%2Fb",
+            Jsoup.parse(html)
+        )
+
+        assertEquals(listOf("wrong escaped recipe"), result.ingredients)
+
+        val mismatch = scraper.parseDocument(
+            "https://example.com/recipes/a/b",
+            Jsoup.parse(html)
+        )
+
+        assertEquals(emptyList<String>(), mismatch.ingredients)
+    }
+
+    @Test
     fun `parseDocument keeps non-tracking query parameters significant`() {
         val html = """
             <html>

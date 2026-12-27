@@ -150,6 +150,8 @@ class MainActivity : ComponentActivity() {
 
         // Set callback to reinitialize dependencies after successful import
         // This callback survives activity recreation because it's stored in the ViewModel
+        // Runs synchronously and replaces the ViewModel's repositories before returning,
+        // so queued share intents replay against the restored database.
         mainViewModel.setOnImportSuccess {
             reinitializeAfterImport()
         }

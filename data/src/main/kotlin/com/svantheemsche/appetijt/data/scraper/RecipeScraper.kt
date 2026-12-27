@@ -418,8 +418,57 @@ class RecipeScraper(
         candidate.scheme.equals(target.scheme, ignoreCase = true) &&
             candidate.host.equals(target.host, ignoreCase = true) &&
             normalizedPort(candidate) == normalizedPort(target) &&
-            candidate.rawPath == target.rawPath &&
+            canonicalPath(candidate) == canonicalPath(target) &&
             normalizedQuery(candidate) == normalizedQuery(target)
+
+    /**
+     * Produces a stable percent-encoded path for comparison. Unicode and literal
+     * characters are encoded consistently with existing escapes, escape hex digits
+     * are normalized to uppercase, path case is preserved, and escaped separators
+     * such as `%2F` remain distinct from `/`.
+     */
+    private fun canonicalPath(uri: URI): String {
+        val rawPath = uri.rawPath ?: return ""
+        if (rawPath.isEmpty()) return rawPath
+        val builder = StringBuilder(rawPath.length)
+        var index = 0
+        while (index < rawPath.length) {
+            val char = rawPath[index]
+            when {
+                char == '%' && index + 2 < rawPath.length &&
+                    rawPath[index + 1].isHexDigit() &&
+                    rawPath[index + 2].isHexDigit() -> {
+                    builder.append('%')
+                    builder.append(rawPath[index + 1].uppercaseChar())
+                    builder.append(rawPath[index + 2].uppercaseChar())
+                    index += 3
+                }
+                char.isAsciiPathCharacter() -> {
+                    builder.append(char)
+                    index++
+                }
+                else -> {
+                    val codePoint = rawPath.codePointAt(index)
+                    val encoded = String(Character.toChars(codePoint)).toByteArray(Charsets.UTF_8)
+                    for (byte in encoded) {
+                        val value = byte.toInt() and 0xFF
+                        builder.append('%')
+                        builder.append(HEX_DIGITS[value ushr 4])
+                        builder.append(HEX_DIGITS[value and 0x0F])
+                    }
+                    index += Character.charCount(codePoint)
+                }
+            }
+        }
+        return builder.toString()
+    }
+
+    private fun Char.isHexDigit(): Boolean =
+        this in '0'..'9' || this in 'a'..'f' || this in 'A'..'F'
+
+    private fun Char.isAsciiPathCharacter(): Boolean =
+        this in 'a'..'z' || this in 'A'..'Z' || this in '0'..'9' ||
+            this in "-._~!$&'()*+,;=:@/"
 
     private fun normalizedQuery(uri: URI): String {
         val query = uri.rawQuery ?: return ""
@@ -499,6 +548,7 @@ class RecipeScraper(
         private const val MAX_JSON_LD_SCRIPTS = 20
         private const val MAX_JSON_LD_CHARS = 512 * 1024
         private const val MAX_JSON_LD_DEPTH = 12
+        private const val HEX_DIGITS = "0123456789ABCDEF"
         internal const val MAX_JSON_LD_RECIPES = 10
         internal const val MAX_URL_REFERENCES_PER_RECIPE = 4
         internal const val MAX_URL_REFERENCES_TOTAL = 32

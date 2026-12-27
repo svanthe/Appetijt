@@ -64,14 +64,14 @@ object IngredientNormalizer {
         '⅚' to 5.0 / 6.0
     )
 
-    private val UNIT_GROUPS = mapOf(
+    internal val UNIT_GROUPS = mapOf(
         "g" to listOf("g", "gr", "gram", "grams"),
-        "kg" to listOf("kg", "kilo", "kilos", "kilogram"),
-        "mg" to listOf("mg", "milligram"),
-        "ml" to listOf("ml", "milliliter"),
-        "cl" to listOf("cl", "centiliter"),
-        "dl" to listOf("dl", "deciliter"),
-        "l" to listOf("l", "lt", "liter", "liters", "litre"),
+        "kg" to listOf("kg", "kilo", "kilos", "kilogram", "kilograms"),
+        "mg" to listOf("mg", "milligram", "milligrams"),
+        "ml" to listOf("ml", "milliliter", "milliliters"),
+        "cl" to listOf("cl", "centiliter", "centiliters"),
+        "dl" to listOf("dl", "deciliter", "deciliters"),
+        "l" to listOf("l", "lt", "liter", "liters", "litre", "litres"),
         "el" to listOf("el", "eetlepel", "eetlepels"),
         "tl" to listOf("tl", "theelepel", "theelepels", "theel"),
         "stuk" to listOf("st", "stk", "stuk", "stuks"),
@@ -100,7 +100,7 @@ object IngredientNormalizer {
         "stengel" to listOf("stengel", "stengels", "steel", "stelen")
     )
 
-    private val UNIT_ALIASES: List<Pair<String, String>> = UNIT_GROUPS.entries
+    internal val UNIT_ALIASES: List<Pair<String, String>> = UNIT_GROUPS.entries
         .flatMap { (canonical, aliases) ->
             aliases.map { alias -> alias to canonical }
         }
@@ -361,7 +361,7 @@ object IngredientNormalizer {
         }
     }
 
-    private val PROTECTED_SPACED_COMPOUNDS: Map<String, Set<String>> = mapOf(
+    internal val PROTECTED_SPACED_COMPOUNDS: Map<String, Set<String>> = mapOf(
         "pak" to setOf("choi")
     )
 

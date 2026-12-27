@@ -511,6 +511,110 @@ class MainViewModelTest {
     }
 
     @Test
+    fun saveSharedRecipe_preservesImportFailureWhileQueuedReplayStarts() = runTest {
+        val uri = mockk<android.net.Uri>()
+        val importGate = CompletableDeferred<Boolean>()
+        val saveGate = CompletableDeferred<WorkResult<Unit>>()
+        coEvery { mockDatabaseExporter.importFromUri(uri) } coAnswers { importGate.await() }
+        coEvery { mockRepository.addRecipeFromSharedText(any(), any(), any()) } coAnswers { saveGate.await() }
+        val date = viewModel.state.value.selectedDate
+        val importJob = launch { viewModel.importDatabase(uri) }
+        runCurrent()
+
+        viewModel.saveSharedRecipe("https://e.com/recipe", "Shared recipe", date)
+        runCurrent()
+        importGate.complete(false)
+        importJob.join()
+        runCurrent()
+
+        assertEquals("Failed to import database", viewModel.state.value.errorMessage)
+        saveGate.complete(WorkResult.Success(Unit))
+        advanceUntilIdle()
+        assertNull(viewModel.state.value.errorMessage)
+    }
+
+    @Test
+    fun queuedSharedRecipeFailuresRemainVisibleAfterAnotherQueuedSaveSucceeds() = runTest {
+        val uri = mockk<android.net.Uri>()
+        val importGate = CompletableDeferred<Boolean>()
+        coEvery { mockDatabaseExporter.importFromUri(uri) } coAnswers { importGate.await() }
+        coEvery { mockRepository.addRecipeFromSharedText("https://e.com/bad", "Bad", any()) } returns
+            WorkResult.Failure(ErrorCodes.NETWORK_ERROR, "Bad recipe")
+        coEvery { mockRepository.addRecipeFromSharedText("https://e.com/good", "Good", any()) } returns
+            WorkResult.Success(Unit)
+        val date = viewModel.state.value.selectedDate
+        val importJob = launch { viewModel.importDatabase(uri) }
+        runCurrent()
+
+        viewModel.saveSharedRecipe("https://e.com/bad", "Bad", date)
+        viewModel.saveSharedRecipe("https://e.com/good", "Good", date)
+        runCurrent()
+        importGate.complete(false)
+        importJob.join()
+        advanceUntilIdle()
+
+        assertEquals("Bad recipe", viewModel.state.value.errorMessage)
+        coVerify(exactly = 1) { mockRepository.addRecipeFromSharedText("https://e.com/good", "Good", date) }
+    }
+
+    @Test
+    fun saveSharedRecipe_usesRepositoryReplacedByImportCallbackBeforeReplay() = runTest {
+        val uri = mockk<android.net.Uri>()
+        val importGate = CompletableDeferred<Boolean>()
+        coEvery { mockDatabaseExporter.importFromUri(uri) } coAnswers { importGate.await() }
+        coEvery { mockRepository.addRecipeFromSharedText(any(), any(), any()) } returns WorkResult.Success(Unit)
+        val replacement = mockk<MealPlanRepository>()
+        coEvery { replacement.addRecipeFromSharedText(any(), any(), any()) } returns WorkResult.Success(Unit)
+        val date = viewModel.state.value.selectedDate
+        val importJob = launch { viewModel.importDatabase(uri) }
+        runCurrent()
+
+        viewModel.saveSharedRecipe("https://e.com/replaced", "Replaced recipe", date)
+        runCurrent()
+        viewModel.setOnImportSuccess {
+            viewModel.updateDependencies(
+                repository = replacement,
+                databaseExporter = mockDatabaseExporter,
+                grocerySyncRepository = null,
+                groceryIngestionService = null,
+                authManager = null,
+                recipeGroceryMatcherRepository = mockMatcherRepository
+            )
+        }
+        importGate.complete(true)
+        importJob.join()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { mockRepository.addRecipeFromSharedText(any(), any(), any()) }
+        coVerify(exactly = 1) {
+            replacement.addRecipeFromSharedText("https://e.com/replaced", "Replaced recipe", date)
+        }
+    }
+
+    @Test
+    fun saveSharedRecipe_isQueuedDuringDatabaseImportAndReplayedAfterFailure() = runTest {
+        val uri = mockk<android.net.Uri>()
+        val importGate = CompletableDeferred<Boolean>()
+        coEvery { mockDatabaseExporter.importFromUri(uri) } coAnswers { importGate.await() }
+        coEvery { mockRepository.addRecipeFromSharedText(any(), any(), any()) } returns WorkResult.Success(Unit)
+        val date = viewModel.state.value.selectedDate
+        val importJob = launch { viewModel.importDatabase(uri) }
+        runCurrent()
+
+        viewModel.saveSharedRecipe("https://e.com/recipe", "Shared recipe", date)
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { mockRepository.addRecipeFromSharedText(any(), any(), any()) }
+        importGate.complete(false)
+        importJob.join()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            mockRepository.addRecipeFromSharedText("https://e.com/recipe", "Shared recipe", date)
+        }
+    }
+
+    @Test
     fun importDatabase_invokesCallbackOnSuccess() = runTest {
         val uri = mockk<android.net.Uri>()
         coEvery { mockDatabaseExporter.importFromUri(uri) } returns true

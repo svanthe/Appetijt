@@ -41,19 +41,31 @@ class RecipeIngredientConverters {
     fun toIngredients(ingredients: List<String>?): String =
         gson.toJson(IngredientLimits.sanitizeIngredientLines(ingredients.orEmpty()))
 
+    internal data class IngredientPayload(
+        val lineCount: Int,
+        val serializedLength: Int
+    )
+
     /**
      * Validates that a serialized ingredient column is within the same bounds
      * applied to scraped ingredients before a backup is installed.
      */
-    internal fun isWithinBounds(value: String?): Boolean {
-        if (value.isNullOrBlank()) return true
-        if (value.length > MAX_SERIALIZED_INGREDIENTS_LENGTH) return false
-        val parsed = parse(value) ?: return false
-        return parsed.size <= IngredientLimits.MAX_BATCH_SIZE &&
-            parsed.all { line ->
+    internal fun validate(value: String?): IngredientPayload? {
+        if (value == null || value.isEmpty()) return IngredientPayload(0, 0)
+        if (value.length > MAX_SERIALIZED_INGREDIENTS_LENGTH) return null
+        if (value.isBlank()) return IngredientPayload(0, value.length)
+        val parsed = parse(value) ?: return null
+        if (parsed.size > IngredientLimits.MAX_BATCH_SIZE) return null
+        if (!parsed.all { line ->
                 line != null && line.length <= IngredientLimits.MAX_RECIPE_LINE_LENGTH
             }
+        ) {
+            return null
+        }
+        return IngredientPayload(parsed.size, value.length)
     }
+
+    internal fun isWithinBounds(value: String?): Boolean = validate(value) != null
 
     private fun parse(value: String): List<String?>? =
         try {

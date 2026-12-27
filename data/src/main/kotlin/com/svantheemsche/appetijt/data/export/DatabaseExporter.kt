@@ -10,6 +10,7 @@ import android.os.Build
 import androidx.room.RoomDatabase
 import com.svantheemsche.appetijt.data.local.AppetijtDatabase
 import com.svantheemsche.appetijt.data.local.converter.RecipeIngredientConverters
+import com.svantheemsche.appetijt.domain.matching.IngredientLimits
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -107,6 +108,7 @@ class DatabaseExporter(
             try {
                 snapshotFile = createDatabaseSnapshot()
                 makeBackwardCompatibleSnapshot(snapshotFile)
+                validateSnapshotIngredientBudget(snapshotFile)
                 copySnapshotToUri(snapshotFile, uri)
                 Timber.d("Database exported successfully to $uri")
                 true
@@ -214,35 +216,27 @@ class DatabaseExporter(
 
                         // Validate complete Room schema - check column structure for required tables
                         // Check recipes table structure
-                        var recipesHaveIngredients = false
+                        val recipeColumns = mutableSetOf<String>()
                         db.rawQuery("PRAGMA table_info(recipes)", emptyArray<String>()).use { cursor ->
-                            val columns = mutableSetOf<String>()
                             while (cursor.moveToNext()) {
-                                columns.add(cursor.getString(1)) // column name
+                                recipeColumns.add(cursor.getString(1)) // column name
                             }
-                            recipesHaveIngredients = "ingredients" in columns
-                            val requiredRecipeColumns = if (userVersion == AppetijtDatabase.DATABASE_VERSION) {
-                                setOf("id", "url", "title", "imageUrl", "sourceApp", "ingredients")
-                            } else {
-                                setOf("id", "url", "title", "imageUrl", "sourceApp")
-                            }
-                            if (!columns.containsAll(requiredRecipeColumns)) {
-                                throw IllegalStateException("Database schema validation failed: recipes table missing required columns (need: $requiredRecipeColumns, found: $columns)")
-                            }
+                        }
+                        val recipesHaveIngredients = "ingredients" in recipeColumns
+                        val requiredRecipeColumns = if (userVersion == AppetijtDatabase.DATABASE_VERSION) {
+                            setOf("id", "url", "title", "imageUrl", "sourceApp", "ingredients")
+                        } else {
+                            setOf("id", "url", "title", "imageUrl", "sourceApp")
+                        }
+                        if (!recipeColumns.containsAll(requiredRecipeColumns)) {
+                            throw IllegalStateException("Database schema validation failed: recipes table missing required columns (need: $requiredRecipeColumns, found: $recipeColumns)")
+                        }
+                        if (userVersion == AppetijtDatabase.DATABASE_VERSION) {
+                            validateRecipeSchema(db)
                         }
 
                         if (userVersion == AppetijtDatabase.DATABASE_VERSION || recipesHaveIngredients) {
-                            val ingredientConverter = RecipeIngredientConverters()
-                            db.rawQuery("SELECT ingredients FROM recipes", emptyArray<String>()).use { cursor ->
-                                while (cursor.moveToNext()) {
-                                    val raw = if (cursor.isNull(0)) null else cursor.getString(0)
-                                    if (!ingredientConverter.isWithinBounds(raw)) {
-                                        throw IllegalStateException(
-                                            "Database schema validation failed: recipe ingredients exceed bounds"
-                                        )
-                                    }
-                                }
-                            }
+                            validateIngredientAggregate(db)
                         }
 
                         // Check meal_plan table structure
@@ -255,6 +249,9 @@ class DatabaseExporter(
                             if (!columns.containsAll(requiredMealPlanColumns)) {
                                 throw IllegalStateException("Database schema validation failed: meal_plan table missing required columns (need: $requiredMealPlanColumns, found: $columns)")
                             }
+                        }
+                        if (userVersion == AppetijtDatabase.DATABASE_VERSION) {
+                            validateMealPlanSchema(db)
                         }
 
                         // Current backups must include the complete current grocery tables.
@@ -444,6 +441,100 @@ class DatabaseExporter(
         val unique: Boolean,
         val columns: List<String>
     )
+
+    private fun validateSnapshotIngredientBudget(snapshotFile: File) {
+        SQLiteDatabase.openDatabase(
+            snapshotFile.path,
+            null,
+            SQLiteDatabase.OPEN_READONLY
+        ).use { snapshot ->
+            validateIngredientAggregate(snapshot)
+        }
+    }
+
+    private fun validateIngredientAggregate(db: SQLiteDatabase) {
+        val ingredientConverter = RecipeIngredientConverters()
+        var totalIngredientLines = 0
+        var totalSerializedIngredientsLength = 0
+        db.rawQuery("SELECT ingredients FROM recipes", emptyArray<String>()).use { cursor ->
+            while (cursor.moveToNext()) {
+                val raw = if (cursor.isNull(0)) null else cursor.getString(0)
+                val payload = ingredientConverter.validate(raw)
+                    ?: throw IllegalStateException(
+                        "Database schema validation failed: recipe ingredients exceed bounds"
+                    )
+                if (payload.lineCount >
+                    IngredientLimits.MAX_TOTAL_INGREDIENT_LINES - totalIngredientLines ||
+                    payload.serializedLength >
+                    IngredientLimits.MAX_TOTAL_SERIALIZED_INGREDIENTS_LENGTH -
+                    totalSerializedIngredientsLength
+                ) {
+                    throw IllegalStateException(
+                        "Database schema validation failed: recipe ingredients exceed total budget"
+                    )
+                }
+                totalIngredientLines += payload.lineCount
+                totalSerializedIngredientsLength += payload.serializedLength
+            }
+        }
+    }
+
+    private fun validateRecipeSchema(db: SQLiteDatabase) {
+        validateTableColumns(
+            db,
+            "recipes",
+            listOf(
+                ColumnSpec("id", "INTEGER", notNull = true, primaryKey = true),
+                ColumnSpec("url", "TEXT", notNull = true, primaryKey = false),
+                ColumnSpec("title", "TEXT", notNull = true, primaryKey = false),
+                ColumnSpec("imageUrl", "TEXT", notNull = false, primaryKey = false),
+                ColumnSpec("sourceApp", "TEXT", notNull = false, primaryKey = false),
+                ColumnSpec("ingredients", "TEXT", notNull = true, primaryKey = false)
+            )
+        )
+        validateForeignKeys(db, "recipes", expected = emptyList())
+        validateIndexes(db, "recipes", expected = emptyList())
+    }
+
+    private fun validateMealPlanSchema(db: SQLiteDatabase) {
+        validateTableColumns(
+            db,
+            "meal_plan",
+            listOf(
+                ColumnSpec("id", "INTEGER", notNull = true, primaryKey = true),
+                ColumnSpec("date", "TEXT", notNull = true, primaryKey = false),
+                ColumnSpec("recipeId", "INTEGER", notNull = true, primaryKey = false)
+            )
+        )
+        validateForeignKeys(
+            db,
+            "meal_plan",
+            expected = listOf(
+                ForeignKeySpec(
+                    parentTable = "recipes",
+                    fromColumn = "recipeId",
+                    toColumn = "id",
+                    onDelete = "CASCADE"
+                )
+            )
+        )
+        validateIndexes(
+            db,
+            "meal_plan",
+            listOf(
+                IndexSpec(
+                    name = "index_meal_plan_date",
+                    unique = false,
+                    columns = listOf("date")
+                ),
+                IndexSpec(
+                    name = "index_meal_plan_date_recipeId",
+                    unique = true,
+                    columns = listOf("date", "recipeId")
+                )
+            )
+        )
+    }
 
     private fun validateGrocerySchema(db: SQLiteDatabase, includeRawCategoryPath: Boolean) {
         val groceryColumns = buildList {

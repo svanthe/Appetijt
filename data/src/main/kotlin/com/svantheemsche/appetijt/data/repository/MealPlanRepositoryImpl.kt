@@ -31,6 +31,7 @@ import com.svantheemsche.appetijt.domain.model.Recipe
 import com.svantheemsche.appetijt.domain.model.RecipeSource
 import com.svantheemsche.appetijt.domain.model.WorkResult
 import com.svantheemsche.appetijt.domain.repository.MealPlanRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import timber.log.Timber
@@ -92,7 +93,7 @@ class MealPlanRepositoryImpl(
                     ingredients = metadata.ingredients
                 )
             )
-            
+
             mealEntryDao.insertMealEntry(
                 MealEntryEntity(
                     date = date,
@@ -101,6 +102,8 @@ class MealPlanRepositoryImpl(
             )
             Timber.d("Successfully saved recipe with ID: $recipeId for date: $date")
             WorkResult.Success(Unit)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Timber.e(e, "Database error while saving")
             WorkResult.Failure(
@@ -192,6 +195,8 @@ class MealPlanRepositoryImpl(
                 )
             )
             WorkResult.Success(Unit)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             WorkResult.Failure(ErrorCodes.DATABASE_ERROR, "Failed to add recipe to date", e)
         }

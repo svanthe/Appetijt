@@ -112,6 +112,24 @@ class RecipeGroceryMatcherRepositoryImplTest {
     }
 
     @Test
+    fun `bounds legacy oversized catalog names without auto-matching truncated fuzzy names`() = runBlocking {
+        val oversizedName = "BLOEM " + "x".repeat(MAX_GROCERY_NAME_LENGTH * 2)
+        groceryItemDao.insertGroceryItems(
+            listOf(entity("SKU1", "TAN1", oversizedName, "Droge voeding"))
+        )
+
+        val fuzzy = repository.matchIngredient("500g bloem")
+        assertTrue(fuzzy is IngredientMatchResult.Manual)
+        assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, (fuzzy as IngredientMatchResult.Manual).reason)
+        assertEquals(MAX_GROCERY_NAME_LENGTH, fuzzy.suggestions.single().nameShort.length)
+        assertTrue(fuzzy.suggestions.single().nameWasTruncated)
+
+        val tanMatch = repository.matchIngredient("500g bloem", technicalArticleNumber = "TAN1")
+        assertTrue(tanMatch is IngredientMatchResult.Matched)
+        assertEquals(MAX_GROCERY_NAME_LENGTH, (tanMatch as IngredientMatchResult.Matched).groceryItem.nameShort.length)
+    }
+
+    @Test
     fun `rejects batches larger than configured maximum`() = runBlocking {
         val batch = List(RecipeGroceryMatcher.MAX_BATCH_SIZE + 1) { "500g bloem" }
 
