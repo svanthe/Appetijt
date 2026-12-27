@@ -512,6 +512,52 @@ class RecipeScraperTest {
     }
 
     @Test
+    fun `parseDocument prefers a complete recipe node when an id appears on a reference first`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@graph": [
+                    {"@type":"WebPage","mainEntity":{"@type":"Recipe","@id":"#recipe"}},
+                    {"@type":"Recipe","@id":"#recipe","recipeIngredient":["1 ui"]}
+                  ]
+                }
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(
+            "https://example.com/recipe",
+            Jsoup.parse(html)
+        )
+        assertEquals(listOf("1 ui"), result.ingredients)
+    }
+
+    @Test
+    fun `parseDocument marks an ingredient cut by the raw input bound as truncated`() {
+        val ingredient = "100 g boter" + " ".repeat(2048) + "ongezouten"
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "recipeIngredient": ["$ingredient"]
+                }
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument("https://example.com/recipe", Jsoup.parse(html))
+
+        assertEquals(1, result.ingredients.size)
+        assertTrue(IngredientLimits.isTruncatedLine(result.ingredients.single()))
+    }
+
+    @Test
     fun `parseDocument resolves relative recipe references against the html base element`() {
         val html = """
             <html>

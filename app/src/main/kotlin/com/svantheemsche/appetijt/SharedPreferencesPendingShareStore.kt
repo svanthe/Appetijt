@@ -59,7 +59,7 @@ class SharedPreferencesPendingShareStore(context: Context) : PendingShareStore {
                     .put("date", request.date.toString())
             )
         }
-        prefs.edit().putString(KEY_ITEMS, array.toString()).apply()
+        prefs.edit().putString(KEY_ITEMS, array.toString()).commit()
     }
 
     private companion object {

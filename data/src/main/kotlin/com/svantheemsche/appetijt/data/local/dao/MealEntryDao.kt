@@ -42,6 +42,13 @@ interface MealEntryDao {
     @Query("UPDATE meal_plan SET date = :toDate WHERE date = :fromDate AND recipeId = :recipeId")
     suspend fun updateMealEntryDate(recipeId: Long, fromDate: LocalDate, toDate: LocalDate): Int
 
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM meal_plan " +
+            "INNER JOIN recipes ON recipes.id = meal_plan.recipeId " +
+            "WHERE meal_plan.date = :date AND recipes.url = :url)"
+    )
+    suspend fun hasRecipeUrlOnDate(url: String, date: LocalDate): Boolean
+
     @Query("SELECT EXISTS(SELECT 1 FROM meal_plan WHERE date = :date)")
     fun hasEntriesForDate(date: LocalDate): Flow<Boolean>
 

@@ -230,15 +230,21 @@ object IngredientNormalizer {
         "plakjes", "blokjes", "reepjes", "stukjes", "stukken", "plakken", "ringen"
     )
 
+    private val SERVING_GARNISH_NOTE_TOKENS = setOf(
+        "garnering", "garnituur", "serveren", "servering", "versieren", "decoratie"
+    )
+
     private fun extractParentheticalQualifiers(text: String): List<String> =
         findParentheticalContents(text)
             .flatMap { content ->
                 val tokens = IngredientText.tokenize(content).filterNot { token ->
                     token.any(Char::isDigit)
                 }
+                val containsServingNote = tokens.any { token -> token in SERVING_GARNISH_NOTE_TOKENS }
                 val containsNote = tokens.any { token -> token in PARENTHETICAL_NOTE_TOKENS }
                 when {
                     tokens.isEmpty() -> emptyList()
+                    containsServingNote -> emptyList()
                     content.any(Char::isDigit) || containsNote -> buildList {
                         for ((index, token) in tokens.withIndex()) {
                             if (token in QUALIFIERS) {

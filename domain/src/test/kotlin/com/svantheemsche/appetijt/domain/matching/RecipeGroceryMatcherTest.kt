@@ -437,6 +437,15 @@ class RecipeGroceryMatcherTest {
         )
 
         assertEquals(ManualMatchReason.INGREDIENT_TOO_LONG, result.reason)
+
+        val sanitized = IngredientLimits.sanitizeIngredientLines(
+            listOf("boter ".repeat(100))
+        ).single()
+        val normalized = IngredientNormalizer.normalize(sanitized)!!
+        val normalizedResult = assertManual(
+            RecipeGroceryMatcher.match(normalized, listOf(item("TAN2", "BOTER", "Zuivel")))
+        )
+        assertEquals(ManualMatchReason.INGREDIENT_TOO_LONG, normalizedResult.reason)
     }
 
     @Test

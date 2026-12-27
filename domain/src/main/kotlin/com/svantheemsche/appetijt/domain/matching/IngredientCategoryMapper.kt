@@ -222,18 +222,18 @@ internal object IngredientCategoryMapper {
         resolveCategories(ingredient)?.singleOrNull()
 
     fun resolveCategories(ingredient: NormalizedIngredient): List<String>? {
-        for (qualifier in ingredient.qualifiers) {
-            for (token in IngredientText.tokenize(qualifier, dropStopWords = false)) {
-                QUALIFIER_CATEGORIES[token]?.let { return listOf(it) }
-            }
+        val rawQualifierTokens = ingredient.qualifiers.flatMap { qualifier ->
+            IngredientText.tokenize(qualifier, dropStopWords = false)
+        }
+        val qualifierTokens = allowedAlternativeTokens(rawQualifierTokens)
+        for (token in qualifierTokens) {
+            QUALIFIER_CATEGORIES[token]?.let { return listOf(it) }
         }
 
         val itemTokens = IngredientText.tokenize(ingredient.item, dropStopWords = false)
-        val qualifierTokens = ingredient.qualifiers.flatMap { qualifier ->
-            IngredientText.tokenize(qualifier, dropStopWords = false)
-        }
-        val tokens = (itemTokens + qualifierTokens).distinct()
-        val keywordCategories = resolveByKeywords(itemTokens, qualifierTokens, tokens)
+        val qualifierTokenList = qualifierTokens.toList()
+        val tokens = (itemTokens + qualifierTokenList).distinct()
+        val keywordCategories = resolveByKeywords(itemTokens, qualifierTokenList, tokens)
 
         val packagingCategory = ingredient.unit?.trim()?.lowercase()?.let { unit ->
             PACKAGING_UNIT_CATEGORIES[unit]

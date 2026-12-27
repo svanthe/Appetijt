@@ -79,7 +79,9 @@ object RecipeGroceryMatcher {
         catalog: List<GroceryItem>,
         technicalArticleNumber: String? = null
     ): IngredientMatchResult {
-        if (ingredient.raw.length > MAX_RECIPE_LINE_LENGTH) {
+        if (ingredient.raw.length > MAX_RECIPE_LINE_LENGTH ||
+            IngredientLimits.isTruncatedLine(ingredient.raw)
+        ) {
             return ingredientTooLong(ingredient.raw)
         }
         val explicitTan = technicalArticleNumber?.trim()?.takeIf { it.isNotEmpty() }

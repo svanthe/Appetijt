@@ -239,7 +239,7 @@ class DatabaseExporter(
                             val maxBytes = maxChars.toLong() * 4L + 4L
                             db.rawQuery(
                                 "SELECT 1 FROM recipes WHERE LENGTH(CAST(ingredients AS BLOB)) > CAST(? AS INTEGER) " +
-                                    "OR INSTR(CAST(ingredients AS BLOB), X'00') > 0 LIMIT 1",
+                                    "OR INSTR(ingredients, CHAR(0)) > 0 LIMIT 1",
                                 arrayOf(maxBytes.toString())
                             ).use { cursor ->
                                 if (cursor.moveToFirst()) {

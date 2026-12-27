@@ -320,16 +320,29 @@ class RecipeScraper(
         for (pageUrls in listOf(primaryUrls, fallbackUrls)) {
             if (pageUrls.isEmpty()) continue
             val targets = pageUrls.mapNotNull { url -> resolveUrl(url, documentBaseUrl) }
-            candidates.firstOrNull { (_, references) ->
+            val matching = candidates.filter { (_, references) ->
                 references.matchCandidates.any { candidateUrl ->
                     val candidate = resolveUrl(candidateUrl, documentBaseUrl)
                     candidate != null && targets.any { target -> sameUrl(candidate, target) }
                 }
-            }?.let { return it.first }
+            }
+            matching.firstOrNull { (recipe, _) -> hasIngredientPayload(recipe) }?.let { return it.first }
+            matching.firstOrNull()?.let { return it.first }
         }
-        return candidates.firstOrNull { (_, references) ->
+        return candidates.firstOrNull { (recipe, references) ->
+            !references.hasExplicitReference && hasIngredientPayload(recipe)
+        }?.first ?: candidates.firstOrNull { (_, references) ->
             !references.hasExplicitReference
         }?.first
+    }
+
+    private fun hasIngredientPayload(recipe: JsonObject): Boolean {
+        val value = recipe.get("recipeIngredient") ?: recipe.get("ingredients") ?: return false
+        return when {
+            value.isJsonArray -> value.asJsonArray.size() > 0
+            value.isJsonPrimitive && value.asJsonPrimitive.isString -> value.asString.isNotBlank()
+            else -> false
+        }
     }
 
     private data class RecipeReferences(
@@ -599,9 +612,13 @@ class RecipeScraper(
 
     private fun addIngredient(rawLine: String, out: MutableList<String>) {
         if (out.size >= IngredientLimits.MAX_BATCH_SIZE) return
-        val boundedRaw = rawLine.take(IngredientLimits.MAX_RECIPE_LINE_LENGTH * 4)
+        val rawLimit = IngredientLimits.MAX_RECIPE_LINE_LENGTH * 4
+        val wasCut = rawLine.length > rawLimit
+        val boundedRaw = if (wasCut) rawLine.take(rawLimit) else rawLine
         val sanitized = HtmlSanitizer.sanitize(boundedRaw)
-        if (sanitized.isNotBlank()) out += sanitized
+        if (sanitized.isNotBlank()) {
+            out += if (wasCut) sanitized + IngredientLimits.TRUNCATION_MARKER else sanitized
+        }
     }
 
     internal companion object {

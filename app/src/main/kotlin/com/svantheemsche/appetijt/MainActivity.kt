@@ -155,6 +155,9 @@ class MainActivity : ComponentActivity() {
         mainViewModel.setOnImportSuccess {
             reinitializeAfterImport()
         }
+        mainViewModel.setOnImportFailure {
+            reinitializeAfterImport()
+        }
 
         // Test-mode: Check for auto-trigger flags (debug only, simple prefs for adb access)
         // Flags are consumed (removed) immediately after reading so they never leak across tests.

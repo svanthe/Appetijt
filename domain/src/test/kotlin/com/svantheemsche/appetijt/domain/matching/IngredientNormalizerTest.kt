@@ -202,6 +202,13 @@ class IngredientNormalizerTest {
         assertEquals("boter", inline.item)
         assertEquals(listOf("niet gezouten"), inline.qualifiers)
 
+        val serving = IngredientNormalizer.normalize("boter (serveren met gezouten crackers)")!!
+        assertEquals("boter", serving.item)
+        assertEquals(emptyList<String>(), serving.qualifiers)
+
+        val optionalSalt = IngredientNormalizer.normalize("boter (gezouten, optioneel)")!!
+        assertEquals(listOf("gezouten"), optionalSalt.qualifiers)
+
         val positive = IngredientNormalizer.normalize("tijm (gedroogd, optioneel)")!!
         assertEquals(listOf("gedroogd"), positive.qualifiers)
     }

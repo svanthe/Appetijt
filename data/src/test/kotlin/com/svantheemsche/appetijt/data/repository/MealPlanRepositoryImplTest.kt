@@ -23,6 +23,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -39,6 +40,11 @@ class MealPlanRepositoryImplTest {
     private val repository = MealPlanRepositoryImpl(
         recipeDao, mealEntryDao, scraper, extractor
     ) { block -> block() }
+
+    @Before
+    fun setup() {
+        coEvery { mealEntryDao.hasRecipeUrlOnDate(any(), any()) } returns false
+    }
 
     @Test
     fun `addRecipeFromSharedText returns success when everything succeeds`() = runBlocking {
@@ -141,6 +147,24 @@ class MealPlanRepositoryImplTest {
                 match { entity -> entity.title == "Pannenkoeken" && entity.ingredients == ingredients }
             )
         }
+    }
+
+    @Test
+    fun `addRecipeFromSharedText skips duplicate scheduled URL on the same date`() = runBlocking {
+        val text = "https://example.com/recipe"
+        val url = "https://example.com/recipe"
+        val date = LocalDate.now()
+        val metadata = Recipe(url = url, title = "Recipe", imageUrl = null, sourceApp = "App")
+        every { extractor.extractUrl(text) } returns WorkResult.Success(url)
+        every { extractor.extractTitleGuess(any(), any()) } returns null
+        coEvery { scraper.scrape(url) } returns WorkResult.Success(metadata)
+        coEvery { mealEntryDao.hasRecipeUrlOnDate(url, date) } returns true
+
+        val result = repository.addRecipeFromSharedText(text, date)
+
+        assertTrue(result is WorkResult.Success)
+        coVerify(exactly = 0) { recipeDao.insertRecipe(any()) }
+        coVerify(exactly = 0) { mealEntryDao.insertMealEntry(any()) }
     }
 
     @Test

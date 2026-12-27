@@ -74,9 +74,14 @@ class MainViewModel(
     // Callback to be invoked after successful database import
     // This survives activity recreation because it's stored in the ViewModel
     private var onImportSuccess: (() -> Unit)? = null
+    private var onImportFailure: (() -> Unit)? = null
 
     fun setOnImportSuccess(callback: () -> Unit) {
         this.onImportSuccess = callback
+    }
+
+    fun setOnImportFailure(callback: () -> Unit) {
+        this.onImportFailure = callback
     }
 
     private val _state = MutableStateFlow(AppetijtState())
@@ -463,7 +468,14 @@ class MainViewModel(
                     isDatabaseImporting = false
                     replayPendingAfterImport = false
                     interruptedReplayDuringImport = null
-                    restartDatabaseObservers()
+                    val failureCallback = onImportFailure
+                    if (failureCallback != null) {
+                        replayPendingAfterImport = pendingSharedRecipes.isNotEmpty()
+                        failureCallback()
+                    } else {
+                        restartDatabaseObservers()
+                        flushPendingSharedRecipes()
+                    }
                     val previousReplayFailure = queuedReplayFailureMessage
                     queuedReplayFailureMessage = null
                     val message = if (previousReplayFailure != null) {
@@ -472,7 +484,6 @@ class MainViewModel(
                         "Failed to import database"
                     }
                     _state.update { it.copy(isLoading = false, errorMessage = message) }
-                    flushPendingSharedRecipes()
                     return@async false
                 }
 
@@ -513,9 +524,15 @@ class MainViewModel(
                 isDatabaseImporting = false
                 replayPendingAfterImport = false
                 interruptedReplayDuringImport = null
-                restartDatabaseObservers()
+                val failureCallback = onImportFailure
+                if (failureCallback != null) {
+                    replayPendingAfterImport = pendingSharedRecipes.isNotEmpty()
+                    failureCallback()
+                } else {
+                    restartDatabaseObservers()
+                    flushPendingSharedRecipes()
+                }
                 _state.update { it.copy(isLoading = false, errorMessage = "Failed to import database: ${e.message}") }
-                flushPendingSharedRecipes()
                 false
             } finally {
                 isDatabaseImporting = false

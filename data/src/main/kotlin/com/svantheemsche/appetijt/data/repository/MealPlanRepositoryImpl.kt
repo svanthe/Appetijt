@@ -97,6 +97,9 @@ class MealPlanRepositoryImpl(
             currentCoroutineContext().ensureActive()
             withContext(NonCancellable) {
                 inTransaction {
+                    if (mealEntryDao.hasRecipeUrlOnDate(metadata.url, date)) {
+                        return@inTransaction WorkResult.Success(Unit)
+                    }
                     Timber.d("Saving recipe to database: ${metadata.title}")
                     val recipeId = recipeDao.insertRecipe(
                         RecipeEntity(

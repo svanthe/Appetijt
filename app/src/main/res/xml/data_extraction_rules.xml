@@ -3,11 +3,13 @@
     <cloud-backup>
         <!-- EncryptedSharedPreferences cannot be decrypted after restoring to another device. -->
         <exclude domain="sharedpref" path="catalog_auth.xml" />
+        <exclude domain="sharedpref" path="pending_shared_recipes.xml" />
         <!-- Never back up WebView cookie/storage data for the login flow. -->
         <exclude domain="root" path="app_webview" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="catalog_auth.xml" />
+        <exclude domain="sharedpref" path="pending_shared_recipes.xml" />
         <exclude domain="root" path="app_webview" />
     </device-transfer>
 </data-extraction-rules>
