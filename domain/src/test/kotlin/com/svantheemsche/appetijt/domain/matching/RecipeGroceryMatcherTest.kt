@@ -240,6 +240,11 @@ class RecipeGroceryMatcherTest {
             RecipeGroceryMatcher.match("basilicum (vers of gedroogd)", pestoOnly)
         )
         assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, pestoResult.reason)
+
+        val negatedDried = assertManual(
+            RecipeGroceryMatcher.match("verse basilicum (geen gedroogde)", driedOnly)
+        )
+        assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, negatedDried.reason)
     }
 
     @Test

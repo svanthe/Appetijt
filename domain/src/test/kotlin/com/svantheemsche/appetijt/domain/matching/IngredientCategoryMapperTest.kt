@@ -87,6 +87,7 @@ class IngredientCategoryMapperTest {
                 ?.let(IngredientCategoryMapper::resolveCategories)
         )
         assertEquals("Droge voeding", categoryOf("gedroogde basilicum"))
+        assertEquals("Groenten en fruit", categoryOf("verse basilicum (geen gedroogde)"))
     }
 
     @Test

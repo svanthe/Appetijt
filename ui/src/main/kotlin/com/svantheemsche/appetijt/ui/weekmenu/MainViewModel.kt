@@ -380,10 +380,12 @@ class MainViewModel(
             } finally {
                 val failure = queuedReplayFailureMessage
                 if (failure != null) {
-                    if (!isDatabaseImporting) {
+                    if (isDatabaseImporting) {
+                        _state.update { it.copy(errorMessage = failure) }
+                    } else {
                         queuedReplayFailureMessage = null
+                        _state.update { it.copy(isLoading = false, errorMessage = failure) }
                     }
-                    _state.update { it.copy(isLoading = false, errorMessage = failure) }
                 } else if (!isDatabaseImporting && lastSuccessDate == null) {
                     _state.update { it.copy(isLoading = false) }
                 }

@@ -274,7 +274,8 @@ class RecipeScraper(
             .filter { it.isNotEmpty() }
             .distinct()
         val fallbackUrls = listOf(requestedUrl.trim()).filter { it.isNotEmpty() }
-        val recipe = selectRecipe(recipes, documentUrl, primaryUrls, fallbackUrls) ?: return emptyList()
+        val effectiveBaseUrl = doc.baseUri().takeIf { it.isNotBlank() } ?: documentUrl
+        val recipe = selectRecipe(recipes, effectiveBaseUrl, primaryUrls, fallbackUrls) ?: return emptyList()
         val lines = mutableListOf<String>()
         (recipe.get("recipeIngredient") ?: recipe.get("ingredients"))?.let { value ->
             collectIngredientStrings(value, lines)
@@ -436,8 +437,10 @@ class RecipeScraper(
      * such as `%2F` remain distinct from `/`.
      */
     private fun canonicalPath(uri: URI): String {
-        val rawPath = uri.rawPath ?: return ""
-        if (rawPath.isEmpty()) return rawPath
+        val rawPath = uri.rawPath.orEmpty()
+        if (rawPath.isEmpty()) {
+            return if (uri.scheme?.lowercase() in setOf("http", "https")) "/" else ""
+        }
         val builder = StringBuilder(rawPath.length)
         var index = 0
         while (index < rawPath.length) {

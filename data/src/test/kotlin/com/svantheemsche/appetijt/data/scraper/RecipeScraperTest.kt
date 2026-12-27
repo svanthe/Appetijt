@@ -488,6 +488,62 @@ class RecipeScraperTest {
     }
 
     @Test
+    fun `parseDocument treats empty and root HTTP paths as equivalent`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": "https://example.com",
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(
+            "https://example.com/",
+            Jsoup.parse(html)
+        )
+
+        assertEquals(listOf("1 krop sla"), result.ingredients)
+    }
+
+    @Test
+    fun `parseDocument resolves relative recipe references against the html base element`() {
+        val html = """
+            <html>
+            <head>
+              <base href="https://example.com/">
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "recipes/other",
+                    "recipeIngredient": ["wrong recipe"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "recipes/soup",
+                    "recipeIngredient": ["right recipe"]
+                  }
+                ]
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(
+            "https://example.com/recipes/soup",
+            Jsoup.parse(html, "https://example.com/recipes/soup")
+        )
+
+        assertEquals(listOf("right recipe"), result.ingredients)
+    }
+
+    @Test
     fun `parseDocument matches recipe url while ignoring tracking query parameters`() {
         val html = """
             <html>

@@ -287,8 +287,9 @@ internal object IngredientCategoryMapper {
         val isHerbOnly = hasHerbToken && herbItemTokens.all { token ->
             isDriedHerbToken(token) || isHerbPlantPart(token)
         }
-        val allowsFresh = qualifierTokens.any { token -> token in FRESH_HERB_QUALIFIERS }
-        val allowsDried = qualifierTokens.any { token -> token in DRIED_QUALIFIERS }
+        val allowedQualifierTokens = allowedAlternativeTokens(qualifierTokens)
+        val allowsFresh = allowedQualifierTokens.any { token -> token in FRESH_HERB_QUALIFIERS }
+        val allowsDried = allowedQualifierTokens.any { token -> token in DRIED_QUALIFIERS }
         if (isHerbOnly && allowsFresh && allowsDried) {
             return listOf("Groenten en fruit", "Droge voeding")
         }
@@ -300,6 +301,20 @@ internal object IngredientCategoryMapper {
             return listOf("Droge voeding")
         }
         return bestCategory?.let(::listOf)
+    }
+
+    private fun allowedAlternativeTokens(tokens: List<String>): Set<String> {
+        val allowed = HashSet<String>()
+        var negateNext = false
+        for (token in tokens) {
+            if (token == "geen" || token == "niet" || token == "zonder") {
+                negateNext = true
+                continue
+            }
+            if (!negateNext) allowed += token
+            negateNext = false
+        }
+        return allowed
     }
 
     private fun removeUseNotePhrases(tokens: List<String>): List<String> {
