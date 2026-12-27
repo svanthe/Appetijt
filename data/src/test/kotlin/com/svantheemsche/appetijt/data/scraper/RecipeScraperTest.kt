@@ -723,6 +723,56 @@ class RecipeScraperTest {
     }
 
     @Test
+    fun `parseDocument preserves query-only recipe references and empty query names`() {
+        val queryOnlyHtml = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": "?id=1",
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val queryOnly = scraper.parseDocument(
+            "https://example.com/recipe.php?id=1",
+            Jsoup.parse(queryOnlyHtml)
+        )
+        assertEquals(listOf("1 krop sla"), queryOnly.ingredients)
+
+        val emptyNameHtml = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/recipe?=1",
+                    "recipeIngredient": ["wrong recipe"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/recipe?=2",
+                    "recipeIngredient": ["right recipe"]
+                  }
+                ]
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val emptyName = scraper.parseDocument(
+            "https://example.com/recipe?=2",
+            Jsoup.parse(emptyNameHtml)
+        )
+        assertEquals(listOf("right recipe"), emptyName.ingredients)
+    }
+
+    @Test
     fun `parseDocument keeps non-tracking query parameters significant`() {
         val html = """
             <html>

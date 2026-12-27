@@ -502,9 +502,9 @@ class RecipeScraper(
         return query.split('&')
             .map { normalizeUnreservedEscapes(it) }
             .filter { part ->
+                if (part.isEmpty()) return@filter false
                 val name = part.substringBefore('=').lowercase()
-                name.isNotEmpty() &&
-                    name !in TRACKING_QUERY_PARAMS &&
+                name !in TRACKING_QUERY_PARAMS &&
                     TRACKING_QUERY_PREFIXES.none { prefix -> name.startsWith(prefix) }
             }
             .joinToString("&")
@@ -537,7 +537,14 @@ class RecipeScraper(
 
     private fun resolveUrl(rawUrl: String, baseUrl: String): URI? =
         try {
-            URI(baseUrl.trim()).resolve(rawUrl.trim())
+            val trimmedRaw = rawUrl.trim()
+            val trimmedBase = baseUrl.trim()
+            if (trimmedRaw.startsWith("?")) {
+                val baseWithoutQuery = trimmedBase.substringBefore('#').substringBefore('?')
+                URI(baseWithoutQuery + trimmedRaw)
+            } else {
+                URI(trimmedBase).resolve(trimmedRaw)
+            }
         } catch (e: Exception) {
             null
         }

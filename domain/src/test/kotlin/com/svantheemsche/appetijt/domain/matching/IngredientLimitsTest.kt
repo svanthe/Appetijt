@@ -19,6 +19,7 @@
 package com.svantheemsche.appetijt.domain.matching
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -46,6 +47,13 @@ class IngredientLimitsTest {
         val truncatedEmoji = IngredientLimits.sanitizeIngredientLines(listOf(emoji)).single()
         assertEquals(IngredientLimits.MAX_RECIPE_LINE_LENGTH, truncatedEmoji.length)
         assertTrue(IngredientLimits.isTruncatedLine(truncatedEmoji))
+
+        val splitSurrogate = IngredientLimits.sanitizeIngredientLines(
+            listOf("a".repeat(510) + "\uD83D\uDE00" + "b")
+        ).single()
+        assertTrue(IngredientLimits.isTruncatedLine(splitSurrogate))
+        assertEquals(IngredientLimits.TRUNCATION_MARKER, splitSurrogate.last())
+        assertFalse(splitSurrogate.dropLast(1).last().isHighSurrogate())
         assertTrue(truncatedEmoji.all { !it.isSurrogate() })
     }
 

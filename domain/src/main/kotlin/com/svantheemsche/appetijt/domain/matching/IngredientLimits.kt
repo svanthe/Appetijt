@@ -82,11 +82,11 @@ object IngredientLimits {
             output.append(char)
         }
         if (truncated) {
-            if (output.isNotEmpty() && output.last().isHighSurrogate()) {
-                output.deleteCharAt(output.length - 1)
-            }
             if (output.length >= MAX_RECIPE_LINE_LENGTH) {
                 output.setLength(MAX_RECIPE_LINE_LENGTH - 1)
+            }
+            if (output.isNotEmpty() && output.last().isHighSurrogate()) {
+                output.deleteCharAt(output.length - 1)
             }
             output.append(TRUNCATION_MARKER)
         }

@@ -411,6 +411,19 @@ class RecipeGroceryMatcherTest {
             RecipeGroceryMatcher.match("ongezouten boter", listOf(negatedProduct))
         )
         assertEquals("TAN2", opposite.groceryItem.technicalArticleNumber)
+
+        val inlineNegated = assertMatched(
+            RecipeGroceryMatcher.match("200 g niet gezouten boter", listOf(unsalted))
+        )
+        assertEquals("TAN1", inlineNegated.groceryItem.technicalArticleNumber)
+
+        val doubleNegated = assertMatched(
+            RecipeGroceryMatcher.match(
+                "pindakaas (niet gezouten, niet gezoet, optioneel)",
+                listOf(item("TAN3", "ONGEZOUTEN ONGEZOET PINDAKAAS", "Ontbijt"))
+            )
+        )
+        assertEquals("TAN3", doubleNegated.groceryItem.technicalArticleNumber)
     }
 
     @Test

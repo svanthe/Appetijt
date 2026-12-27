@@ -238,8 +238,8 @@ class DatabaseExporter(
                             val maxChars = RecipeIngredientConverters.MAX_SERIALIZED_INGREDIENTS_LENGTH
                             val maxBytes = maxChars.toLong() * 4L + 4L
                             db.rawQuery(
-                                "SELECT 1 FROM recipes " +
-                                    "WHERE LENGTH(CAST(ingredients AS BLOB)) > ? LIMIT 1",
+                                "SELECT 1 FROM recipes WHERE LENGTH(CAST(ingredients AS BLOB)) > CAST(? AS INTEGER) " +
+                                    "OR INSTR(CAST(ingredients AS BLOB), X'00') > 0 LIMIT 1",
                                 arrayOf(maxBytes.toString())
                             ).use { cursor ->
                                 if (cursor.moveToFirst()) {
@@ -313,10 +313,10 @@ class DatabaseExporter(
                             }
                         }
                     }
-                    normalizeImportedIngredients(tempDbFile)
                     if (needsLegacyMigration) {
                         preflightLegacyMigration(tempDbFile)
                     }
+                    normalizeImportedIngredients(tempDbFile)
                     Timber.d("Temporary database file validated (integrity, schema, columns, and version)")
 
                     // 2. Close the Room database to release file locks
@@ -490,15 +490,18 @@ class DatabaseExporter(
             }
             if (!hasIngredients) return
             val converter = RecipeIngredientConverters()
-            var lastId = Long.MIN_VALUE
+            var lastId: Long? = null
             while (true) {
                 val updates = mutableListOf<Pair<Long, String>>()
                 var batchLastId = lastId
                 var rowsRead = 0
-                db.rawQuery(
-                    "SELECT id, ingredients FROM recipes WHERE id > ? ORDER BY id ASC LIMIT 20",
-                    arrayOf(lastId.toString())
-                ).use { cursor ->
+                val query = if (lastId == null) {
+                    "SELECT id, ingredients FROM recipes ORDER BY id ASC LIMIT 20"
+                } else {
+                    "SELECT id, ingredients FROM recipes WHERE id > ? ORDER BY id ASC LIMIT 20"
+                }
+                val args = if (lastId == null) emptyArray() else arrayOf(lastId.toString())
+                db.rawQuery(query, args).use { cursor ->
                     while (cursor.moveToNext()) {
                         rowsRead++
                         val id = cursor.getLong(0)

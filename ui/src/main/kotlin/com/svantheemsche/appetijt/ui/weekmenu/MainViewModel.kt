@@ -155,9 +155,11 @@ class MainViewModel(
     fun saveSharedRecipe(sharedText: String, title: String?, date: LocalDate) {
         if (isDatabaseImporting || replayPendingAfterImport) {
             val pending = PendingSharedRecipe(sharedText, title, date)
-            if (!pending.isWithinPendingShareBounds() ||
-                pendingSharedRecipes.size >= MAX_PENDING_SHARED_RECIPES
-            ) {
+            if (!pending.isWithinPendingShareBounds()) {
+                _state.update { it.withSnackbar("Shared recipe is too large to defer") }
+                return
+            }
+            if (reservedPendingShareCount() >= MAX_PENDING_SHARED_RECIPES) {
                 _state.update { it.withSnackbar("Too many recipes are waiting to be saved") }
                 return
             }
@@ -352,6 +354,18 @@ class MainViewModel(
     private fun PendingSharedRecipe.isWithinPendingShareBounds(): Boolean =
         sharedText.length <= MAX_PENDING_SHARE_TEXT_LENGTH &&
             (title?.length ?: 0) <= MAX_PENDING_SHARE_TITLE_LENGTH
+
+    private fun reservedPendingShareCount(): Int {
+        val interrupted = interruptedReplayDuringImport
+        val reserved = if (
+            interrupted != null && pendingSharedRecipes.none { it === interrupted }
+        ) {
+            1
+        } else {
+            0
+        }
+        return pendingSharedRecipes.size + reserved
+    }
 
     private fun persistPendingSharedRecipes() {
         pendingShareStore.save(pendingSharedRecipes.toList())

@@ -190,8 +190,17 @@ class IngredientNormalizerTest {
     @Test
     fun `keeps negation tokens alongside parenthetical qualifiers`() {
         val negated = IngredientNormalizer.normalize("tijm (niet gedroogd, optioneel)")!!
-        assertTrue(negated.qualifiers.contains("niet"))
-        assertTrue(negated.qualifiers.contains("gedroogd"))
+        assertTrue(negated.qualifiers.contains("niet gedroogd"))
+
+        val doubleNegated = IngredientNormalizer.normalize(
+            "pindakaas (niet gezouten, niet gezoet, optioneel)"
+        )!!
+        assertTrue(doubleNegated.qualifiers.contains("niet gezouten"))
+        assertTrue(doubleNegated.qualifiers.contains("niet gezoet"))
+
+        val inline = IngredientNormalizer.normalize("200 g niet gezouten boter")!!
+        assertEquals("boter", inline.item)
+        assertEquals(listOf("niet gezouten"), inline.qualifiers)
 
         val positive = IngredientNormalizer.normalize("tijm (gedroogd, optioneel)")!!
         assertEquals(listOf("gedroogd"), positive.qualifiers)

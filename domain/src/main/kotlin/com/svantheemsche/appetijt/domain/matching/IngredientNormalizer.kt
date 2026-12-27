@@ -173,12 +173,27 @@ object IngredientNormalizer {
             )
         }
 
-        val qualifierTokens = tokens.filter { it in QUALIFIERS }
-        val coreTokens = tokens.filter { it !in QUALIFIERS }
+        val qualifierEntries = mutableListOf<String>()
+        val coreTokens = mutableListOf<String>()
+        var tokenIndex = 0
+        while (tokenIndex < tokens.size) {
+            val token = tokens[tokenIndex]
+            val next = tokens.getOrNull(tokenIndex + 1)
+            if (token in NEGATION_WORDS && next != null && next in QUALIFIERS) {
+                qualifierEntries += "$token $next"
+                tokenIndex += 2
+            } else if (token in QUALIFIERS) {
+                qualifierEntries += token
+                tokenIndex++
+            } else {
+                coreTokens += token
+                tokenIndex++
+            }
+        }
         val (itemTokens, finalQualifiers) = if (coreTokens.isEmpty()) {
             tokens to parentheticalQualifiers
         } else {
-            coreTokens to (qualifierTokens + parentheticalQualifiers).distinct()
+            coreTokens to (qualifierEntries + parentheticalQualifiers).distinct()
         }
 
         return NormalizedIngredient(
@@ -228,8 +243,13 @@ object IngredientNormalizer {
                         for ((index, token) in tokens.withIndex()) {
                             if (token in QUALIFIERS) {
                                 val previous = tokens.getOrNull(index - 1)
-                                if (previous != null && previous in NEGATION_WORDS) add(previous)
-                                add(token)
+                                add(
+                                    if (previous != null && previous in NEGATION_WORDS) {
+                                        "$previous $token"
+                                    } else {
+                                        token
+                                    }
+                                )
                             }
                         }
                     }
