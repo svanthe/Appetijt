@@ -28,14 +28,6 @@ object IngredientLimits {
     const val MAX_CONCURRENT_MATCHES = 1
 
     /**
-     * Aggregate bounds across every recipe restored into the library, so a backup
-     * made of individually valid rows cannot still materialize unbounded ingredient
-     * payloads on startup.
-     */
-    const val MAX_TOTAL_INGREDIENT_LINES = 10_000
-    const val MAX_TOTAL_SERIALIZED_INGREDIENTS_LENGTH = 4 * 1024 * 1024
-
-    /**
      * Truncates an oversized line without leaving a dangling high surrogate
      * that would render as a replacement character.
      */

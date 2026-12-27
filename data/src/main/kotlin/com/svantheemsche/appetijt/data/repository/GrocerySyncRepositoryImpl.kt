@@ -25,6 +25,7 @@ import android.os.CancellationSignal
 import com.svantheemsche.appetijt.data.local.dao.GroceryItemDao
 import com.svantheemsche.appetijt.data.local.entity.GroceryItemEntity
 import com.svantheemsche.appetijt.domain.matching.IngredientLimits
+import com.svantheemsche.appetijt.domain.model.GroceryCatalogLimits
 import com.svantheemsche.appetijt.domain.model.GroceryItem
 import com.svantheemsche.appetijt.domain.model.SyncError
 import com.svantheemsche.appetijt.domain.model.SyncResult
@@ -152,6 +153,14 @@ class GrocerySyncRepositoryImpl(
     private suspend fun persistParsed(parsed: Result<List<GroceryItem>>): Result<SyncResult> {
         return parsed.fold(
             onSuccess = { items ->
+                // Explicit full-catalog import size restriction; pages are capped by the DAO.
+                if (items.size > GroceryCatalogLimits.MAX_ITEMS) {
+                    return@fold Result.failure(
+                        SyncError.ParseError(
+                            "Grocery catalog exceeds maximum of ${GroceryCatalogLimits.MAX_ITEMS} products"
+                        )
+                    )
+                }
                 try {
                     Result.success(upsertAll(items))
                 } catch (e: CancellationException) {
@@ -201,6 +210,8 @@ class GrocerySyncRepositoryImpl(
                     }
                 )
             }
+            // The DAO transaction enforces GroceryCatalogLimits.MAX_ITEMS across the
+            // accumulated catalog while still allowing updates to existing products.
             val result = groceryItemDao.upsertAllAndCount(entities)
             SyncResult(
                 inserted = result.inserted,

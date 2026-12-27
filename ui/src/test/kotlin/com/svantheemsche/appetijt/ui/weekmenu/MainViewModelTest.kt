@@ -354,6 +354,35 @@ class MainViewModelTest {
     }
 
     @Test
+    fun matchIngredientsForRecipe_loadsStoredIngredientsForMetadataRecipe() = runTest {
+        val recipe = Recipe(
+            id = 7,
+            url = "u",
+            title = "Soep",
+            imageUrl = null,
+            sourceApp = "S",
+            ingredients = emptyList(),
+            hasIngredients = true
+        )
+        val fullRecipe = recipe.copy(ingredients = listOf("1 ui"))
+        coEvery { mockRepository.getRecipeById(7) } returns fullRecipe
+        coEvery { mockMatcherRepository.matchIngredients(listOf("1 ui")) } returns listOf(
+            IngredientMatchResult.Manual(
+                rawIngredient = "1 ui",
+                normalized = null,
+                reason = ManualMatchReason.NO_CONFIDENT_MATCH
+            )
+        )
+
+        viewModel.matchIngredientsForRecipe(recipe)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { mockMatcherRepository.matchIngredients(listOf("1 ui")) }
+        assertEquals(1, viewModel.state.value.ingredientMatches.size)
+        assertNull(viewModel.state.value.ingredientMatchError)
+    }
+
+    @Test
     fun matchIngredientsForRecipe_handlesMatcherFailure() = runTest {
         coEvery { mockMatcherRepository.matchIngredients(any()) } throws IllegalStateException("db closed")
         val recipe = Recipe(
@@ -531,6 +560,52 @@ class MainViewModelTest {
         saveGate.complete(WorkResult.Success(Unit))
         advanceUntilIdle()
         assertNull(viewModel.state.value.errorMessage)
+    }
+
+    @Test
+    fun queuedShareInterruptedBySuccessfulImportReplaysOnRestoredRepository() = runTest {
+        val firstUri = mockk<android.net.Uri>()
+        val secondUri = mockk<android.net.Uri>()
+        val firstGate = CompletableDeferred<Boolean>()
+        val secondGate = CompletableDeferred<Boolean>()
+        val saveGate = CompletableDeferred<WorkResult<Unit>>()
+        coEvery { mockDatabaseExporter.importFromUri(firstUri) } coAnswers { firstGate.await() }
+        coEvery { mockDatabaseExporter.importFromUri(secondUri) } coAnswers { secondGate.await() }
+        coEvery {
+            mockRepository.addRecipeFromSharedText("https://e.com/interrupted", "Interrupted", any())
+        } coAnswers { saveGate.await() }
+        val replacement = mockk<MealPlanRepository>()
+        coEvery { replacement.addRecipeFromSharedText(any(), any(), any()) } returns WorkResult.Success(Unit)
+        val date = viewModel.state.value.selectedDate
+        val firstImport = launch { viewModel.importDatabase(firstUri) }
+        runCurrent()
+        viewModel.saveSharedRecipe("https://e.com/interrupted", "Interrupted", date)
+        runCurrent()
+        firstGate.complete(false)
+        firstImport.join()
+        runCurrent()
+
+        val secondImport = launch { viewModel.importDatabase(secondUri) }
+        runCurrent()
+        saveGate.complete(WorkResult.Success(Unit))
+        runCurrent()
+        viewModel.setOnImportSuccess {
+            viewModel.updateDependencies(
+                repository = replacement,
+                databaseExporter = mockDatabaseExporter,
+                grocerySyncRepository = null,
+                groceryIngestionService = null,
+                authManager = null,
+                recipeGroceryMatcherRepository = mockMatcherRepository
+            )
+        }
+        secondGate.complete(true)
+        secondImport.join()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            replacement.addRecipeFromSharedText("https://e.com/interrupted", "Interrupted", date)
+        }
     }
 
     @Test

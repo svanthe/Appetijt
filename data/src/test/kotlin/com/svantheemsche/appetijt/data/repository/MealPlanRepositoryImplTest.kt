@@ -1,5 +1,8 @@
 package com.svantheemsche.appetijt.data.repository
 
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.svantheemsche.appetijt.data.local.AppetijtDatabase
 import com.svantheemsche.appetijt.data.local.dao.MealEntryDao
 import com.svantheemsche.appetijt.data.local.dao.RecipeDao
 import com.svantheemsche.appetijt.data.scraper.RecipeScraper
@@ -9,6 +12,7 @@ import com.svantheemsche.appetijt.domain.model.Recipe
 import com.svantheemsche.appetijt.domain.model.WorkResult
 import com.svantheemsche.appetijt.data.local.entity.MealEntryEntity
 import com.svantheemsche.appetijt.data.local.entity.RecipeEntity
+import com.svantheemsche.appetijt.data.local.entity.RecipeMetadataEntity
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -161,10 +165,69 @@ class MealPlanRepositoryImplTest {
     }
 
     @Test
+    fun `library metadata scheduling and getRecipeById preserve stored ingredients`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, AppetijtDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val realRepository = MealPlanRepositoryImpl(
+                database.recipeDao(),
+                database.mealEntryDao(),
+                scraper,
+                extractor
+            )
+            val id = database.recipeDao().insertRecipe(
+                RecipeEntity(
+                    url = "u",
+                    title = "Soup",
+                    imageUrl = null,
+                    sourceApp = "S",
+                    ingredients = listOf("salt")
+                )
+            )
+
+            val libraryRecipe = realRepository.getAllUniqueRecipes().first().single()
+            assertTrue(libraryRecipe.ingredients.isEmpty())
+            assertEquals(listOf("salt"), realRepository.getRecipeById(id)?.ingredients)
+
+            val searchRecipe = realRepository.searchInLibrary("Soup").first().single()
+            assertTrue(searchRecipe.ingredients.isEmpty())
+
+            val libraryDate = LocalDate.now()
+            assertTrue(realRepository.addRecipeToDate(libraryRecipe, libraryDate) is WorkResult.Success)
+            assertEquals(
+                listOf("salt"),
+                realRepository.getRecipesForDate(libraryDate).first().single().ingredients
+            )
+
+            val searchDate = libraryDate.plusDays(1)
+            assertTrue(realRepository.addRecipeToDate(searchRecipe, searchDate) is WorkResult.Success)
+            assertEquals(
+                listOf("salt"),
+                realRepository.getRecipesForDate(searchDate).first().single().ingredients
+            )
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
     fun `getRecipesForDate returns mapped domain recipes`() = runBlocking {
         // Given
         val date = LocalDate.now()
-        val entities = listOf(
+        val rows = listOf(
+            RecipeMetadataEntity(
+                id = 1L,
+                url = "u1",
+                title = "T1",
+                imageUrl = "i1",
+                sourceApp = "S1",
+                hasIngredients = true
+            )
+        )
+        every { mealEntryDao.getRecipesForDate(date) } returns flowOf(rows)
+        coEvery { recipeDao.getRecipesByIds(listOf(1L)) } returns listOf(
             RecipeEntity(
                 id = 1L,
                 url = "u1",
@@ -174,7 +237,6 @@ class MealPlanRepositoryImplTest {
                 ingredients = listOf("500 g bloem", "2 eieren")
             )
         )
-        every { mealEntryDao.getRecipesForDate(date) } returns flowOf(entities)
 
         // When
         val result = repository.getRecipesForDate(date).first()
@@ -183,6 +245,7 @@ class MealPlanRepositoryImplTest {
         assertEquals(1, result.size)
         assertEquals("T1", result[0].title)
         assertEquals(listOf("500 g bloem", "2 eieren"), result[0].ingredients)
+        assertTrue(result[0].hasIngredients)
     }
 
     @Test
@@ -276,6 +339,31 @@ class MealPlanRepositoryImplTest {
         // Then
         assertEquals(1, result.size)
         assertEquals("Pasta", result[0].title)
+    }
+
+    @Test
+    fun `addRecipeToDate loads stored ingredients when library metadata omits them`() = runBlocking {
+        val recipe = Recipe(id = 7L, url = "u", title = "T", imageUrl = null, sourceApp = "S")
+        val date = LocalDate.now()
+        coEvery { recipeDao.getRecipeById(7L) } returns RecipeEntity(
+            id = 7L,
+            url = "u",
+            title = "T",
+            imageUrl = null,
+            sourceApp = "S",
+            ingredients = listOf("500 g bloem", "2 eieren")
+        )
+        coEvery { recipeDao.insertRecipe(any()) } returns 10L
+        coEvery { mealEntryDao.insertMealEntry(any()) } returns Unit
+
+        val result = repository.addRecipeToDate(recipe, date)
+
+        assertTrue(result is WorkResult.Success)
+        coVerify {
+            recipeDao.insertRecipe(
+                match { entity -> entity.ingredients == listOf("500 g bloem", "2 eieren") }
+            )
+        }
     }
 
     @Test

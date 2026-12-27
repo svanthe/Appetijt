@@ -10,7 +10,6 @@ import android.os.Build
 import androidx.room.RoomDatabase
 import com.svantheemsche.appetijt.data.local.AppetijtDatabase
 import com.svantheemsche.appetijt.data.local.converter.RecipeIngredientConverters
-import com.svantheemsche.appetijt.domain.matching.IngredientLimits
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -108,7 +107,6 @@ class DatabaseExporter(
             try {
                 snapshotFile = createDatabaseSnapshot()
                 makeBackwardCompatibleSnapshot(snapshotFile)
-                validateSnapshotIngredientBudget(snapshotFile)
                 copySnapshotToUri(snapshotFile, uri)
                 Timber.d("Database exported successfully to $uri")
                 true
@@ -236,7 +234,17 @@ class DatabaseExporter(
                         }
 
                         if (userVersion == AppetijtDatabase.DATABASE_VERSION || recipesHaveIngredients) {
-                            validateIngredientAggregate(db)
+                            val ingredientConverter = RecipeIngredientConverters()
+                            db.rawQuery("SELECT ingredients FROM recipes", emptyArray<String>()).use { cursor ->
+                                while (cursor.moveToNext()) {
+                                    val raw = if (cursor.isNull(0)) null else cursor.getString(0)
+                                    if (!ingredientConverter.isWithinBounds(raw)) {
+                                        throw IllegalStateException(
+                                            "Database schema validation failed: recipe ingredients exceed bounds"
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         // Check meal_plan table structure
@@ -433,7 +441,8 @@ class DatabaseExporter(
         val name: String,
         val type: String,
         val notNull: Boolean,
-        val primaryKey: Boolean
+        val primaryKey: Boolean,
+        val defaultValue: String? = null
     )
 
     private data class IndexSpec(
@@ -441,43 +450,6 @@ class DatabaseExporter(
         val unique: Boolean,
         val columns: List<String>
     )
-
-    private fun validateSnapshotIngredientBudget(snapshotFile: File) {
-        SQLiteDatabase.openDatabase(
-            snapshotFile.path,
-            null,
-            SQLiteDatabase.OPEN_READONLY
-        ).use { snapshot ->
-            validateIngredientAggregate(snapshot)
-        }
-    }
-
-    private fun validateIngredientAggregate(db: SQLiteDatabase) {
-        val ingredientConverter = RecipeIngredientConverters()
-        var totalIngredientLines = 0
-        var totalSerializedIngredientsLength = 0
-        db.rawQuery("SELECT ingredients FROM recipes", emptyArray<String>()).use { cursor ->
-            while (cursor.moveToNext()) {
-                val raw = if (cursor.isNull(0)) null else cursor.getString(0)
-                val payload = ingredientConverter.validate(raw)
-                    ?: throw IllegalStateException(
-                        "Database schema validation failed: recipe ingredients exceed bounds"
-                    )
-                if (payload.lineCount >
-                    IngredientLimits.MAX_TOTAL_INGREDIENT_LINES - totalIngredientLines ||
-                    payload.serializedLength >
-                    IngredientLimits.MAX_TOTAL_SERIALIZED_INGREDIENTS_LENGTH -
-                    totalSerializedIngredientsLength
-                ) {
-                    throw IllegalStateException(
-                        "Database schema validation failed: recipe ingredients exceed total budget"
-                    )
-                }
-                totalIngredientLines += payload.lineCount
-                totalSerializedIngredientsLength += payload.serializedLength
-            }
-        }
-    }
 
     private fun validateRecipeSchema(db: SQLiteDatabase) {
         validateTableColumns(
@@ -489,7 +461,7 @@ class DatabaseExporter(
                 ColumnSpec("title", "TEXT", notNull = true, primaryKey = false),
                 ColumnSpec("imageUrl", "TEXT", notNull = false, primaryKey = false),
                 ColumnSpec("sourceApp", "TEXT", notNull = false, primaryKey = false),
-                ColumnSpec("ingredients", "TEXT", notNull = true, primaryKey = false)
+                ColumnSpec("ingredients", "TEXT", notNull = true, primaryKey = false, defaultValue = "''")
             )
         )
         validateForeignKeys(db, "recipes", expected = emptyList())
@@ -619,7 +591,8 @@ class DatabaseExporter(
                     name = name,
                     type = cursor.getString(2).uppercase(),
                     notNull = cursor.getInt(3) != 0,
-                    primaryKey = cursor.getInt(5) != 0
+                    primaryKey = cursor.getInt(5) != 0,
+                    defaultValue = if (cursor.isNull(4)) null else cursor.getString(4)
                 )
             }
         }
@@ -646,12 +619,14 @@ class DatabaseExporter(
             val found = actual.getValue(spec.name)
             if (!found.type.equals(spec.type, ignoreCase = true) ||
                 found.notNull != spec.notNull ||
-                found.primaryKey != spec.primaryKey
+                found.primaryKey != spec.primaryKey ||
+                found.defaultValue != spec.defaultValue
             ) {
                 throw IllegalStateException(
                     "Database schema validation failed: $table column ${spec.name} has incompatible definition " +
-                        "(expected type=${spec.type}, notNull=${spec.notNull}, primaryKey=${spec.primaryKey}; " +
-                        "found type=${found.type}, notNull=${found.notNull}, primaryKey=${found.primaryKey})"
+                        "(expected type=${spec.type}, notNull=${spec.notNull}, primaryKey=${spec.primaryKey}, " +
+                        "default=${spec.defaultValue}; found type=${found.type}, notNull=${found.notNull}, " +
+                        "primaryKey=${found.primaryKey}, default=${found.defaultValue})"
                 )
             }
         }

@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.svantheemsche.appetijt.data.local.AppetijtDatabase
 import com.svantheemsche.appetijt.data.local.entity.RecipeEntity
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -52,6 +53,29 @@ class RecipeDaoTest {
 
         // Then
         assertEquals(recipe, loaded)
+    }
+
+    @Test
+    fun recipeDao_libraryQueriesReturnMetadataWithoutIngredientPayloads() = runBlocking {
+        val recipe = RecipeEntity(
+            id = 1L,
+            url = "https://example.com/recipe",
+            title = "Pannenkoeken",
+            imageUrl = null,
+            sourceApp = "TestApp",
+            ingredients = listOf("500 g bloem", "2 eieren")
+        )
+        recipeDao.insertRecipe(recipe)
+
+        val libraryRecipe = recipeDao.getAllUniqueRecipes().first().single()
+        assertEquals("Pannenkoeken", libraryRecipe.title)
+        assertEquals(emptyList<String>(), libraryRecipe.ingredients)
+
+        val searchRecipe = recipeDao.searchInLibrary("%Pannen%").first().single()
+        assertEquals(emptyList<String>(), searchRecipe.ingredients)
+
+        val fullRecipe = recipeDao.getRecipeById(1L)
+        assertEquals(listOf("500 g bloem", "2 eieren"), fullRecipe?.ingredients)
     }
 
     @Test

@@ -18,6 +18,7 @@
 
 package com.svantheemsche.appetijt.domain.sync
 
+import com.svantheemsche.appetijt.domain.model.GroceryCatalogLimits
 import com.svantheemsche.appetijt.domain.model.SyncError
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -162,6 +163,17 @@ class GroceryJsonParserTest {
         val item = GroceryJsonParser.parse(json).getOrThrow().single()
 
         assertEquals("Long name", item.nameShort)
+    }
+
+    @Test
+    fun `parsePage accepts a large pagination total when the page itself is bounded`() {
+        val overLimit = GroceryCatalogLimits.MAX_ITEMS + 1
+        val result = GroceryJsonParser.parsePage(
+            """{"productsFound": $overLimit, "products": [{"technicalArticleNumber": "1", "name": "One"}]}"""
+        ).getOrThrow()
+
+        assertEquals(overLimit, result.productsFound)
+        assertEquals(1, result.items.size)
     }
 
     @Test

@@ -25,6 +25,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import com.svantheemsche.appetijt.data.local.entity.GroceryItemEntity
+import com.svantheemsche.appetijt.domain.model.GroceryCatalogLimits
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -35,11 +36,25 @@ interface GroceryItemDao {
     @Query("SELECT * FROM grocery_items WHERE technicalArticleNumber = :technicalArticleNumber")
     suspend fun getGroceryItemByTechnicalArticleNumber(technicalArticleNumber: String): GroceryItemEntity?
 
+    @Query(
+        "SELECT * FROM grocery_items WHERE technicalArticleNumber = :technicalArticleNumber COLLATE NOCASE " +
+            "ORDER BY skuId ASC, nameShort ASC LIMIT 1"
+    )
+    suspend fun getGroceryItemByTechnicalArticleNumberIgnoreCase(
+        technicalArticleNumber: String
+    ): GroceryItemEntity?
+
     @Query("SELECT * FROM grocery_items")
     fun getAllGroceryItems(): Flow<List<GroceryItemEntity>>
 
     @Query("SELECT * FROM grocery_items")
     suspend fun getAllGroceryItemsList(): List<GroceryItemEntity>
+
+    @Query("SELECT * FROM grocery_items ORDER BY skuId ASC LIMIT :limit")
+    suspend fun getGroceryItemsForMatching(limit: Int): List<GroceryItemEntity>
+
+    @Query("SELECT COUNT(*) FROM grocery_items")
+    suspend fun countGroceryItems(): Int
 
     @Query("SELECT * FROM grocery_items WHERE mainCategory = :category")
     fun getGroceryItemsByCategory(category: String): Flow<List<GroceryItemEntity>>
@@ -76,6 +91,7 @@ interface GroceryItemDao {
         var updated = 0
         var unchanged = 0
         var conflicts = 0
+        var catalogSize = countGroceryItems()
 
         for (item in items) {
             if (item.skuId.isBlank() || item.technicalArticleNumber.isBlank()) {
@@ -97,12 +113,15 @@ interface GroceryItemDao {
                 if (existingBySku != null) {
                     // Incoming SKU already belongs to a different technical article number.
                     conflicts++
+                } else if (catalogSize >= GroceryCatalogLimits.MAX_ITEMS) {
+                    conflicts++
                 } else {
                     val rowId = insertGroceryItem(item)
                     if (rowId == -1L) {
                         conflicts++
                     } else {
                         inserted++
+                        catalogSize++
                     }
                 }
             }

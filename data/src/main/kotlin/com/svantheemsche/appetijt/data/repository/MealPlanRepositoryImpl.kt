@@ -22,6 +22,7 @@ import com.svantheemsche.appetijt.data.local.dao.MealEntryDao
 import com.svantheemsche.appetijt.data.local.dao.RecipeDao
 import com.svantheemsche.appetijt.data.local.entity.MealEntryEntity
 import com.svantheemsche.appetijt.data.local.entity.RecipeEntity
+import com.svantheemsche.appetijt.data.local.entity.RecipeMetadataEntity
 import com.svantheemsche.appetijt.data.scraper.RecipeScraper
 import com.svantheemsche.appetijt.data.share.SharedTextUrlExtractor
 import com.svantheemsche.appetijt.data.security.SourceExtractor
@@ -32,6 +33,10 @@ import com.svantheemsche.appetijt.domain.model.RecipeSource
 import com.svantheemsche.appetijt.domain.model.WorkResult
 import com.svantheemsche.appetijt.domain.repository.MealPlanRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import timber.log.Timber
@@ -81,27 +86,31 @@ class MealPlanRepositoryImpl(
             )
         }
 
-        // 3. Save to Database
+        // 3. Save to Database. Scraping remains cancellable; only the commit is
+        // protected so cancellation cannot split the recipe and meal-entry inserts.
         return try {
-            Timber.d("Saving recipe to database: ${metadata.title}")
-            val recipeId = recipeDao.insertRecipe(
-                RecipeEntity(
-                    url = metadata.url,
-                    title = metadata.title,
-                    imageUrl = metadata.imageUrl,
-                    sourceApp = metadata.sourceApp,
-                    ingredients = metadata.ingredients
+            currentCoroutineContext().ensureActive()
+            withContext(NonCancellable) {
+                Timber.d("Saving recipe to database: ${metadata.title}")
+                val recipeId = recipeDao.insertRecipe(
+                    RecipeEntity(
+                        url = metadata.url,
+                        title = metadata.title,
+                        imageUrl = metadata.imageUrl,
+                        sourceApp = metadata.sourceApp,
+                        ingredients = metadata.ingredients
+                    )
                 )
-            )
 
-            mealEntryDao.insertMealEntry(
-                MealEntryEntity(
-                    date = date,
-                    recipeId = recipeId
+                mealEntryDao.insertMealEntry(
+                    MealEntryEntity(
+                        date = date,
+                        recipeId = recipeId
+                    )
                 )
-            )
-            Timber.d("Successfully saved recipe with ID: $recipeId for date: $date")
-            WorkResult.Success(Unit)
+                Timber.d("Successfully saved recipe with ID: $recipeId for date: $date")
+                WorkResult.Success(Unit)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -115,19 +124,24 @@ class MealPlanRepositoryImpl(
     }
 
     override fun getRecipesForDate(date: LocalDate): Flow<List<Recipe>> {
-        return mealEntryDao.getRecipesForDate(date).map { entities ->
-            entities.map { entity ->
-                Recipe(
-                    id = entity.id,
-                    url = entity.url,
-                    title = entity.title,
-                    imageUrl = entity.imageUrl,
-                    sourceApp = entity.sourceApp,
-                    ingredients = entity.ingredients
-                )
+        return mealEntryDao.getRecipesForDate(date).map { rows ->
+            val hydrateIds = rows.asSequence()
+                .filter { it.hasIngredients }
+                .map { it.id }
+                .take(MAX_HYDRATED_DAY_RECIPES)
+                .toList()
+            val fullById = if (hydrateIds.isEmpty()) {
+                emptyMap()
+            } else {
+                recipeDao.getRecipesByIds(hydrateIds).associateBy { it.id }
             }
+            rows.map { row -> row.toDomain(fullById[row.id]) }
         }
     }
+
+    // Returns the full stored entity, including the decoded ingredients list.
+    override suspend fun getRecipeById(recipeId: Long): Recipe? =
+        recipeDao.getRecipeById(recipeId)?.toDomain()
 
     override suspend fun deleteMealEntry(date: LocalDate, recipeId: Long): WorkResult<Unit> {
         return try {
@@ -178,23 +192,32 @@ class MealPlanRepositoryImpl(
 
     override suspend fun addRecipeToDate(recipe: Recipe, date: LocalDate): WorkResult<Unit> {
         return try {
-            // We create a new recipe entry (cloning) as per instructions
-            val recipeId = recipeDao.insertRecipe(
-                RecipeEntity(
-                    url = recipe.url,
-                    title = recipe.title,
-                    imageUrl = recipe.imageUrl,
-                    sourceApp = recipe.sourceApp,
-                    ingredients = recipe.ingredients
+            currentCoroutineContext().ensureActive()
+            // Library listings omit ingredients, so load the stored payload when cloning.
+            val ingredients = if (recipe.ingredients.isEmpty() && recipe.id > 0) {
+                recipeDao.getRecipeById(recipe.id)?.ingredients ?: recipe.ingredients
+            } else {
+                recipe.ingredients
+            }
+            withContext(NonCancellable) {
+                // We create a new recipe entry (cloning) as per instructions
+                val recipeId = recipeDao.insertRecipe(
+                    RecipeEntity(
+                        url = recipe.url,
+                        title = recipe.title,
+                        imageUrl = recipe.imageUrl,
+                        sourceApp = recipe.sourceApp,
+                        ingredients = ingredients
+                    )
                 )
-            )
-            mealEntryDao.insertMealEntry(
-                MealEntryEntity(
-                    date = date,
-                    recipeId = recipeId
+                mealEntryDao.insertMealEntry(
+                    MealEntryEntity(
+                        date = date,
+                        recipeId = recipeId
+                    )
                 )
-            )
-            WorkResult.Success(Unit)
+                WorkResult.Success(Unit)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -210,4 +233,18 @@ class MealPlanRepositoryImpl(
         sourceApp = sourceApp,
         ingredients = ingredients
     )
+
+    private fun RecipeMetadataEntity.toDomain(full: RecipeEntity?): Recipe = Recipe(
+        id = id,
+        url = url,
+        title = title,
+        imageUrl = imageUrl,
+        sourceApp = sourceApp,
+        ingredients = full?.ingredients ?: emptyList(),
+        hasIngredients = hasIngredients
+    )
+
+    private companion object {
+        const val MAX_HYDRATED_DAY_RECIPES = 50
+    }
 }

@@ -116,10 +116,8 @@ class MainActivity : ComponentActivity() {
 
     private fun importFromUri(uri: Uri) {
         lifecycleScope.launch {
-            val success = mainViewModel.importDatabase(uri)
-            if (success) {
-                reinitializeAfterImport()
-            }
+            // Successful imports reinitialize via MainViewModel's onImportSuccess callback.
+            mainViewModel.importDatabase(uri)
         }
     }
 

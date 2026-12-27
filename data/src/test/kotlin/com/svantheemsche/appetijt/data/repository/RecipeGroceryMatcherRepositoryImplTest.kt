@@ -25,9 +25,12 @@ import com.svantheemsche.appetijt.data.local.AppetijtDatabase
 import com.svantheemsche.appetijt.data.local.dao.GroceryItemDao
 import com.svantheemsche.appetijt.data.local.entity.GroceryItemEntity
 import com.svantheemsche.appetijt.domain.matching.RecipeGroceryMatcher
+import com.svantheemsche.appetijt.domain.model.GroceryCatalogLimits
 import com.svantheemsche.appetijt.domain.model.IngredientMatchResult
 import com.svantheemsche.appetijt.domain.model.ManualMatchReason
 import com.svantheemsche.appetijt.domain.model.MatchMethod
+import io.mockk.coEvery
+import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -127,6 +130,44 @@ class RecipeGroceryMatcherRepositoryImplTest {
         val tanMatch = repository.matchIngredient("500g bloem", technicalArticleNumber = "TAN1")
         assertTrue(tanMatch is IngredientMatchResult.Matched)
         assertEquals(MAX_GROCERY_NAME_LENGTH, (tanMatch as IngredientMatchResult.Matched).groceryItem.nameShort.length)
+    }
+
+    @Test
+    fun `explicit exact TAN is resolved even when bounded catalog omits it`() = runBlocking {
+        val dao = mockk<GroceryItemDao>()
+        val repository = RecipeGroceryMatcherRepositoryImpl(dao)
+        coEvery { dao.getGroceryItemsForMatching(GroceryCatalogLimits.MAX_ITEMS) } returns
+            listOf(entity("SKU1", "TAN1", "MELK", "Zuivel"))
+        coEvery { dao.getGroceryItemByTechnicalArticleNumberIgnoreCase("TAN2") } returns
+            entity("SKU2", "TAN2", "BLOEM", "Droge voeding")
+
+        val result = repository.matchIngredient("500g bloem", technicalArticleNumber = "TAN2")
+
+        assertTrue(result is IngredientMatchResult.Matched)
+        result as IngredientMatchResult.Matched
+        assertEquals(MatchMethod.EXACT_TAN, result.method)
+        assertEquals("SKU2", result.groceryItem.skuId)
+    }
+
+    @Test
+    fun `TAN identifiers in ingredient text are resolved outside the bounded catalog case-insensitively`() = runBlocking {
+        val dao = mockk<GroceryItemDao>()
+        val repository = RecipeGroceryMatcherRepositoryImpl(dao)
+        coEvery { dao.getGroceryItemsForMatching(GroceryCatalogLimits.MAX_ITEMS) } returns
+            listOf(entity("SKU1", "TAN1", "MELK", "Zuivel"))
+        coEvery { dao.getGroceryItemByTechnicalArticleNumberIgnoreCase("123456") } returns
+            entity("SKU2", "123456", "BLOEM", "Droge voeding")
+        coEvery {
+            dao.getGroceryItemByTechnicalArticleNumberIgnoreCase(match { it.equals("abc-1", ignoreCase = true) })
+        } returns entity("SKU3", "ABC-1", "SUIKER", "Droge voeding")
+
+        val tanMatch = repository.matchIngredient("500g bloem TAN: 123456")
+        assertTrue(tanMatch is IngredientMatchResult.Matched)
+        assertEquals("SKU2", (tanMatch as IngredientMatchResult.Matched).groceryItem.skuId)
+
+        val batchMatch = repository.matchIngredients(listOf("100g suiker TAN abc-1"))
+        assertTrue(batchMatch.single() is IngredientMatchResult.Matched)
+        assertEquals("SKU3", (batchMatch.single() as IngredientMatchResult.Matched).groceryItem.skuId)
     }
 
     @Test

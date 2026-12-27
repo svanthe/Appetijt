@@ -29,6 +29,7 @@ import com.svantheemsche.appetijt.domain.matching.IngredientLimits
 import com.svantheemsche.appetijt.domain.model.ErrorCodes
 import com.svantheemsche.appetijt.domain.model.Recipe
 import com.svantheemsche.appetijt.domain.model.WorkResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -77,6 +78,7 @@ class RecipeScraper(
         )
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
+        .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
@@ -148,6 +150,8 @@ class RecipeScraper(
                     )
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: UnknownHostException) {
             Timber.e("Host not found: ${e.message}")
             WorkResult.Failure(
@@ -545,6 +549,7 @@ class RecipeScraper(
     }
 
     internal companion object {
+        private const val CALL_TIMEOUT_SECONDS = 30L
         private const val MAX_JSON_LD_SCRIPTS = 20
         private const val MAX_JSON_LD_CHARS = 512 * 1024
         private const val MAX_JSON_LD_DEPTH = 12

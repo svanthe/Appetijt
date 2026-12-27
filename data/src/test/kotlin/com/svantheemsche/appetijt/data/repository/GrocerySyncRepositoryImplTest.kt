@@ -23,6 +23,9 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.svantheemsche.appetijt.data.local.AppetijtDatabase
 import com.svantheemsche.appetijt.domain.model.GroceryItem
+import com.svantheemsche.appetijt.domain.model.IngredientMatchResult
+import com.svantheemsche.appetijt.domain.model.ManualMatchReason
+import com.svantheemsche.appetijt.domain.model.MatchMethod
 import com.svantheemsche.appetijt.domain.model.SyncError
 import io.mockk.every
 import io.mockk.mockk
@@ -163,6 +166,48 @@ class GrocerySyncRepositoryImplTest {
         ).getOrThrow()
         assertEquals(1, updated.updated)
         assertEquals("Short name", database.groceryItemDao().getGroceryItemByTechnicalArticleNumber("TAN1")!!.nameShort)
+    }
+
+    @Test
+    fun `stored truncated catalog names do not become confident fuzzy matches`() = runBlocking {
+        val longName = "X".repeat(505) + " SUIKERVERVANGER"
+        repository.upsertAll(
+            listOf(
+                GroceryItem(
+                    skuId = "SKU1",
+                    technicalArticleNumber = "TAN1",
+                    nameShort = longName,
+                    mainCategory = "Droge voeding",
+                    unitOfMeasure = "STK",
+                    standardUnitSize = 1.0
+                )
+            )
+        )
+        val matcherRepository = RecipeGroceryMatcherRepositoryImpl(database.groceryItemDao())
+
+        val fuzzy = matcherRepository.matchIngredient("100g suiker")
+        assertTrue(fuzzy is IngredientMatchResult.Manual)
+        assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, (fuzzy as IngredientMatchResult.Manual).reason)
+        assertTrue(fuzzy.suggestions.single().nameWasTruncated)
+
+        val tanMatch = matcherRepository.matchIngredient("100g suiker", technicalArticleNumber = "TAN1")
+        assertTrue(tanMatch is IngredientMatchResult.Matched)
+        assertEquals(MatchMethod.EXACT_TAN, (tanMatch as IngredientMatchResult.Matched).method)
+    }
+
+    @Test
+    fun `matching catalog query is bounded and ordered`() = runBlocking {
+        repository.upsertAll(
+            listOf(
+                GroceryItem("SKU3", "TAN3", "Three", "Overig", "STK", 1.0),
+                GroceryItem("SKU1", "TAN1", "One", "Overig", "STK", 1.0),
+                GroceryItem("SKU2", "TAN2", "Two", "Overig", "STK", 1.0)
+            )
+        )
+
+        val limited = database.groceryItemDao().getGroceryItemsForMatching(2)
+
+        assertEquals(listOf("SKU1", "SKU2"), limited.map { it.skuId })
     }
 
     @Test

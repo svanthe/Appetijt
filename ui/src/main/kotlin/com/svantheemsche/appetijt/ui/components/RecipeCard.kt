@@ -129,7 +129,7 @@ fun RecipeCard(
                     )
                 }
             }
-            if (onMatchIngredients != null && recipe.ingredients.isNotEmpty()) {
+            if (onMatchIngredients != null && (recipe.ingredients.isNotEmpty() || recipe.hasIngredients)) {
                 TextButton(
                     onClick = onMatchIngredients,
                     modifier = Modifier.testTag("match_ingredients_${recipe.id}")

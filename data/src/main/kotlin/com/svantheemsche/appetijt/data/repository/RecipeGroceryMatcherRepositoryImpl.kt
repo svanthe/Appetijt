@@ -21,7 +21,9 @@ package com.svantheemsche.appetijt.data.repository
 import com.svantheemsche.appetijt.data.local.dao.GroceryItemDao
 import com.svantheemsche.appetijt.data.local.entity.GroceryItemEntity
 import com.svantheemsche.appetijt.domain.matching.IngredientLimits
+import com.svantheemsche.appetijt.domain.matching.IngredientNormalizer
 import com.svantheemsche.appetijt.domain.matching.RecipeGroceryMatcher
+import com.svantheemsche.appetijt.domain.model.GroceryCatalogLimits
 import com.svantheemsche.appetijt.domain.model.GroceryItem
 import com.svantheemsche.appetijt.domain.model.IngredientMatchResult
 import com.svantheemsche.appetijt.domain.model.ManualMatchReason
@@ -47,7 +49,9 @@ class RecipeGroceryMatcherRepositoryImpl(
         return bounded {
             RecipeGroceryMatcher.match(
                 rawIngredient = rawIngredient,
-                catalog = loadCatalog(),
+                catalog = loadCatalog(
+                    tanCandidates(rawIngredient) + listOfNotNull(technicalArticleNumber)
+                ),
                 technicalArticleNumber = technicalArticleNumber
             )
         }
@@ -70,9 +74,12 @@ class RecipeGroceryMatcherRepositoryImpl(
             }
         }
         return bounded {
+            val tanCandidates = rawIngredients
+                .filter { it.length <= RecipeGroceryMatcher.MAX_RECIPE_LINE_LENGTH }
+                .flatMap(::tanCandidates)
             RecipeGroceryMatcher.matchAll(
                 rawIngredients = rawIngredients,
-                catalog = loadCatalog()
+                catalog = loadCatalog(tanCandidates)
             )
         }
     }
@@ -90,8 +97,45 @@ class RecipeGroceryMatcherRepositoryImpl(
             reason = ManualMatchReason.INGREDIENT_TOO_LONG
         )
 
-    private suspend fun loadCatalog(): List<GroceryItem> =
-        groceryItemDao.getAllGroceryItemsList().map { entity -> entity.toDomain() }
+    private suspend fun loadCatalog(tanCandidates: List<String> = emptyList()): List<GroceryItem> {
+        val catalog = groceryItemDao.getGroceryItemsForMatching(GroceryCatalogLimits.MAX_ITEMS)
+            .map { entity -> entity.toDomain() }
+            .toMutableList()
+        val seenTans = catalog.mapTo(HashSet()) { it.technicalArticleNumber.trim().lowercase() }
+        for (candidate in tanCandidates) {
+            val trimmedTan = candidate.trim()
+            if (trimmedTan.isEmpty()) continue
+            val key = trimmedTan.lowercase()
+            if (!seenTans.add(key)) continue
+            val exactTanItem = groceryItemDao
+                .getGroceryItemByTechnicalArticleNumberIgnoreCase(trimmedTan)
+                ?.toDomain()
+                ?: continue
+            catalog += exactTanItem
+        }
+        return catalog
+    }
+
+    private fun tanCandidates(rawIngredient: String): List<String> {
+        val normalized = IngredientNormalizer.normalize(rawIngredient) ?: return emptyList()
+        val candidates = mutableListOf<String>()
+        normalized.technicalArticleNumber
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { candidates += it }
+        if (normalized.item.isNotEmpty() && normalized.item.all(Char::isDigit)) {
+            candidates += normalized.item
+        }
+        if (normalized.technicalArticleNumber == null && normalized.item.isEmpty()) {
+            val trimmed = rawIngredient.trim()
+                .trimStart { it.isWhitespace() || it in "-–—•*·" }
+                .trim()
+            if (trimmed.isNotEmpty() && trimmed.all(Char::isDigit)) {
+                candidates += trimmed
+            }
+        }
+        return candidates.distinct()
+    }
 
     private fun GroceryItemEntity.toDomain(): GroceryItem = GroceryItem(
         skuId = skuId,
@@ -102,7 +146,9 @@ class RecipeGroceryMatcherRepositoryImpl(
         standardUnitSize = standardUnitSize,
         providerProductId = providerProductId,
         rawCategoryPath = rawCategoryPath,
-        nameWasTruncated = nameShort.length > MAX_GROCERY_NAME_LENGTH
+        // Both write and read truncation cap names at exactly this length, so a stored
+        // maximum-length name is conservatively treated as potentially truncated.
+        nameWasTruncated = nameShort.length >= MAX_GROCERY_NAME_LENGTH
     )
 
     private companion object {

@@ -1,5 +1,6 @@
 package com.svantheemsche.appetijt.data.local.dao
 
+
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.cash.turbine.test
@@ -81,6 +82,34 @@ class MealEntryDaoTest {
             assertEquals(2, recipes.size)
             assertTrue(recipes.any { it.title == "Title 1" })
             assertTrue(recipes.any { it.title == "Title 2" })
+            assertTrue(recipes.none { it.hasIngredients })
+        }
+    }
+
+    @Test
+    fun mealEntryDao_getRecipesForDate_handles_empty_ingredient_representations() = runBlocking {
+        val date = LocalDate.now()
+        recipeDao.insertRecipe(RecipeEntity(1L, "url1", "Bracketed Empty", null, null, listOf("line")))
+        recipeDao.insertRecipe(RecipeEntity(2L, "url2", "Has Ingredients", null, null, listOf("milk")))
+        recipeDao.insertRecipe(RecipeEntity(3L, "url3", "Whitespace Empty", null, null, listOf("line")))
+        mealEntryDao.insertMealEntry(MealEntryEntity(date = date, recipeId = 1L))
+        mealEntryDao.insertMealEntry(MealEntryEntity(date = date, recipeId = 2L))
+        mealEntryDao.insertMealEntry(MealEntryEntity(date = date, recipeId = 3L))
+        database.openHelper.writableDatabase.execSQL(
+            "UPDATE recipes SET ingredients = '[ ]' WHERE id = 1"
+        )
+        database.openHelper.writableDatabase.execSQL(
+            "UPDATE recipes SET ingredients = '[\"milk\"]' WHERE id = 2"
+        )
+        database.openHelper.writableDatabase.execSQL(
+            "UPDATE recipes SET ingredients = '   ' WHERE id = 3"
+        )
+
+        mealEntryDao.getRecipesForDate(date).test {
+            val recipes = awaitItem()
+            assertEquals(false, recipes.first { it.id == 1L }.hasIngredients)
+            assertEquals(true, recipes.first { it.id == 2L }.hasIngredients)
+            assertEquals(false, recipes.first { it.id == 3L }.hasIngredients)
         }
     }
 
