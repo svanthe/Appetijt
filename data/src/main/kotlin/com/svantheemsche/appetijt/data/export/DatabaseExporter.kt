@@ -235,7 +235,23 @@ class DatabaseExporter(
 
                         if (userVersion == AppetijtDatabase.DATABASE_VERSION || recipesHaveIngredients) {
                             val ingredientConverter = RecipeIngredientConverters()
-                            db.rawQuery("SELECT ingredients FROM recipes", emptyArray<String>()).use { cursor ->
+                            val maxChars = RecipeIngredientConverters.MAX_SERIALIZED_INGREDIENTS_LENGTH
+                            val maxBytes = maxChars.toLong() * 4L + 4L
+                            db.rawQuery(
+                                "SELECT 1 FROM recipes " +
+                                    "WHERE LENGTH(CAST(ingredients AS BLOB)) > ? LIMIT 1",
+                                arrayOf(maxBytes.toString())
+                            ).use { cursor ->
+                                if (cursor.moveToFirst()) {
+                                    throw IllegalStateException(
+                                        "Database schema validation failed: recipe ingredients exceed bounds"
+                                    )
+                                }
+                            }
+                            db.rawQuery(
+                                "SELECT substr(ingredients, 1, ?) FROM recipes",
+                                arrayOf((maxChars + 1).toString())
+                            ).use { cursor ->
                                 while (cursor.moveToNext()) {
                                     val raw = if (cursor.isNull(0)) null else cursor.getString(0)
                                     if (!ingredientConverter.isWithinBounds(raw)) {
@@ -474,29 +490,42 @@ class DatabaseExporter(
             }
             if (!hasIngredients) return
             val converter = RecipeIngredientConverters()
-            val updates = mutableListOf<Pair<Long, String>>()
-            db.rawQuery("SELECT id, ingredients FROM recipes", emptyArray<String>()).use { cursor ->
-                while (cursor.moveToNext()) {
-                    val id = cursor.getLong(0)
-                    val raw = if (cursor.isNull(1)) null else cursor.getString(1)
-                    val normalized = converter.toIngredients(converter.fromIngredients(raw))
-                    if (normalized != raw) {
-                        updates += id to normalized
+            var lastId = Long.MIN_VALUE
+            while (true) {
+                val updates = mutableListOf<Pair<Long, String>>()
+                var batchLastId = lastId
+                var rowsRead = 0
+                db.rawQuery(
+                    "SELECT id, ingredients FROM recipes WHERE id > ? ORDER BY id ASC LIMIT 20",
+                    arrayOf(lastId.toString())
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        rowsRead++
+                        val id = cursor.getLong(0)
+                        batchLastId = id
+                        val raw = if (cursor.isNull(1)) null else cursor.getString(1)
+                        val normalized = converter.toIngredients(converter.fromIngredients(raw))
+                        if (normalized != raw) {
+                            updates += id to normalized
+                        }
                     }
                 }
-            }
-            if (updates.isEmpty()) return
-            db.beginTransaction()
-            try {
-                for ((id, value) in updates) {
-                    db.execSQL(
-                        "UPDATE recipes SET ingredients = ? WHERE id = ?",
-                        arrayOf(value, id)
-                    )
+                if (rowsRead == 0) break
+                if (updates.isNotEmpty()) {
+                    db.beginTransaction()
+                    try {
+                        for ((id, value) in updates) {
+                            db.execSQL(
+                                "UPDATE recipes SET ingredients = ? WHERE id = ?",
+                                arrayOf(value, id)
+                            )
+                        }
+                        db.setTransactionSuccessful()
+                    } finally {
+                        db.endTransaction()
+                    }
                 }
-                db.setTransactionSuccessful()
-            } finally {
-                db.endTransaction()
+                lastId = batchLastId
             }
         }
     }

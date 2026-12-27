@@ -26,6 +26,9 @@ object IngredientLimits {
     const val MAX_RECIPE_LINE_LENGTH = 512
     const val MAX_BATCH_SIZE = 100
     const val MAX_CONCURRENT_MATCHES = 1
+    const val TRUNCATION_MARKER = '…'
+
+    fun isTruncatedLine(line: String): Boolean = line.endsWith(TRUNCATION_MARKER)
 
     /**
      * Truncates an oversized line without leaving a dangling high surrogate
@@ -58,18 +61,34 @@ object IngredientLimits {
     private fun sanitizeLine(raw: String): String {
         val output = StringBuilder(minOf(raw.length, MAX_RECIPE_LINE_LENGTH))
         var pendingSpace = false
+        var truncated = false
         for (char in raw) {
             if (char.isWhitespace()) {
                 if (output.isNotEmpty()) pendingSpace = true
                 continue
             }
             if (pendingSpace) {
-                if (output.length >= MAX_RECIPE_LINE_LENGTH - 1) break
+                if (output.length >= MAX_RECIPE_LINE_LENGTH - 1) {
+                    truncated = true
+                    break
+                }
                 output.append(' ')
                 pendingSpace = false
             }
-            if (output.length >= MAX_RECIPE_LINE_LENGTH) break
+            if (output.length >= MAX_RECIPE_LINE_LENGTH) {
+                truncated = true
+                break
+            }
             output.append(char)
+        }
+        if (truncated) {
+            if (output.isNotEmpty() && output.last().isHighSurrogate()) {
+                output.deleteCharAt(output.length - 1)
+            }
+            if (output.length >= MAX_RECIPE_LINE_LENGTH) {
+                output.setLength(MAX_RECIPE_LINE_LENGTH - 1)
+            }
+            output.append(TRUNCATION_MARKER)
         }
         if (output.isNotEmpty() && output.last().isHighSurrogate()) {
             output.deleteCharAt(output.length - 1)

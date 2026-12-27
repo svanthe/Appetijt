@@ -399,6 +399,34 @@ class RecipeGroceryMatcherTest {
     }
 
     @Test
+    fun `resolves negated qualifiers before contradiction checks`() {
+        val unsalted = item("TAN1", "ONGEZOUTEN BOTER", "Zuivel")
+        val negated = assertMatched(
+            RecipeGroceryMatcher.match("boter (niet gezouten)", listOf(unsalted))
+        )
+        assertEquals("TAN1", negated.groceryItem.technicalArticleNumber)
+
+        val negatedProduct = item("TAN2", "BOTER NIET GEZOUTEN", "Zuivel")
+        val opposite = assertMatched(
+            RecipeGroceryMatcher.match("ongezouten boter", listOf(negatedProduct))
+        )
+        assertEquals("TAN2", opposite.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `rejects confidently matching a truncated ingredient line`() {
+        val truncatedLine = IngredientLimits.sanitizeIngredientLines(
+            listOf("500g bloem " + "x".repeat(600) + " ongezouten")
+        ).single()
+
+        val result = assertManual(
+            RecipeGroceryMatcher.match(truncatedLine, listOf(item("TAN1", "BLOEM", "Droge voeding")))
+        )
+
+        assertEquals(ManualMatchReason.INGREDIENT_TOO_LONG, result.reason)
+    }
+
+    @Test
     fun `allows either qualifier when the ingredient lists both alternatives`() {
         val salted = item("TAN1", "GEZOUTEN BOTER", "Zuivel")
         val unsalted = item("TAN2", "ONGEZOUTEN BOTER", "Zuivel")

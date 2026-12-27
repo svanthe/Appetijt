@@ -142,7 +142,8 @@ class MainActivity : ComponentActivity() {
                     grocerySyncRepository = grocerySyncRepository,
                     groceryIngestionService = groceryIngestionService,
                     authManager = authManager,
-                    recipeGroceryMatcherRepository = recipeGroceryMatcherRepository
+                    recipeGroceryMatcherRepository = recipeGroceryMatcherRepository,
+                    pendingShareStore = SharedPreferencesPendingShareStore(applicationContext)
                 ) as T
             }
         })[MainViewModel::class.java]

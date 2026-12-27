@@ -63,11 +63,11 @@ class RecipeIngredientConverters {
             null
         }
 
-    private companion object {
+    internal companion object {
         // Gson escapes characters such as apostrophes as \\uXXXX (6 chars), plus
         // quotes/commas per array entry. Derive the ceiling from the input bounds
         // so every bounded writer output round-trips through the reader.
-        val MAX_SERIALIZED_INGREDIENTS_LENGTH =
+        internal val MAX_SERIALIZED_INGREDIENTS_LENGTH =
             IngredientLimits.MAX_BATCH_SIZE * (IngredientLimits.MAX_RECIPE_LINE_LENGTH * 6 + 4) + 2
     }
 }

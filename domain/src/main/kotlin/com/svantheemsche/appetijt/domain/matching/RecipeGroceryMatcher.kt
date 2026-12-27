@@ -53,7 +53,9 @@ object RecipeGroceryMatcher {
         catalog: List<GroceryItem>,
         technicalArticleNumber: String? = null
     ): IngredientMatchResult {
-        if (rawIngredient.length > MAX_RECIPE_LINE_LENGTH) {
+        if (rawIngredient.length > MAX_RECIPE_LINE_LENGTH ||
+            IngredientLimits.isTruncatedLine(rawIngredient)
+        ) {
             return ingredientTooLong(rawIngredient)
         }
         val trimmedTan = technicalArticleNumber?.trim()?.takeIf { it.isNotEmpty() }
@@ -135,14 +137,18 @@ object RecipeGroceryMatcher {
                 }
             )
         }
-        val qualifierTokens = IngredientText.stripMeasurementTokens(
-            normalizedIngredient.qualifiers
-                .flatMap { qualifier -> IngredientText.tokenize(qualifier) }
+        val qualifierTokens = resolveNegatedQualifiers(
+            IngredientText.stripMeasurementTokens(
+                normalizedIngredient.qualifiers
+                    .flatMap { qualifier -> IngredientText.tokenize(qualifier) }
+            )
         )
 
         val scored = catalog.mapNotNull { item ->
-            val productTokens = IngredientText.stripMeasurementTokens(
-                IngredientText.tokenize(item.nameShort)
+            val productTokens = resolveNegatedQualifiers(
+                IngredientText.stripMeasurementTokens(
+                    IngredientText.tokenize(item.nameShort)
+                )
             )
             val score = score(itemTokens, qualifierTokens, productTokens)
             if (score > 0.0) {
@@ -266,6 +272,35 @@ object RecipeGroceryMatcher {
             }
         }
         return best
+    }
+
+    private val NEGATED_OPPOSITES: Map<String, String> = mapOf(
+        "gezouten" to "ongezouten",
+        "ongezouten" to "gezouten",
+        "gezoet" to "ongezoet",
+        "ongezoet" to "gezoet",
+        "gezuurd" to "ongezuurd",
+        "ongezuurd" to "gezuurd"
+    )
+
+    private fun resolveNegatedQualifiers(tokens: List<String>): List<String> {
+        val result = ArrayList<String>(tokens.size)
+        var index = 0
+        while (index < tokens.size) {
+            val token = tokens[index]
+            if (token == "niet" || token == "geen" || token == "zonder") {
+                val next = tokens.getOrNull(index + 1)
+                val negated = next?.let(NEGATED_OPPOSITES::get)
+                if (negated != null) {
+                    result += negated
+                    index += 2
+                    continue
+                }
+            }
+            result += token
+            index++
+        }
+        return result
     }
 
     private fun hasContradictoryQualifier(

@@ -183,6 +183,17 @@ class RecipeGroceryMatcherRepositoryImplTest {
         assertEquals("SKU1", stored?.skuId)
         val tabbed = groceryItemDao.getGroceryItemByTechnicalArticleNumberIgnoreCase("654321")
         assertEquals("SKU2", tabbed?.skuId)
+
+        val nonAsciiSku = "é".repeat(65)
+        groceryItemDao.insertGroceryItems(
+            listOf(entity(nonAsciiSku, "TAN3", "EIEREN", "Zuivel"))
+        )
+        val byTan = groceryItemDao.getGroceryItemByTechnicalArticleNumberIgnoreCase("TAN3")
+        assertEquals(nonAsciiSku, byTan?.skuId)
+        assertTrue(
+            groceryItemDao.getGroceryItemsForMatching(GroceryCatalogLimits.MAX_ITEMS)
+                .any { it.skuId == nonAsciiSku }
+        )
     }
 
     @Test

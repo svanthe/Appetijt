@@ -67,7 +67,8 @@ class MainViewModel(
     private var grocerySyncRepository: GrocerySyncRepository? = null,
     private var groceryIngestionService: GroceryIngestionService? = null,
     private var authManager: GroceryAuthManager? = null,
-    private var recipeGroceryMatcherRepository: RecipeGroceryMatcherRepository? = null
+    private var recipeGroceryMatcherRepository: RecipeGroceryMatcherRepository? = null,
+    private val pendingShareStore: PendingShareStore = PendingShareStore.None
 ) : ViewModel() {
 
     // Callback to be invoked after successful database import
@@ -97,18 +98,21 @@ class MainViewModel(
     private var catalogRefreshGeneration: Long = 0L
     private val pendingSharedRecipes = ArrayDeque<PendingSharedRecipe>()
 
-    private data class PendingSharedRecipe(
-        val sharedText: String,
-        val title: String?,
-        val date: LocalDate
-    )
 
     init {
+        pendingSharedRecipes.addAll(
+            pendingShareStore.load()
+                .filter { it.isWithinPendingShareBounds() }
+                .take(MAX_PENDING_SHARED_RECIPES)
+        )
         val weekDates = (0 until 7).map { displayedWeekStart.plusDays(it.toLong()) }
         _state.update { it.copy(weekDates = weekDates) }
         selectDay(displayedWeekStart)
         loadLibrary()
         viewModelScope.launch { refreshCatalogConnectionNow() }
+        if (pendingSharedRecipes.isNotEmpty()) {
+            flushPendingSharedRecipes()
+        }
     }
 
     fun shiftWeeks(weeks: Long) {
@@ -150,7 +154,15 @@ class MainViewModel(
 
     fun saveSharedRecipe(sharedText: String, title: String?, date: LocalDate) {
         if (isDatabaseImporting || replayPendingAfterImport) {
-            pendingSharedRecipes.addLast(PendingSharedRecipe(sharedText, title, date))
+            val pending = PendingSharedRecipe(sharedText, title, date)
+            if (!pending.isWithinPendingShareBounds() ||
+                pendingSharedRecipes.size >= MAX_PENDING_SHARED_RECIPES
+            ) {
+                _state.update { it.withSnackbar("Too many recipes are waiting to be saved") }
+                return
+            }
+            pendingSharedRecipes.addLast(pending)
+            persistPendingSharedRecipes()
             _state.update { it.withSnackbar("Recipe will be saved after database import") }
             return
         }
@@ -337,6 +349,14 @@ class MainViewModel(
         return true
     }
 
+    private fun PendingSharedRecipe.isWithinPendingShareBounds(): Boolean =
+        sharedText.length <= MAX_PENDING_SHARE_TEXT_LENGTH &&
+            (title?.length ?: 0) <= MAX_PENDING_SHARE_TITLE_LENGTH
+
+    private fun persistPendingSharedRecipes() {
+        pendingShareStore.save(pendingSharedRecipes.toList())
+    }
+
     private fun flushPendingSharedRecipes() {
         if (isDatabaseImporting || pendingSharedRecipes.isEmpty()) return
         if (pendingSharedReplayJob?.isActive == true) return
@@ -361,6 +381,7 @@ class MainViewModel(
                     // so the import outcome cannot discard it before it is reported.
                     if (!isDatabaseImporting || result is WorkResult.Success) {
                         pendingSharedRecipes.removeFirst()
+                        persistPendingSharedRecipes()
                     }
                     when (result) {
                         is WorkResult.Success -> lastSuccessDate = request.date
@@ -447,6 +468,7 @@ class MainViewModel(
                 interruptedReplayDuringImport?.let { interrupted ->
                     if (pendingSharedRecipes.none { it === interrupted }) {
                         pendingSharedRecipes.addFirst(interrupted)
+                        persistPendingSharedRecipes()
                     }
                 }
                 interruptedReplayDuringImport = null
@@ -791,5 +813,11 @@ class MainViewModel(
                 delay(2000)
             }
         }
+    }
+
+    private companion object {
+        const val MAX_PENDING_SHARED_RECIPES = 16
+        const val MAX_PENDING_SHARE_TEXT_LENGTH = 4096
+        const val MAX_PENDING_SHARE_TITLE_LENGTH = 256
     }
 }

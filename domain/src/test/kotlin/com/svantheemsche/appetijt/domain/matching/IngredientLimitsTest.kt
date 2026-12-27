@@ -40,10 +40,12 @@ class IngredientLimitsTest {
 
         assertEquals(1, result.size)
         assertEquals(IngredientLimits.MAX_RECIPE_LINE_LENGTH, result.single().length)
+        assertTrue(IngredientLimits.isTruncatedLine(result.single()))
 
         val emoji = "b".repeat(IngredientLimits.MAX_RECIPE_LINE_LENGTH - 1) + "\uD83D\uDE00"
         val truncatedEmoji = IngredientLimits.sanitizeIngredientLines(listOf(emoji)).single()
-        assertEquals(IngredientLimits.MAX_RECIPE_LINE_LENGTH - 1, truncatedEmoji.length)
+        assertEquals(IngredientLimits.MAX_RECIPE_LINE_LENGTH, truncatedEmoji.length)
+        assertTrue(IngredientLimits.isTruncatedLine(truncatedEmoji))
         assertTrue(truncatedEmoji.all { !it.isSurrogate() })
     }
 

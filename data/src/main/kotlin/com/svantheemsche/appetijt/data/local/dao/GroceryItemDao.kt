@@ -44,8 +44,8 @@ interface GroceryItemDao {
             "substr(providerProductId, 1, 128) AS providerProductId, " +
             "substr(rawCategoryPath, 1, 512) AS rawCategoryPath " +
             "FROM grocery_items " +
-            "WHERE LENGTH(CAST(skuId AS BLOB)) <= 128 " +
-            "AND LENGTH(CAST(technicalArticleNumber AS BLOB)) <= 128 " +
+            "WHERE LENGTH(CAST(skuId AS BLOB)) <= 384 " +
+            "AND LENGTH(CAST(technicalArticleNumber AS BLOB)) <= 384 " +
             "AND TRIM(technicalArticleNumber, ' ' || CHAR(9) || CHAR(10) || CHAR(11) || " +
             "CHAR(12) || CHAR(13)) = :technicalArticleNumber COLLATE NOCASE " +
             "ORDER BY skuId ASC, nameShort ASC LIMIT 1"
@@ -70,8 +70,8 @@ interface GroceryItemDao {
             "substr(providerProductId, 1, 128) AS providerProductId, " +
             "substr(rawCategoryPath, 1, 512) AS rawCategoryPath " +
             "FROM grocery_items " +
-            "WHERE LENGTH(CAST(skuId AS BLOB)) <= 128 " +
-            "AND LENGTH(CAST(technicalArticleNumber AS BLOB)) <= 128 " +
+            "WHERE LENGTH(CAST(skuId AS BLOB)) <= 384 " +
+            "AND LENGTH(CAST(technicalArticleNumber AS BLOB)) <= 384 " +
             "ORDER BY skuId ASC LIMIT :limit"
     )
     suspend fun getGroceryItemsForMatching(limit: Int): List<GroceryItemEntity>
