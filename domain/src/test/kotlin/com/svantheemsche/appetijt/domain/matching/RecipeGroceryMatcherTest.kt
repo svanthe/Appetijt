@@ -212,6 +212,27 @@ class RecipeGroceryMatcherTest {
     }
 
     @Test
+    fun `allows fresh or dried herb forms when both alternatives are listed`() {
+        val freshOnly = listOf(item("TAN1", "VERSE BASILICUM", "Groenten en fruit"))
+        val driedOnly = listOf(item("TAN2", "GEDROOGDE BASILICUM", "Droge voeding"))
+
+        val freshResult = assertMatched(
+            RecipeGroceryMatcher.match("basilicum (vers of gedroogd)", freshOnly)
+        )
+        assertEquals("TAN1", freshResult.groceryItem.technicalArticleNumber)
+
+        val driedResult = assertMatched(
+            RecipeGroceryMatcher.match("basilicum (vers of gedroogd)", driedOnly)
+        )
+        assertEquals("TAN2", driedResult.groceryItem.technicalArticleNumber)
+
+        val strictDried = assertManual(
+            RecipeGroceryMatcher.match("gedroogde basilicum", freshOnly)
+        )
+        assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, strictDried.reason)
+    }
+
+    @Test
     fun `matches Dutch plural pears against a singular catalog name`() {
         val catalog = listOf(item("TAN1", "PEER", "Groenten en fruit"))
 

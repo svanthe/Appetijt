@@ -171,6 +171,17 @@ class RecipeGroceryMatcherRepositoryImplTest {
     }
 
     @Test
+    fun `fallback TAN lookup trims stored values and stays case-insensitive`() = runBlocking {
+        groceryItemDao.insertGroceryItems(
+            listOf(entity("SKU1", " 123456 ", "BLOEM", "Droge voeding"))
+        )
+
+        val stored = groceryItemDao.getGroceryItemByTechnicalArticleNumberIgnoreCase("123456")
+
+        assertEquals("SKU1", stored?.skuId)
+    }
+
+    @Test
     fun `rejects batches larger than configured maximum`() = runBlocking {
         val batch = List(RecipeGroceryMatcher.MAX_BATCH_SIZE + 1) { "500g bloem" }
 

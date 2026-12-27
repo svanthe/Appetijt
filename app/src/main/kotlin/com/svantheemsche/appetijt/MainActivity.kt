@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.room.withTransaction
 import androidx.lifecycle.lifecycleScope
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
@@ -273,7 +274,8 @@ class MainActivity : ComponentActivity() {
                 recipeDao = database.recipeDao(),
                 mealEntryDao = database.mealEntryDao(),
                 scraper = createRecipeScraper(),
-                extractor = SharedTextUrlExtractor()
+                extractor = SharedTextUrlExtractor(),
+                transactionRunner = { block -> database.withTransaction { block() } }
             )
         }
         if (!::authManager.isInitialized) {
@@ -309,7 +311,8 @@ class MainActivity : ComponentActivity() {
             recipeDao = database.recipeDao(),
             mealEntryDao = database.mealEntryDao(),
             scraper = RecipeScraper(),
-            extractor = SharedTextUrlExtractor()
+            extractor = SharedTextUrlExtractor(),
+            transactionRunner = { block -> database.withTransaction { block() } }
         )
         grocerySyncRepository = GrocerySyncRepositoryImpl(
             groceryItemDao = database.groceryItemDao(),

@@ -90,6 +90,7 @@ class MainViewModel(
     private var replayPendingAfterImport = false
     private var inFlightSharedReplay: PendingSharedRecipe? = null
     private var interruptedReplayDuringImport: PendingSharedRecipe? = null
+    private var queuedReplayFailureMessage: String? = null
     private var ingredientMatchGeneration: Long = 0L
     private var isDisconnectingCatalog: Boolean = false
     private var isDatabaseImporting: Boolean = false
@@ -263,7 +264,12 @@ class MainViewModel(
             try {
                 val resolvedIngredients = if (needsStoredIngredients) {
                     // Reload the complete stored row; metadata rows omit ingredients.
-                    mealPlanRepository.getRecipeById(recipe.id)?.ingredients.orEmpty()
+                    mealPlanRepository.getRecipeById(recipe.id)
+                        ?.takeIf { stored ->
+                            stored.url == recipe.url && stored.title == recipe.title
+                        }
+                        ?.ingredients
+                        .orEmpty()
                 } else {
                     recipe.ingredients
                 }
@@ -336,43 +342,51 @@ class MainViewModel(
         if (pendingSharedReplayJob?.isActive == true) return
         pendingSharedReplayJob = viewModelScope.launch {
             _state.update { it.copy(isLoading = true) }
-            var failedMessage: String? = null
             var lastSuccessDate: LocalDate? = null
-            while (!isDatabaseImporting && pendingSharedRecipes.isNotEmpty()) {
-                currentCoroutineContext().ensureActive()
-                val request = pendingSharedRecipes.first()
-                inFlightSharedReplay = request
-                val result = try {
-                    mealPlanRepository.addRecipeFromSharedText(
-                        request.sharedText,
-                        request.title,
-                        request.date
-                    )
-                } finally {
-                    inFlightSharedReplay = null
-                }
-                // Keep a failed request queued when an import interrupted replay,
-                // so the import outcome cannot discard it before it is reported.
-                if (!isDatabaseImporting || result is WorkResult.Success) {
-                    pendingSharedRecipes.removeFirst()
-                }
-                when (result) {
-                    is WorkResult.Success -> lastSuccessDate = request.date
-                    is WorkResult.Failure -> {
-                        Timber.e(result.cause, "Failed to save queued recipe: ${result.message}")
-                        if (failedMessage == null) failedMessage = result.message
+            try {
+                while (!isDatabaseImporting && pendingSharedRecipes.isNotEmpty()) {
+                    currentCoroutineContext().ensureActive()
+                    val request = pendingSharedRecipes.first()
+                    inFlightSharedReplay = request
+                    val result = try {
+                        mealPlanRepository.addRecipeFromSharedText(
+                            request.sharedText,
+                            request.title,
+                            request.date
+                        )
+                    } finally {
+                        inFlightSharedReplay = null
+                    }
+                    // Keep a failed request queued when an import interrupted replay,
+                    // so the import outcome cannot discard it before it is reported.
+                    if (!isDatabaseImporting || result is WorkResult.Success) {
+                        pendingSharedRecipes.removeFirst()
+                    }
+                    when (result) {
+                        is WorkResult.Success -> lastSuccessDate = request.date
+                        is WorkResult.Failure -> {
+                            Timber.e(result.cause, "Failed to save queued recipe: ${result.message}")
+                            if (queuedReplayFailureMessage == null) {
+                                queuedReplayFailureMessage = result.message
+                            }
+                        }
                     }
                 }
-            }
-            if (isDatabaseImporting) return@launch
-            val successDate = lastSuccessDate
-            if (successDate != null) {
-                selectDay(successDate)
-            }
-            if (failedMessage != null) {
-                _state.update { it.copy(isLoading = false, errorMessage = failedMessage) }
-            } else if (successDate == null) {
-                _state.update { it.copy(isLoading = false) }
+                if (isDatabaseImporting) return@launch
+                val successDate = lastSuccessDate
+                if (successDate != null) {
+                    selectDay(successDate)
+                }
+            } finally {
+                val failure = queuedReplayFailureMessage
+                if (failure != null) {
+                    if (!isDatabaseImporting) {
+                        queuedReplayFailureMessage = null
+                    }
+                    _state.update { it.copy(isLoading = false, errorMessage = failure) }
+                } else if (!isDatabaseImporting && lastSuccessDate == null) {
+                    _state.update { it.copy(isLoading = false) }
+                }
             }
         }
     }
@@ -413,7 +427,14 @@ class MainViewModel(
                     replayPendingAfterImport = false
                     interruptedReplayDuringImport = null
                     restartDatabaseObservers()
-                    _state.update { it.copy(isLoading = false, errorMessage = "Failed to import database") }
+                    val previousReplayFailure = queuedReplayFailureMessage
+                    queuedReplayFailureMessage = null
+                    val message = if (previousReplayFailure != null) {
+                        "Failed to import database; $previousReplayFailure"
+                    } else {
+                        "Failed to import database"
+                    }
+                    _state.update { it.copy(isLoading = false, errorMessage = message) }
                     flushPendingSharedRecipes()
                     return@async false
                 }
@@ -442,6 +463,10 @@ class MainViewModel(
                     replayPendingAfterImport = false
                     restartDatabaseObservers()
                     flushPendingSharedRecipes()
+                }
+                queuedReplayFailureMessage?.let { failure ->
+                    queuedReplayFailureMessage = null
+                    _state.update { it.copy(errorMessage = failure) }
                 }
                 true
             } catch (e: CancellationException) {
@@ -720,6 +745,8 @@ class MainViewModel(
         this.getLibraryRecipesUseCase = com.svantheemsche.appetijt.domain.usecase.GetLibraryRecipesUseCase(repository)
         this.addSharedRecipeUseCase = AddSharedRecipeUseCase(repository)
         this.addLibraryRecipeToDateUseCase = com.svantheemsche.appetijt.domain.usecase.AddLibraryRecipeToDateUseCase(repository)
+        // Drop stale listings before the new repository's collectors emit.
+        _state.update { it.copy(libraryRecipes = emptyList()) }
         // Restart the selected day collector to use the new repository
         val selectedDate = _state.value.selectedDate
         selectDay(selectedDate)

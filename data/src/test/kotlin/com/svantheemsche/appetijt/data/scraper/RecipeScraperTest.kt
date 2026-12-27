@@ -455,6 +455,39 @@ class RecipeScraperTest {
     }
 
     @Test
+    fun `parseDocument resolves relative canonical links against the html base element`() {
+        val html = """
+            <html>
+            <head>
+              <base href="https://example.com/recipes/">
+              <link rel="canonical" href="pasta">
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/view/pasta",
+                    "recipeIngredient": ["wrong recipe"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/recipes/pasta",
+                    "recipeIngredient": ["right recipe"]
+                  }
+                ]
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(
+            "https://example.com/view/42",
+            Jsoup.parse(html, "https://example.com/view/42")
+        )
+
+        assertEquals(listOf("right recipe"), result.ingredients)
+    }
+
+    @Test
     fun `parseDocument matches recipe url while ignoring tracking query parameters`() {
         val html = """
             <html>

@@ -297,6 +297,7 @@ class DatabaseExporter(
                             }
                         }
                     }
+                    normalizeImportedIngredients(tempDbFile)
                     if (needsLegacyMigration) {
                         preflightLegacyMigration(tempDbFile)
                     }
@@ -450,6 +451,55 @@ class DatabaseExporter(
         val unique: Boolean,
         val columns: List<String>
     )
+
+    /**
+     * Rewrites accepted noncanonical ingredient arrays (for example `[""]`) to the
+     * converter's sanitized representation so availability checks agree with decode.
+     */
+    private fun normalizeImportedIngredients(tempDbFile: File) {
+        SQLiteDatabase.openDatabase(
+            tempDbFile.path,
+            null,
+            SQLiteDatabase.OPEN_READWRITE
+        ).use { db ->
+            val hasIngredients = db.rawQuery("PRAGMA table_info(recipes)", emptyArray<String>()).use { cursor ->
+                var found = false
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(1) == "ingredients") {
+                        found = true
+                        break
+                    }
+                }
+                found
+            }
+            if (!hasIngredients) return
+            val converter = RecipeIngredientConverters()
+            val updates = mutableListOf<Pair<Long, String>>()
+            db.rawQuery("SELECT id, ingredients FROM recipes", emptyArray<String>()).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(0)
+                    val raw = if (cursor.isNull(1)) null else cursor.getString(1)
+                    val normalized = converter.toIngredients(converter.fromIngredients(raw))
+                    if (normalized != raw) {
+                        updates += id to normalized
+                    }
+                }
+            }
+            if (updates.isEmpty()) return
+            db.beginTransaction()
+            try {
+                for ((id, value) in updates) {
+                    db.execSQL(
+                        "UPDATE recipes SET ingredients = ? WHERE id = ?",
+                        arrayOf(value, id)
+                    )
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        }
+    }
 
     private fun validateRecipeSchema(db: SQLiteDatabase) {
         validateTableColumns(

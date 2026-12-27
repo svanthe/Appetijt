@@ -38,7 +38,7 @@ class MealPlanRepositoryImplTest {
 
     private val repository = MealPlanRepositoryImpl(
         recipeDao, mealEntryDao, scraper, extractor
-    )
+    ) { block -> block() }
 
     @Test
     fun `addRecipeFromSharedText returns success when everything succeeds`() = runBlocking {
@@ -176,7 +176,7 @@ class MealPlanRepositoryImplTest {
                 database.mealEntryDao(),
                 scraper,
                 extractor
-            )
+            ) { block -> block() }
             val id = database.recipeDao().insertRecipe(
                 RecipeEntity(
                     url = "u",

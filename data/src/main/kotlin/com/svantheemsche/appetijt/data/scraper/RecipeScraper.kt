@@ -262,10 +262,14 @@ class RecipeScraper(
             }
             collectRecipeObjects(parsed, 0, recipes)
         }
-        val canonicalUrl = doc.select("link[rel=canonical]").attr("href")
-            .trim()
-            .takeIf { it.isNotEmpty() }
-            ?.let { href -> resolveUrl(href, documentUrl)?.toString() }
+        val canonicalLink = doc.selectFirst("link[rel=canonical]")
+        val canonicalUrl = canonicalLink?.attr("href")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { href ->
+                canonicalLink.absUrl("href").trim().takeIf { it.isNotEmpty() }
+                    ?: resolveUrl(href, documentUrl)?.toString()
+            }
         val primaryUrls = listOfNotNull(documentUrl, canonicalUrl)
             .filter { it.isNotEmpty() }
             .distinct()

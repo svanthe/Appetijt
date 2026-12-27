@@ -79,6 +79,12 @@ class IngredientCategoryMapperTest {
     }
 
     @Test
+    fun `keeps either category when fresh and dried herbs are both allowed`() {
+        assertNull(categoryOf("basilicum (vers of gedroogd)"))
+        assertEquals("Droge voeding", categoryOf("gedroogde basilicum"))
+    }
+
+    @Test
     fun `does not let a dried herb override a non-herb base ingredient`() {
         assertEquals("Groenten en fruit", categoryOf("1 kg aardappelen met gedroogde rozemarijn"))
         assertEquals("Groenten en fruit", categoryOf("1 tomaat met gedroogde basilicum"))

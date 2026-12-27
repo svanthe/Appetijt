@@ -37,7 +37,15 @@ interface GroceryItemDao {
     suspend fun getGroceryItemByTechnicalArticleNumber(technicalArticleNumber: String): GroceryItemEntity?
 
     @Query(
-        "SELECT * FROM grocery_items WHERE technicalArticleNumber = :technicalArticleNumber COLLATE NOCASE " +
+        "SELECT substr(skuId, 1, 128) AS skuId, " +
+            "substr(technicalArticleNumber, 1, 128) AS technicalArticleNumber, " +
+            "substr(nameShort, 1, 512) AS nameShort, " +
+            "substr(mainCategory, 1, 128) AS mainCategory, " +
+            "substr(unitOfMeasure, 1, 128) AS unitOfMeasure, standardUnitSize, " +
+            "substr(providerProductId, 1, 128) AS providerProductId, " +
+            "substr(rawCategoryPath, 1, 512) AS rawCategoryPath " +
+            "FROM grocery_items " +
+            "WHERE TRIM(technicalArticleNumber) = :technicalArticleNumber COLLATE NOCASE " +
             "ORDER BY skuId ASC, nameShort ASC LIMIT 1"
     )
     suspend fun getGroceryItemByTechnicalArticleNumberIgnoreCase(
@@ -50,7 +58,18 @@ interface GroceryItemDao {
     @Query("SELECT * FROM grocery_items")
     suspend fun getAllGroceryItemsList(): List<GroceryItemEntity>
 
-    @Query("SELECT * FROM grocery_items ORDER BY skuId ASC LIMIT :limit")
+    // Bounded column projection keeps restored/legacy oversized text values from
+    // being materialized on the Match path before the repository can truncate them.
+    @Query(
+        "SELECT substr(skuId, 1, 128) AS skuId, " +
+            "substr(technicalArticleNumber, 1, 128) AS technicalArticleNumber, " +
+            "substr(nameShort, 1, 512) AS nameShort, " +
+            "substr(mainCategory, 1, 128) AS mainCategory, " +
+            "substr(unitOfMeasure, 1, 128) AS unitOfMeasure, standardUnitSize, " +
+            "substr(providerProductId, 1, 128) AS providerProductId, " +
+            "substr(rawCategoryPath, 1, 512) AS rawCategoryPath " +
+            "FROM grocery_items ORDER BY skuId ASC LIMIT :limit"
+    )
     suspend fun getGroceryItemsForMatching(limit: Int): List<GroceryItemEntity>
 
     @Query("SELECT COUNT(*) FROM grocery_items")

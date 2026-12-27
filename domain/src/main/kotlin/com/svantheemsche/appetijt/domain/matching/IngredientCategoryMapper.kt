@@ -173,6 +173,7 @@ internal object IngredientCategoryMapper {
     )
 
     private val DRIED_QUALIFIERS: Set<String> = setOf("gedroogd", "gedroogde")
+    private val FRESH_HERB_QUALIFIERS: Set<String> = setOf("vers", "verse")
 
     private val DRIED_HERB_WORDS: Set<String> = setOf(
         "basilicum", "peterselie", "bieslook", "koriander", "munt", "tijm",
@@ -282,7 +283,13 @@ internal object IngredientCategoryMapper {
         val isHerbOnly = hasHerbToken && herbItemTokens.all { token ->
             isDriedHerbToken(token) || isHerbPlantPart(token)
         }
-        val driedHerbOverride = qualifierTokens.any { token -> token in DRIED_QUALIFIERS } && isHerbOnly
+        val allowsFresh = qualifierTokens.any { token -> token in FRESH_HERB_QUALIFIERS }
+        val allowsDried = qualifierTokens.any { token -> token in DRIED_QUALIFIERS }
+        if (isHerbOnly && allowsFresh && allowsDried) {
+            // Both forms are acceptable; leave the category unfiltered so either can match.
+            return null
+        }
+        val driedHerbOverride = allowsDried && !allowsFresh && isHerbOnly
         if (
             driedHerbOverride &&
             (bestCategory == null || bestCategory == "Groenten en fruit" || bestCategory == "Droge voeding")

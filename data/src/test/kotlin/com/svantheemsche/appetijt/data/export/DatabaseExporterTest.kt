@@ -1263,6 +1263,56 @@ class DatabaseExporterTest {
     @Test
     @Config(sdk = [29, 33])
     @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `importFromUri normalizes accepted empty ingredient entries`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        AppetijtDatabase.clearInstance()
+        context.deleteDatabase("appetijt_database")
+        val inputFile = File(testDbDir, "empty_ingredient_entries.db")
+        inputFile.delete()
+        val sourceRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "empty-entries-source.db")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            sourceRoom.openHelper.writableDatabase.execSQL(
+                "INSERT INTO recipes (id, url, title, ingredients) VALUES (1, 'https://example.com', 'Empty', ?)",
+                arrayOf("[\"\", \" \"]")
+            )
+            sourceRoom.openHelper.writableDatabase.execSQL(
+                "VACUUM INTO ?",
+                arrayOf(inputFile.absolutePath)
+            )
+        } finally {
+            sourceRoom.close()
+        }
+        val currentRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "appetijt_database")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            assertThat(DatabaseExporter(currentRoom, context).importFromUri(Uri.fromFile(inputFile))).isTrue()
+        } finally {
+            currentRoom.close()
+            AppetijtDatabase.clearInstance()
+            context.deleteDatabase("empty-entries-source.db")
+        }
+        AppetijtDatabase.clearInstance()
+        val restored = AppetijtDatabase.getDatabase(context)
+        try {
+            restored.openHelper.writableDatabase.query(
+                "SELECT ingredients FROM recipes WHERE id = 1"
+            ).use { cursor ->
+                assertThat(cursor.moveToFirst()).isTrue()
+                assertThat(cursor.getString(0)).isEqualTo("[]")
+            }
+        } finally {
+            AppetijtDatabase.clearInstance()
+            context.deleteDatabase("appetijt_database")
+            inputFile.delete()
+        }
+    }
+
+    @Test
+    @Config(sdk = [29, 33])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
     fun `importFromUri rejects v4 database with nullable ingredients column`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         AppetijtDatabase.clearInstance()
