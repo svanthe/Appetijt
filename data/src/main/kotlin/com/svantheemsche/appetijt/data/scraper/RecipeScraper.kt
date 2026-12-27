@@ -500,6 +500,7 @@ class RecipeScraper(
     private fun normalizedQuery(uri: URI): String {
         val query = uri.rawQuery ?: return ""
         return query.split('&')
+            .map { normalizeUnreservedEscapes(it) }
             .filter { part ->
                 val name = part.substringBefore('=').lowercase()
                 name.isNotEmpty() &&
@@ -507,6 +508,31 @@ class RecipeScraper(
                     TRACKING_QUERY_PREFIXES.none { prefix -> name.startsWith(prefix) }
             }
             .joinToString("&")
+    }
+
+    private fun normalizeUnreservedEscapes(raw: String): String {
+        val builder = StringBuilder(raw.length)
+        var index = 0
+        while (index < raw.length) {
+            val char = raw[index]
+            if (char == '%' && index + 2 < raw.length &&
+                raw[index + 1].isHexDigit() && raw[index + 2].isHexDigit()
+            ) {
+                val decoded = (hexValue(raw[index + 1]) shl 4) or hexValue(raw[index + 2])
+                if (decoded.isUnreservedAscii()) {
+                    builder.append(decoded.toChar())
+                } else {
+                    builder.append('%')
+                    builder.append(raw[index + 1].uppercaseChar())
+                    builder.append(raw[index + 2].uppercaseChar())
+                }
+                index += 3
+            } else {
+                builder.append(char)
+                index++
+            }
+        }
+        return builder.toString()
     }
 
     private fun resolveUrl(rawUrl: String, baseUrl: String): URI? =

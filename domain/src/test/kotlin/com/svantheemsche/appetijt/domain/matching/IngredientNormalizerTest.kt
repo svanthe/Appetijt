@@ -21,6 +21,7 @@ package com.svantheemsche.appetijt.domain.matching
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IngredientNormalizerTest {
@@ -184,6 +185,16 @@ class IngredientNormalizerTest {
 
         assertEquals("volkoren", qualifierOnlyItem.item)
         assertEquals(listOf("biologisch"), qualifierOnlyItem.qualifiers)
+    }
+
+    @Test
+    fun `keeps negation tokens alongside parenthetical qualifiers`() {
+        val negated = IngredientNormalizer.normalize("tijm (niet gedroogd, optioneel)")!!
+        assertTrue(negated.qualifiers.contains("niet"))
+        assertTrue(negated.qualifiers.contains("gedroogd"))
+
+        val positive = IngredientNormalizer.normalize("tijm (gedroogd, optioneel)")!!
+        assertEquals(listOf("gedroogd"), positive.qualifiers)
     }
 
     @Test

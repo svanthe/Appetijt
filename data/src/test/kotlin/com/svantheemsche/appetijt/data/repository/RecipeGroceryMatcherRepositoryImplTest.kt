@@ -173,12 +173,16 @@ class RecipeGroceryMatcherRepositoryImplTest {
     @Test
     fun `fallback TAN lookup trims stored values and stays case-insensitive`() = runBlocking {
         groceryItemDao.insertGroceryItems(
-            listOf(entity("SKU1", " 123456 ", "BLOEM", "Droge voeding"))
+            listOf(
+                entity("SKU1", " 123456 ", "BLOEM", "Droge voeding"),
+                entity("SKU2", "\t654321\t", "SUIKER", "Droge voeding")
+            )
         )
 
         val stored = groceryItemDao.getGroceryItemByTechnicalArticleNumberIgnoreCase("123456")
-
         assertEquals("SKU1", stored?.skuId)
+        val tabbed = groceryItemDao.getGroceryItemByTechnicalArticleNumberIgnoreCase("654321")
+        assertEquals("SKU2", tabbed?.skuId)
     }
 
     @Test

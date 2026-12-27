@@ -699,6 +699,30 @@ class RecipeScraperTest {
     }
 
     @Test
+    fun `parseDocument decodes percent-encoded unreserved query characters`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": "https://example.com/recipe?id=%31",
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(
+            "https://example.com/recipe?id=1",
+            Jsoup.parse(html)
+        )
+
+        assertEquals(listOf("1 krop sla"), result.ingredients)
+    }
+
+    @Test
     fun `parseDocument keeps non-tracking query parameters significant`() {
         val html = """
             <html>

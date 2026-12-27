@@ -106,6 +106,8 @@ object IngredientNormalizer {
         }
         .sortedByDescending { (alias, _) -> alias.length }
 
+    private val NEGATION_WORDS = setOf("niet", "geen", "zonder")
+
     private val QUALIFIERS = setOf(
         "volkoren", "tarwe", "spelt", "rogge",
         "wit", "witte", "bruin", "bruine", "rood", "rode", "groen", "groene", "geel", "gele",
@@ -222,7 +224,15 @@ object IngredientNormalizer {
                 val containsNote = tokens.any { token -> token in PARENTHETICAL_NOTE_TOKENS }
                 when {
                     tokens.isEmpty() -> emptyList()
-                    content.any(Char::isDigit) || containsNote -> tokens.filter { token -> token in QUALIFIERS }
+                    content.any(Char::isDigit) || containsNote -> buildList {
+                        for ((index, token) in tokens.withIndex()) {
+                            if (token in QUALIFIERS) {
+                                val previous = tokens.getOrNull(index - 1)
+                                if (previous != null && previous in NEGATION_WORDS) add(previous)
+                                add(token)
+                            }
+                        }
+                    }
                     else -> tokens
                 }
             }

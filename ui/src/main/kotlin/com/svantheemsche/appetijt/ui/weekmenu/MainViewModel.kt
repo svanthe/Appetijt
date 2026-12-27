@@ -149,7 +149,7 @@ class MainViewModel(
     }
 
     fun saveSharedRecipe(sharedText: String, title: String?, date: LocalDate) {
-        if (isDatabaseImporting) {
+        if (isDatabaseImporting || replayPendingAfterImport) {
             pendingSharedRecipes.addLast(PendingSharedRecipe(sharedText, title, date))
             _state.update { it.withSnackbar("Recipe will be saved after database import") }
             return
@@ -456,11 +456,10 @@ class MainViewModel(
                 isDatabaseImporting = false
                 val callback = onImportSuccess
                 if (callback != null) {
-                    replayPendingAfterImport = pendingSharedRecipes.isNotEmpty()
+                    // Queue any shares arriving while replacement is pending; updateDependencies
+                    // clears this flag and replays them only after dependencies are swapped.
+                    replayPendingAfterImport = true
                     callback()
-                    if (pendingSharedRecipes.isEmpty()) {
-                        replayPendingAfterImport = false
-                    }
                 } else {
                     replayPendingAfterImport = false
                     restartDatabaseObservers()
