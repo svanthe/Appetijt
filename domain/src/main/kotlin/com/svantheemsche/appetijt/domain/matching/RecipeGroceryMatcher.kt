@@ -163,10 +163,11 @@ object RecipeGroceryMatcher {
                 .thenBy { it.item.technicalArticleNumber }
         )
 
-        val categoryHint = IngredientCategoryMapper.resolve(normalizedIngredient)
-        val eligible = if (categoryHint != null) {
+        val categoryHints = IngredientCategoryMapper.resolveCategories(normalizedIngredient)
+        val eligible = if (categoryHints != null) {
             scored.filter { candidate ->
-                candidate.item.mainCategory.trim().equals(categoryHint, ignoreCase = true)
+                val category = candidate.item.mainCategory.trim()
+                categoryHints.any { hint -> category.equals(hint, ignoreCase = true) }
             }
         } else {
             scored

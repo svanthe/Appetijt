@@ -30,6 +30,8 @@ import com.svantheemsche.appetijt.domain.model.ManualMatchReason
 import com.svantheemsche.appetijt.domain.repository.RecipeGroceryMatcherRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -77,10 +79,13 @@ class RecipeGroceryMatcherRepositoryImpl(
             val tanCandidates = rawIngredients
                 .filter { it.length <= RecipeGroceryMatcher.MAX_RECIPE_LINE_LENGTH }
                 .flatMap(::tanCandidates)
-            RecipeGroceryMatcher.matchAll(
-                rawIngredients = rawIngredients,
-                catalog = loadCatalog(tanCandidates)
-            )
+            val catalog = loadCatalog(tanCandidates)
+            val results = ArrayList<IngredientMatchResult>(rawIngredients.size)
+            for (line in rawIngredients) {
+                currentCoroutineContext().ensureActive()
+                results += RecipeGroceryMatcher.match(line, catalog)
+            }
+            results
         }
     }
 
@@ -148,7 +153,7 @@ class RecipeGroceryMatcherRepositoryImpl(
         rawCategoryPath = rawCategoryPath,
         // Both write and read truncation cap names at exactly this length, so a stored
         // maximum-length name is conservatively treated as potentially truncated.
-        nameWasTruncated = nameShort.length >= MAX_GROCERY_NAME_LENGTH
+        nameWasTruncated = nameShort.length >= MAX_GROCERY_NAME_LENGTH - 1
     )
 
     private companion object {

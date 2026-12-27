@@ -263,12 +263,18 @@ object IngredientNormalizer {
         val multipackMatch = MULTIPACK_PREFIX.find(current)
         if (multipackMatch != null) {
             val factor = multipackMatch.groupValues[1].replace(',', '.').toDoubleOrNull()
-            val inner = parseLeadingQuantity(
-                current.substring(multipackMatch.range.last + 1).trimStart()
-            )
+            val afterPrefix = current.substring(multipackMatch.range.last + 1).trimStart()
+            val inner = parseLeadingQuantity(afterPrefix)
             if (factor != null && factor.isFinite() && factor > 0.0 && inner != null) {
                 val total = factor * inner.quantity
                 if (total.isFinite()) return QuantityParse(total, inner.remainder)
+            }
+            val hasSeparatorAfterMultiplier = multipackMatch.value.lastOrNull()?.isWhitespace() == true
+            if (factor != null && factor.isFinite() && factor > 0.0 &&
+                hasSeparatorAfterMultiplier &&
+                afterPrefix.isNotEmpty() && afterPrefix.first().isLetter()
+            ) {
+                return QuantityParse(factor, afterPrefix)
             }
         }
 

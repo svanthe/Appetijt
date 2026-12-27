@@ -588,6 +588,30 @@ class RecipeScraperTest {
     }
 
     @Test
+    fun `parseDocument decodes percent-encoded unreserved path characters`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": "https://example.com/recipes/%73oup",
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(
+            "https://example.com/recipes/soup",
+            Jsoup.parse(html)
+        )
+
+        assertEquals(listOf("1 krop sla"), result.ingredients)
+    }
+
+    @Test
     fun `parseDocument keeps escaped path separators distinct after case normalization`() {
         val html = """
             <html>

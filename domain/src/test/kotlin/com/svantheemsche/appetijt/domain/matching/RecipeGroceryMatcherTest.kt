@@ -209,6 +209,10 @@ class RecipeGroceryMatcherTest {
         val pakBloemCatalog = listOf(item("TAN5", "2 PAK BLOEM", "Droge voeding", "SKU5"))
         val pakBloem = assertMatched(RecipeGroceryMatcher.match("2 pak bloem", pakBloemCatalog))
         assertEquals("SKU5", pakBloem.groceryItem.skuId)
+
+        val cucumberCatalog = listOf(item("TAN6", "KOMKOMMER", "Groenten en fruit", "SKU6"))
+        val cucumber = assertMatched(RecipeGroceryMatcher.match("2x komkommer", cucumberCatalog))
+        assertEquals("SKU6", cucumber.groceryItem.skuId)
     }
 
     @Test
@@ -230,6 +234,12 @@ class RecipeGroceryMatcherTest {
             RecipeGroceryMatcher.match("gedroogde basilicum", freshOnly)
         )
         assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, strictDried.reason)
+
+        val pestoOnly = listOf(item("TAN3", "BASILICUM PESTO", "Conserven"))
+        val pestoResult = assertManual(
+            RecipeGroceryMatcher.match("basilicum (vers of gedroogd)", pestoOnly)
+        )
+        assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, pestoResult.reason)
     }
 
     @Test

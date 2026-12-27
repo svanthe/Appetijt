@@ -446,9 +446,15 @@ class RecipeScraper(
                 char == '%' && index + 2 < rawPath.length &&
                     rawPath[index + 1].isHexDigit() &&
                     rawPath[index + 2].isHexDigit() -> {
-                    builder.append('%')
-                    builder.append(rawPath[index + 1].uppercaseChar())
-                    builder.append(rawPath[index + 2].uppercaseChar())
+                    val decoded = (hexValue(rawPath[index + 1]) shl 4) or
+                        hexValue(rawPath[index + 2])
+                    if (decoded.isUnreservedAscii()) {
+                        builder.append(decoded.toChar())
+                    } else {
+                        builder.append('%')
+                        builder.append(rawPath[index + 1].uppercaseChar())
+                        builder.append(rawPath[index + 2].uppercaseChar())
+                    }
                     index += 3
                 }
                 char.isAsciiPathCharacter() -> {
@@ -473,6 +479,16 @@ class RecipeScraper(
 
     private fun Char.isHexDigit(): Boolean =
         this in '0'..'9' || this in 'a'..'f' || this in 'A'..'F'
+
+    private fun hexValue(char: Char): Int = when (char) {
+        in '0'..'9' -> char - '0'
+        in 'a'..'f' -> char - 'a' + 10
+        else -> char - 'A' + 10
+    }
+
+    private fun Int.isUnreservedAscii(): Boolean =
+        this in 'a'.code..'z'.code || this in 'A'.code..'Z'.code || this in '0'.code..'9'.code ||
+            this == '-'.code || this == '.'.code || this == '_'.code || this == '~'.code
 
     private fun Char.isAsciiPathCharacter(): Boolean =
         this in 'a'..'z' || this in 'A'..'Z' || this in '0'..'9' ||

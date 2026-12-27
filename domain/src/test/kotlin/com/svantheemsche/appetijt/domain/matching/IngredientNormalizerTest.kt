@@ -255,6 +255,17 @@ class IngredientNormalizerTest {
     }
 
     @Test
+    fun `recognizes spaced count-only multipliers without consuming x-prefixed names`() {
+        val xylitol = IngredientNormalizer.normalize("2 xylitol")!!
+        assertEquals(2.0, xylitol.quantity!!, 0.0)
+        assertEquals("xylitol", xylitol.item)
+
+        val spaced = IngredientNormalizer.normalize("2 x melk")!!
+        assertEquals(2.0, spaced.quantity!!, 0.0)
+        assertEquals("melk", spaced.item)
+    }
+
+    @Test
     fun `normalizes case diacritics and preparation qualifiers`() {
         val creme = IngredientNormalizer.normalize("Crème fraîche")!!
         assertEquals("creme fraiche", creme.item)

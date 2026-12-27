@@ -218,10 +218,13 @@ internal object IngredientCategoryMapper {
         "gebroken", "gehalveerd", "gekwartierd"
     )
 
-    fun resolve(ingredient: NormalizedIngredient): String? {
+    fun resolve(ingredient: NormalizedIngredient): String? =
+        resolveCategories(ingredient)?.singleOrNull()
+
+    fun resolveCategories(ingredient: NormalizedIngredient): List<String>? {
         for (qualifier in ingredient.qualifiers) {
             for (token in IngredientText.tokenize(qualifier, dropStopWords = false)) {
-                QUALIFIER_CATEGORIES[token]?.let { return it }
+                QUALIFIER_CATEGORIES[token]?.let { return listOf(it) }
             }
         }
 
@@ -230,18 +233,19 @@ internal object IngredientCategoryMapper {
             IngredientText.tokenize(qualifier, dropStopWords = false)
         }
         val tokens = (itemTokens + qualifierTokens).distinct()
-        val keywordCategory = resolveByKeywords(itemTokens, qualifierTokens, tokens)
+        val keywordCategories = resolveByKeywords(itemTokens, qualifierTokens, tokens)
 
         val packagingCategory = ingredient.unit?.trim()?.lowercase()?.let { unit ->
             PACKAGING_UNIT_CATEGORIES[unit]
         }
         return if (
             packagingCategory != null &&
-            (keywordCategory == null || keywordCategory in CANNED_FOOD_SOURCE_CATEGORIES)
+            (keywordCategories == null ||
+                keywordCategories.all { category -> category in CANNED_FOOD_SOURCE_CATEGORIES })
         ) {
-            packagingCategory
+            listOf(packagingCategory)
         } else {
-            keywordCategory
+            keywordCategories
         }
     }
 
@@ -249,12 +253,12 @@ internal object IngredientCategoryMapper {
         itemTokens: List<String>,
         qualifierTokens: List<String>,
         tokens: List<String>
-    ): String? {
+    ): List<String>? {
         if (
             itemTokens.any { token -> IngredientText.stem(token) == "peper" } &&
             qualifierTokens.any { token -> token in FRESH_PEPPER_QUALIFIERS }
         ) {
-            return "Groenten en fruit"
+            return listOf("Groenten en fruit")
         }
         if (tokens.isEmpty()) return null
 
@@ -286,17 +290,16 @@ internal object IngredientCategoryMapper {
         val allowsFresh = qualifierTokens.any { token -> token in FRESH_HERB_QUALIFIERS }
         val allowsDried = qualifierTokens.any { token -> token in DRIED_QUALIFIERS }
         if (isHerbOnly && allowsFresh && allowsDried) {
-            // Both forms are acceptable; leave the category unfiltered so either can match.
-            return null
+            return listOf("Groenten en fruit", "Droge voeding")
         }
         val driedHerbOverride = allowsDried && !allowsFresh && isHerbOnly
         if (
             driedHerbOverride &&
             (bestCategory == null || bestCategory == "Groenten en fruit" || bestCategory == "Droge voeding")
         ) {
-            return "Droge voeding"
+            return listOf("Droge voeding")
         }
-        return bestCategory
+        return bestCategory?.let(::listOf)
     }
 
     private fun removeUseNotePhrases(tokens: List<String>): List<String> {

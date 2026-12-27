@@ -81,6 +81,11 @@ class IngredientCategoryMapperTest {
     @Test
     fun `keeps either category when fresh and dried herbs are both allowed`() {
         assertNull(categoryOf("basilicum (vers of gedroogd)"))
+        assertEquals(
+            listOf("Groenten en fruit", "Droge voeding"),
+            IngredientNormalizer.normalize("basilicum (vers of gedroogd)")
+                ?.let(IngredientCategoryMapper::resolveCategories)
+        )
         assertEquals("Droge voeding", categoryOf("gedroogde basilicum"))
     }
 
