@@ -49,6 +49,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import timber.log.Timber
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -97,6 +99,7 @@ class MainViewModel(
     private var inFlightSharedReplay: PendingSharedRecipe? = null
     private var interruptedReplayDuringImport: PendingSharedRecipe? = null
     private var queuedReplayFailureMessage: String? = null
+    private val pendingSharePersistenceMutex = Mutex()
     private var ingredientMatchGeneration: Long = 0L
     private var isDisconnectingCatalog: Boolean = false
     private var isDatabaseImporting: Boolean = false
@@ -105,23 +108,29 @@ class MainViewModel(
 
 
     init {
-        pendingSharedRecipes.addAll(
-            pendingShareStore.load()
-                .filter { it.isWithinPendingShareBounds() }
-                .take(MAX_PENDING_SHARED_RECIPES)
-        )
         val weekDates = (0 until 7).map { displayedWeekStart.plusDays(it.toLong()) }
         _state.update { it.copy(weekDates = weekDates) }
         selectDay(displayedWeekStart)
         loadLibrary()
-        viewModelScope.launch { refreshCatalogConnectionNow() }
-        if (pendingSharedRecipes.isNotEmpty()) {
-            flushPendingSharedRecipes()
+        viewModelScope.launch {
+            val loaded = pendingShareStore.load()
+            if (loaded.isNotEmpty()) {
+                pendingSharedRecipes.addAll(
+                    loaded.filter { it.isWithinPendingShareBounds() }
+                        .take(MAX_PENDING_SHARED_RECIPES)
+                )
+                if (pendingSharedRecipes.isNotEmpty()) {
+                    flushPendingSharedRecipes()
+                }
+            }
+            refreshCatalogConnectionNow()
         }
     }
 
+    private fun isDatabaseBusy(): Boolean = isDatabaseImporting || replayPendingAfterImport
+
     fun shiftWeeks(weeks: Long) {
-        if (isDatabaseImporting) return
+        if (isDatabaseBusy()) return
         displayedWeekStart = displayedWeekStart.plusWeeks(weeks)
         val newWeekDates = (0 until 7).map { displayedWeekStart.plusDays(it.toLong()) }
         
@@ -132,7 +141,7 @@ class MainViewModel(
     }
 
     fun selectDay(date: LocalDate) {
-        if (isDatabaseImporting) return
+        if (isDatabaseBusy()) return
         selectedDayJob?.cancel()
         _state.update { currentState ->
             currentState.copy(
@@ -169,8 +178,14 @@ class MainViewModel(
                 return
             }
             pendingSharedRecipes.addLast(pending)
-            persistPendingSharedRecipes()
-            _state.update { it.withSnackbar("Recipe will be saved after database import") }
+            viewModelScope.launch {
+                if (persistPendingSharedRecipes()) {
+                    _state.update { it.withSnackbar("Recipe will be saved after database import") }
+                } else {
+                    pendingSharedRecipes.remove(pending)
+                    _state.update { it.withSnackbar("Could not save recipe for later") }
+                }
+            }
             return
         }
         _state.update { it.copy(isLoading = true, errorMessage = null) }
@@ -214,7 +229,7 @@ class MainViewModel(
         }
     }
     fun searchLibrary(query: String) {
-        if (isDatabaseImporting) return
+        if (isDatabaseBusy()) return
         _state.update { it.copy(librarySearchQuery = query) }
         loadLibrary()
     }
@@ -351,7 +366,7 @@ class MainViewModel(
     }
 
     private fun rejectDuringDatabaseImport(): Boolean {
-        if (!isDatabaseImporting) return false
+        if (!isDatabaseBusy()) return false
         _state.update { it.withSnackbar("Database import in progress") }
         return true
     }
@@ -372,9 +387,10 @@ class MainViewModel(
         return pendingSharedRecipes.size + reserved
     }
 
-    private fun persistPendingSharedRecipes() {
-        pendingShareStore.save(pendingSharedRecipes.toList())
-    }
+    private suspend fun persistPendingSharedRecipes(): Boolean =
+        pendingSharePersistenceMutex.withLock {
+            pendingShareStore.save(pendingSharedRecipes.toList())
+        }
 
     private fun flushPendingSharedRecipes() {
         if (isDatabaseImporting || pendingSharedRecipes.isEmpty()) return
@@ -400,7 +416,9 @@ class MainViewModel(
                     // so the import outcome cannot discard it before it is reported.
                     if (!isDatabaseImporting || result is WorkResult.Success) {
                         pendingSharedRecipes.removeFirst()
-                        persistPendingSharedRecipes()
+                        if (!persistPendingSharedRecipes()) {
+                            _state.update { it.withSnackbar("Could not update queued recipes") }
+                        }
                     }
                     when (result) {
                         is WorkResult.Success -> lastSuccessDate = request.date
@@ -469,13 +487,6 @@ class MainViewModel(
                     replayPendingAfterImport = false
                     interruptedReplayDuringImport = null
                     val failureCallback = onImportFailure
-                    if (failureCallback != null) {
-                        replayPendingAfterImport = pendingSharedRecipes.isNotEmpty()
-                        failureCallback()
-                    } else {
-                        restartDatabaseObservers()
-                        flushPendingSharedRecipes()
-                    }
                     val previousReplayFailure = queuedReplayFailureMessage
                     queuedReplayFailureMessage = null
                     val message = if (previousReplayFailure != null) {
@@ -483,7 +494,15 @@ class MainViewModel(
                     } else {
                         "Failed to import database"
                     }
-                    _state.update { it.copy(isLoading = false, errorMessage = message) }
+                    if (failureCallback != null) {
+                        replayPendingAfterImport = true
+                        failureCallback()
+                        _state.update { it.copy(isLoading = false, errorMessage = message) }
+                    } else {
+                        restartDatabaseObservers()
+                        _state.update { it.copy(isLoading = false, errorMessage = message) }
+                        flushPendingSharedRecipes()
+                    }
                     return@async false
                 }
 
@@ -493,7 +512,9 @@ class MainViewModel(
                 interruptedReplayDuringImport?.let { interrupted ->
                     if (pendingSharedRecipes.none { it === interrupted }) {
                         pendingSharedRecipes.addFirst(interrupted)
-                        persistPendingSharedRecipes()
+                        if (!persistPendingSharedRecipes()) {
+                            _state.update { it.withSnackbar("Could not update queued recipes") }
+                        }
                     }
                 }
                 interruptedReplayDuringImport = null
@@ -526,13 +547,14 @@ class MainViewModel(
                 interruptedReplayDuringImport = null
                 val failureCallback = onImportFailure
                 if (failureCallback != null) {
-                    replayPendingAfterImport = pendingSharedRecipes.isNotEmpty()
+                    replayPendingAfterImport = true
                     failureCallback()
+                    _state.update { it.copy(isLoading = false, errorMessage = "Failed to import database: ${e.message}") }
                 } else {
                     restartDatabaseObservers()
+                    _state.update { it.copy(isLoading = false, errorMessage = "Failed to import database: ${e.message}") }
                     flushPendingSharedRecipes()
                 }
-                _state.update { it.copy(isLoading = false, errorMessage = "Failed to import database: ${e.message}") }
                 false
             } finally {
                 isDatabaseImporting = false
@@ -541,7 +563,7 @@ class MainViewModel(
     }
 
     fun importGroceryData(uri: Uri) {
-        if (isDatabaseImporting) {
+        if (isDatabaseBusy()) {
             _state.update { it.withSnackbar("Database import in progress") }
             return
         }
@@ -593,7 +615,7 @@ class MainViewModel(
     }
 
     fun syncCatalog() {
-        if (isDatabaseImporting) {
+        if (isDatabaseBusy()) {
             _state.update { it.withSnackbar("Database import in progress") }
             return
         }
@@ -752,6 +774,8 @@ class MainViewModel(
 
     private suspend fun stopDatabaseObservers() {
         interruptedReplayDuringImport = inFlightSharedReplay
+        pendingSharedReplayJob?.cancelAndJoin()
+        pendingSharedReplayJob = null
         selectedDayJob?.cancelAndJoin()
         selectedDayJob = null
         libraryJob?.cancelAndJoin()
@@ -760,8 +784,6 @@ class MainViewModel(
         groceryJob = null
         matchIngredientsJob?.cancelAndJoin()
         dismissIngredientMatches()
-        pendingSharedReplayJob?.cancelAndJoin()
-        pendingSharedReplayJob = null
         // A cancelled grocery job may have cleared the stored session before it stopped
         // updating state. Refresh from this still-active coroutine so the UI reflects it
         // even when the database import later fails validation.
@@ -799,6 +821,9 @@ class MainViewModel(
         this.getLibraryRecipesUseCase = com.svantheemsche.appetijt.domain.usecase.GetLibraryRecipesUseCase(repository)
         this.addSharedRecipeUseCase = AddSharedRecipeUseCase(repository)
         this.addLibraryRecipeToDateUseCase = com.svantheemsche.appetijt.domain.usecase.AddLibraryRecipeToDateUseCase(repository)
+        // Allow observer restarts after replacement, then replay queued shares.
+        val shouldReplayQueuedShares = replayPendingAfterImport
+        replayPendingAfterImport = false
         // Drop stale listings before the new repository's collectors emit.
         _state.update { it.copy(libraryRecipes = emptyList()) }
         // Restart the selected day collector to use the new repository
@@ -806,8 +831,7 @@ class MainViewModel(
         selectDay(selectedDate)
         // Restart the library collector with the new repository
         loadLibrary()
-        if (replayPendingAfterImport) {
-            replayPendingAfterImport = false
+        if (shouldReplayQueuedShares) {
             flushPendingSharedRecipes()
         }
         Timber.d("Updated ViewModel dependencies after database import")

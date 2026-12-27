@@ -819,6 +819,59 @@ class RecipeScraperTest {
     }
 
     @Test
+    fun `parseDocument normalizes dot segments in recipe paths`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": "https://example.com/recipes/../soup",
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(
+            "https://example.com/soup",
+            Jsoup.parse(html)
+        )
+        assertEquals(listOf("1 krop sla"), result.ingredients)
+    }
+
+    @Test
+    fun `parseDocument prefers usable ingredients when duplicate recipe nodes match`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/soup",
+                    "recipeIngredient": ["", " "]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/soup",
+                    "recipeIngredient": ["1 krop sla"]
+                  }
+                ]
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(
+            "https://example.com/soup",
+            Jsoup.parse(html)
+        )
+        assertEquals(listOf("1 krop sla"), result.ingredients)
+    }
+
+    @Test
     fun `parseDocument keeps non-tracking query parameters significant`() {
         val html = """
             <html>

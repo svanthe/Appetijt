@@ -210,7 +210,10 @@ class MealPlanRepositoryImpl(
             } else {
                 null
             }
-            if (stored != null && (stored.url != recipe.url || stored.title != recipe.title)) {
+            val missingStoredRow = recipe.ingredients.isEmpty() && recipe.id > 0 && stored == null
+            if (missingStoredRow ||
+                (stored != null && (stored.url != recipe.url || stored.title != recipe.title))
+            ) {
                 return WorkResult.Failure(
                     ErrorCodes.DATABASE_ERROR,
                     "Recipe is no longer available"

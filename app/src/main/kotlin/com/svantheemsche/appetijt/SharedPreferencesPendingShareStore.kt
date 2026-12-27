@@ -19,6 +19,8 @@
 package com.svantheemsche.appetijt
 
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.svantheemsche.appetijt.ui.weekmenu.PendingShareStore
 import com.svantheemsche.appetijt.ui.weekmenu.PendingSharedRecipe
 import org.json.JSONArray
@@ -29,9 +31,9 @@ class SharedPreferencesPendingShareStore(context: Context) : PendingShareStore {
     private val prefs = context.applicationContext
         .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    override fun load(): List<PendingSharedRecipe> {
-        val raw = prefs.getString(KEY_ITEMS, null) ?: return emptyList()
-        return try {
+    override suspend fun load(): List<PendingSharedRecipe> = withContext(Dispatchers.IO) {
+        val raw = prefs.getString(KEY_ITEMS, null) ?: return@withContext emptyList()
+        try {
             val array = JSONArray(raw)
             buildList {
                 for (index in 0 until array.length()) {
@@ -49,18 +51,19 @@ class SharedPreferencesPendingShareStore(context: Context) : PendingShareStore {
         }
     }
 
-    override fun save(requests: List<PendingSharedRecipe>) {
-        val array = JSONArray()
-        requests.forEach { request ->
-            array.put(
-                JSONObject()
-                    .put("text", request.sharedText)
-                    .put("title", request.title ?: JSONObject.NULL)
-                    .put("date", request.date.toString())
-            )
+    override suspend fun save(requests: List<PendingSharedRecipe>): Boolean =
+        withContext(Dispatchers.IO) {
+            val array = JSONArray()
+            requests.forEach { request ->
+                array.put(
+                    JSONObject()
+                        .put("text", request.sharedText)
+                        .put("title", request.title ?: JSONObject.NULL)
+                        .put("date", request.date.toString())
+                )
+            }
+            prefs.edit().putString(KEY_ITEMS, array.toString()).commit()
         }
-        prefs.edit().putString(KEY_ITEMS, array.toString()).commit()
-    }
 
     private companion object {
         const val PREFS_NAME = "pending_shared_recipes"

@@ -326,23 +326,22 @@ class RecipeScraper(
                     candidate != null && targets.any { target -> sameUrl(candidate, target) }
                 }
             }
-            matching.firstOrNull { (recipe, _) -> hasIngredientPayload(recipe) }?.let { return it.first }
+            matching.firstOrNull { (recipe, _) -> hasUsableIngredients(recipe) }?.let { return it.first }
             matching.firstOrNull()?.let { return it.first }
         }
         return candidates.firstOrNull { (recipe, references) ->
-            !references.hasExplicitReference && hasIngredientPayload(recipe)
+            !references.hasExplicitReference && hasUsableIngredients(recipe)
         }?.first ?: candidates.firstOrNull { (_, references) ->
             !references.hasExplicitReference
         }?.first
     }
 
-    private fun hasIngredientPayload(recipe: JsonObject): Boolean {
-        val value = recipe.get("recipeIngredient") ?: recipe.get("ingredients") ?: return false
-        return when {
-            value.isJsonArray -> value.asJsonArray.size() > 0
-            value.isJsonPrimitive && value.asJsonPrimitive.isString -> value.asString.isNotBlank()
-            else -> false
+    private fun hasUsableIngredients(recipe: JsonObject): Boolean {
+        val lines = mutableListOf<String>()
+        (recipe.get("recipeIngredient") ?: recipe.get("ingredients"))?.let { value ->
+            collectIngredientStrings(value, lines)
         }
+        return lines.any { it.isNotBlank() }
     }
 
     private data class RecipeReferences(
@@ -490,7 +489,32 @@ class RecipeScraper(
                 }
             }
         }
-        return builder.toString()
+        return removeDotSegments(builder.toString())
+    }
+
+    private fun removeDotSegments(path: String): String {
+        if (path.isEmpty()) return path
+        val absolute = path.startsWith("/")
+        val segments = path.split('/')
+        val stack = ArrayDeque<String>()
+        for (segment in segments) {
+            when (segment) {
+                "", "." -> Unit
+                ".." -> {
+                    if (stack.isNotEmpty() && stack.last() != "..") {
+                        stack.removeLast()
+                    } else if (!absolute) {
+                        stack.addLast("..")
+                    }
+                }
+                else -> stack.addLast(segment)
+            }
+        }
+        var result = stack.joinToString("/", prefix = if (absolute) "/" else "")
+        if (path.endsWith("/") && !result.endsWith("/")) {
+            result += "/"
+        }
+        return result.ifEmpty { if (absolute) "/" else "" }
     }
 
     private fun Char.isHexDigit(): Boolean =

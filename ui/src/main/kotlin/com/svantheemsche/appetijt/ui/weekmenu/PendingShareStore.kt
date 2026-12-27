@@ -28,13 +28,13 @@ data class PendingSharedRecipe(
 
 /** Durable storage for share intents deferred until a database import completes. */
 interface PendingShareStore {
-    fun load(): List<PendingSharedRecipe>
-    fun save(requests: List<PendingSharedRecipe>)
+    suspend fun load(): List<PendingSharedRecipe>
+    suspend fun save(requests: List<PendingSharedRecipe>): Boolean
 
     companion object {
         val None: PendingShareStore = object : PendingShareStore {
-            override fun load(): List<PendingSharedRecipe> = emptyList()
-            override fun save(requests: List<PendingSharedRecipe>) = Unit
+            override suspend fun load(): List<PendingSharedRecipe> = emptyList()
+            override suspend fun save(requests: List<PendingSharedRecipe>): Boolean = true
         }
     }
 }

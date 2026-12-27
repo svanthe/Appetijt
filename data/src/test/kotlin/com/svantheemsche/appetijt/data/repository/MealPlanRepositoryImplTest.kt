@@ -366,6 +366,18 @@ class MealPlanRepositoryImplTest {
     }
 
     @Test
+    fun `addRecipeToDate rejects a metadata selection whose stored row disappeared`() = runBlocking {
+        val recipe = Recipe(id = 8L, url = "u", title = "T", imageUrl = null, sourceApp = "S")
+        coEvery { recipeDao.getRecipeById(8L) } returns null
+
+        val result = repository.addRecipeToDate(recipe, LocalDate.now())
+
+        assertTrue(result is WorkResult.Failure)
+        assertEquals("Recipe is no longer available", (result as WorkResult.Failure).message)
+        coVerify(exactly = 0) { recipeDao.insertRecipe(any()) }
+    }
+
+    @Test
     fun `addRecipeToDate loads stored ingredients when library metadata omits them`() = runBlocking {
         val recipe = Recipe(id = 7L, url = "u", title = "T", imageUrl = null, sourceApp = "S")
         val date = LocalDate.now()
