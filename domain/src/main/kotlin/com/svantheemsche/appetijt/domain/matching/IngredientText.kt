@@ -65,6 +65,9 @@ internal object IngredientText {
     private val MULTIPACK_MEASUREMENT = Regex(
         """^\d+(?:[.,]\d+)?(?:x\d+(?:[.,]\d+)?)+$"""
     )
+    private val SPLIT_MULTIPACK_PREFIX = Regex(
+        """^\d+(?:[.,]\d+)?[x×]$"""
+    )
 
     private val MEASUREMENT_UNIT_TOKENS = IngredientNormalizer.UNIT_ALIASES
         .mapTo(HashSet()) { (alias, _) -> alias }
@@ -91,6 +94,13 @@ internal object IngredientText {
                 expectsUnit = true
                 continue
             }
+            if (result.isNotEmpty() &&
+                SPLIT_MULTIPACK_PREFIX.matches(token) &&
+                isTrailingMeasurement(tokens, index + 1)
+            ) {
+                expectsUnit = true
+                continue
+            }
             if (expectsUnit && token in MEASUREMENT_UNIT_TOKENS) {
                 if (isProtectedUnitCompound(token, tokens.getOrNull(index + 1))) {
                     expectsUnit = false
@@ -104,6 +114,20 @@ internal object IngredientText {
             result += token
         }
         return result
+    }
+
+    private fun isTrailingMeasurement(tokens: List<String>, startIndex: Int): Boolean {
+        if (startIndex >= tokens.size) return false
+        var hasMeasurement = false
+        for (index in startIndex until tokens.size) {
+            val token = tokens[index]
+            if (isMeasurementToken(token)) {
+                hasMeasurement = true
+            } else if (token !in MEASUREMENT_UNIT_TOKENS) {
+                return false
+            }
+        }
+        return hasMeasurement
     }
 
     private fun isProtectedUnitCompound(alias: String, nextToken: String?): Boolean {

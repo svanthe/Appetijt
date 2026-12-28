@@ -67,6 +67,9 @@ class MainViewModelTest {
         every { mockGetRecipesUseCase(any()) } returns flowOf(emptyList())
         every { mockGetRecipesUseCase(LocalDate.now()) } returns todayRecipes
         every { mockGetLibraryUseCase(any()) } returns flowOf(emptyList())
+        coEvery { mockRepository.addRecipeFromSharedTextOnce(any(), any(), any()) } coAnswers {
+            mockRepository.addRecipeFromSharedText(firstArg(), secondArg(), thirdArg())
+        }
 
         viewModel = MainViewModel(
             mealPlanRepository = mockRepository,
@@ -576,6 +579,7 @@ class MainViewModelTest {
         } coAnswers { saveGate.await() }
         val replacement = mockk<MealPlanRepository>()
         coEvery { replacement.addRecipeFromSharedText(any(), any(), any()) } returns WorkResult.Success(Unit)
+        coEvery { replacement.addRecipeFromSharedTextOnce(any(), any(), any()) } returns WorkResult.Success(Unit)
         val date = viewModel.state.value.selectedDate
         val firstImport = launch { viewModel.importDatabase(firstUri) }
         runCurrent()
@@ -604,7 +608,7 @@ class MainViewModelTest {
         advanceUntilIdle()
 
         coVerify(exactly = 1) {
-            replacement.addRecipeFromSharedText("https://e.com/interrupted", "Interrupted", date)
+            replacement.addRecipeFromSharedTextOnce("https://e.com/interrupted", "Interrupted", date)
         }
     }
 
@@ -640,6 +644,7 @@ class MainViewModelTest {
         coEvery { mockRepository.addRecipeFromSharedText(any(), any(), any()) } returns WorkResult.Success(Unit)
         val replacement = mockk<MealPlanRepository>()
         coEvery { replacement.addRecipeFromSharedText(any(), any(), any()) } returns WorkResult.Success(Unit)
+        coEvery { replacement.addRecipeFromSharedTextOnce(any(), any(), any()) } returns WorkResult.Success(Unit)
         val date = viewModel.state.value.selectedDate
         val importJob = launch { viewModel.importDatabase(uri) }
         runCurrent()
@@ -662,7 +667,7 @@ class MainViewModelTest {
 
         coVerify(exactly = 0) { mockRepository.addRecipeFromSharedText(any(), any(), any()) }
         coVerify(exactly = 1) {
-            replacement.addRecipeFromSharedText("https://e.com/replaced", "Replaced recipe", date)
+            replacement.addRecipeFromSharedTextOnce("https://e.com/replaced", "Replaced recipe", date)
         }
     }
 

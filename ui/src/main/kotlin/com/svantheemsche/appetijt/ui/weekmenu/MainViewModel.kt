@@ -188,8 +188,12 @@ class MainViewModel(
                     }
                 }
                 when (outcome) {
-                    PendingEnqueueOutcome.SAVED ->
+                    PendingEnqueueOutcome.SAVED -> {
                         _state.update { it.withSnackbar("Recipe will be saved after database import") }
+                        if (!isDatabaseBusy()) {
+                            flushPendingSharedRecipes()
+                        }
+                    }
                     PendingEnqueueOutcome.FULL ->
                         _state.update { it.withSnackbar("Too many recipes are waiting to be saved") }
                     PendingEnqueueOutcome.STORAGE_FAILURE ->
@@ -428,29 +432,30 @@ class MainViewModel(
                     currentCoroutineContext().ensureActive()
                     val request = pendingQueueMutex.withLock { pendingSharedRecipes.firstOrNull() }
                         ?: break
+                    val result: WorkResult<Unit>
                     inFlightSharedReplay = request
-                    val result = try {
-                        mealPlanRepository.addRecipeFromSharedText(
+                    try {
+                        result = mealPlanRepository.addRecipeFromSharedTextOnce(
                             request.sharedText,
                             request.title,
                             request.date
                         )
-                    } finally {
-                        inFlightSharedReplay = null
-                    }
-                    // Keep a failed request queued when an import interrupted replay,
-                    // so the import outcome cannot discard it before it is reported.
-                    if (!isDatabaseImporting || result is WorkResult.Success) {
-                        val persisted = pendingQueueMutex.withLock {
-                            if (removePendingRequestLocked(request)) {
-                                persistQueueLocked()
-                            } else {
-                                true
+                        // Keep a failed request queued when an import interrupted replay,
+                        // so the import outcome cannot discard it before it is reported.
+                        if (!isDatabaseImporting || result is WorkResult.Success) {
+                            val persisted = pendingQueueMutex.withLock {
+                                if (removePendingRequestLocked(request)) {
+                                    persistQueueLocked()
+                                } else {
+                                    true
+                                }
+                            }
+                            if (!persisted) {
+                                _state.update { it.withSnackbar("Could not update queued recipes") }
                             }
                         }
-                        if (!persisted) {
-                            _state.update { it.withSnackbar("Could not update queued recipes") }
-                        }
+                    } finally {
+                        inFlightSharedReplay = null
                     }
                     when (result) {
                         is WorkResult.Success -> lastSuccessDate = request.date

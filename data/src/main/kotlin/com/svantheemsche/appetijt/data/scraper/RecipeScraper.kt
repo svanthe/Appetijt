@@ -45,6 +45,7 @@ import okhttp3.logging.HttpLoggingInterceptor
 import org.jsoup.Jsoup
 import timber.log.Timber
 import java.io.IOException
+import java.net.IDN
 import java.net.URI
 import java.net.URL
 import java.net.UnknownHostException
@@ -265,11 +266,13 @@ class RecipeScraper(
         val canonicalLink = doc.selectFirst("link[rel=canonical]")
         val canonicalUrl = canonicalLink?.attr("href")
             ?.trim()
-            ?.takeIf { it.isNotEmpty() }
+            ?.takeIf { it.isNotEmpty() && it.length <= MAX_URL_REFERENCE_LENGTH }
             ?.let { href ->
-                canonicalLink.absUrl("href").trim().takeIf { it.isNotEmpty() }
+                canonicalLink.absUrl("href").trim()
+                    .takeIf { it.isNotEmpty() && it.length <= MAX_URL_REFERENCE_LENGTH }
                     ?: resolveUrl(href, documentUrl)?.toString()
             }
+            ?.takeIf { it.length <= MAX_URL_REFERENCE_LENGTH }
         val primaryUrls = listOfNotNull(documentUrl, canonicalUrl)
             .filter { it.isNotEmpty() }
             .distinct()
@@ -435,12 +438,37 @@ class RecipeScraper(
         }
     }
 
-    private fun sameUrl(candidate: URI, target: URI): Boolean =
-        candidate.scheme.equals(target.scheme, ignoreCase = true) &&
-            candidate.host.equals(target.host, ignoreCase = true) &&
+    private fun sameUrl(candidate: URI, target: URI): Boolean {
+        val candidateHost = normalizedHost(candidate) ?: return false
+        val targetHost = normalizedHost(target) ?: return false
+        return candidate.scheme.equals(target.scheme, ignoreCase = true) &&
+            candidateHost == targetHost &&
             normalizedPort(candidate) == normalizedPort(target) &&
             canonicalPath(candidate) == canonicalPath(target) &&
             normalizedQuery(candidate) == normalizedQuery(target)
+    }
+
+    private fun normalizedHost(uri: URI): String? {
+        val host = uri.host?.trim()?.takeIf { it.isNotEmpty() }
+            ?: uri.rawAuthority
+                ?.substringAfterLast('@')
+                ?.let { authority ->
+                    if (authority.startsWith("[")) {
+                        authority.substringBefore(']') + "]"
+                    } else {
+                        authority.substringBefore(':')
+                    }
+                }
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+            ?: return null
+        if (host.startsWith("[")) return host.lowercase()
+        return try {
+            IDN.toASCII(host, IDN.ALLOW_UNASSIGNED).lowercase()
+        } catch (e: Exception) {
+            null
+        }
+    }
 
     /**
      * Produces a stable percent-encoded path for comparison. Unicode and literal
@@ -579,6 +607,16 @@ class RecipeScraper(
                     builder.append(raw[index + 2].uppercaseChar())
                 }
                 index += 3
+            } else if (char.code > 0x7F) {
+                val codePoint = raw.codePointAt(index)
+                val encoded = String(Character.toChars(codePoint)).toByteArray(Charsets.UTF_8)
+                for (byte in encoded) {
+                    val value = byte.toInt() and 0xFF
+                    builder.append('%')
+                    builder.append(HEX_DIGITS[value ushr 4])
+                    builder.append(HEX_DIGITS[value and 0x0F])
+                }
+                index += Character.charCount(codePoint)
             } else {
                 builder.append(char)
                 index++
@@ -587,19 +625,26 @@ class RecipeScraper(
         return builder.toString()
     }
 
-    private fun resolveUrl(rawUrl: String, baseUrl: String): URI? =
-        try {
-            val trimmedRaw = rawUrl.trim()
-            val trimmedBase = baseUrl.trim()
-            if (trimmedRaw.startsWith("?")) {
+    private fun resolveUrl(rawUrl: String, baseUrl: String): URI? {
+        val trimmedRaw = rawUrl.trim()
+        val trimmedBase = baseUrl.trim()
+        if (trimmedRaw.length > MAX_URL_REFERENCE_LENGTH ||
+            trimmedBase.length > MAX_URL_REFERENCE_LENGTH
+        ) {
+            return null
+        }
+        return try {
+            val resolved = if (trimmedRaw.startsWith("?")) {
                 val baseWithoutQuery = trimmedBase.substringBefore('#').substringBefore('?')
                 URI(baseWithoutQuery + trimmedRaw)
             } else {
                 URI(trimmedBase).resolve(trimmedRaw)
             }
+            resolved.takeIf { it.toString().length <= MAX_URL_REFERENCE_LENGTH }
         } catch (e: Exception) {
             null
         }
+    }
 
     private fun normalizedPort(uri: URI): Int {
         if (uri.port != -1) return uri.port

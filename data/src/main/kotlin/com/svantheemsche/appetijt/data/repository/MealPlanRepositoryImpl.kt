@@ -59,7 +59,22 @@ class MealPlanRepositoryImpl(
         return addRecipeFromSharedText(text, null, date)
     }
 
-    override suspend fun addRecipeFromSharedText(text: String, titleFallback: String?, date: LocalDate): WorkResult<Unit> {
+    override suspend fun addRecipeFromSharedText(text: String, titleFallback: String?, date: LocalDate): WorkResult<Unit> =
+        addRecipeFromSharedTextInternal(text, titleFallback, date, idempotentReplay = false)
+
+    override suspend fun addRecipeFromSharedTextOnce(
+        text: String,
+        titleFallback: String?,
+        date: LocalDate
+    ): WorkResult<Unit> =
+        addRecipeFromSharedTextInternal(text, titleFallback, date, idempotentReplay = true)
+
+    private suspend fun addRecipeFromSharedTextInternal(
+        text: String,
+        titleFallback: String?,
+        date: LocalDate,
+        idempotentReplay: Boolean
+    ): WorkResult<Unit> {
         // 1. Extract URL
         val urlResult = extractor.extractUrl(text)
         if (urlResult is WorkResult.Failure) return urlResult
@@ -97,7 +112,12 @@ class MealPlanRepositoryImpl(
             currentCoroutineContext().ensureActive()
             withContext(NonCancellable) {
                 inTransaction {
-                    if (mealEntryDao.hasRecipeUrlOnDate(metadata.url, date)) {
+                    val alreadySaved = if (idempotentReplay) {
+                        recipeDao.hasRecipeUrl(metadata.url)
+                    } else {
+                        mealEntryDao.hasRecipeUrlOnDate(metadata.url, date)
+                    }
+                    if (alreadySaved) {
                         return@inTransaction WorkResult.Success(Unit)
                     }
                     Timber.d("Saving recipe to database: ${metadata.title}")

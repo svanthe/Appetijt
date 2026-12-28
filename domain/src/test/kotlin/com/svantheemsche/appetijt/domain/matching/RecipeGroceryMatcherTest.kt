@@ -213,6 +213,12 @@ class RecipeGroceryMatcherTest {
         val cucumberCatalog = listOf(item("TAN6", "KOMKOMMER", "Groenten en fruit", "SKU6"))
         val cucumber = assertMatched(RecipeGroceryMatcher.match("2x komkommer", cucumberCatalog))
         assertEquals("SKU6", cucumber.groceryItem.skuId)
+
+        val tomatoCatalog = listOf(item("TAN7", "TOMATEN", "Conserven", "SKU7"))
+        val splitMultipack = assertMatched(
+            RecipeGroceryMatcher.match("1 blik tomaten 2x 400g", tomatoCatalog)
+        )
+        assertEquals("SKU7", splitMultipack.groceryItem.skuId)
     }
 
     @Test
@@ -424,6 +430,22 @@ class RecipeGroceryMatcherTest {
             )
         )
         assertEquals("TAN3", doubleNegated.groceryItem.technicalArticleNumber)
+
+        val noNoteDoubleNegated = assertMatched(
+            RecipeGroceryMatcher.match(
+                "pindakaas (niet gezouten, niet gezoet)",
+                listOf(item("TAN4", "ONGEZOUTEN ONGEZOET PINDAKAAS", "Ontbijt"))
+            )
+        )
+        assertEquals("TAN4", noNoteDoubleNegated.groceryItem.technicalArticleNumber)
+
+        val notGrated = assertManual(
+            RecipeGroceryMatcher.match(
+                "200 g niet geraspte kaas",
+                listOf(item("TAN5", "GERASPTE KAAS", "Zuivel"))
+            )
+        )
+        assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, notGrated.reason)
     }
 
     @Test

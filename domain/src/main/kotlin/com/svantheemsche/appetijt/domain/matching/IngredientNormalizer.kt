@@ -231,7 +231,7 @@ object IngredientNormalizer {
     )
 
     private val SERVING_GARNISH_NOTE_TOKENS = setOf(
-        "garnering", "garnituur", "serveren", "servering", "versieren", "decoratie"
+        "garneren", "garnering", "garnituur", "serveren", "servering", "versieren", "decoratie"
     )
 
     private fun extractParentheticalQualifiers(text: String): List<String> =
@@ -260,11 +260,28 @@ object IngredientNormalizer {
                             }
                         }
                     }
-                    else -> tokens
+                    else -> groupNegatedQualifiers(tokens)
                 }
             }
             .distinct()
             .toList()
+
+    private fun groupNegatedQualifiers(tokens: List<String>): List<String> {
+        val result = mutableListOf<String>()
+        var index = 0
+        while (index < tokens.size) {
+            val token = tokens[index]
+            val next = tokens.getOrNull(index + 1)
+            if (token in NEGATION_WORDS && next != null && next in QUALIFIERS) {
+                result += "$token $next"
+                index += 2
+            } else {
+                result += token
+                index++
+            }
+        }
+        return result
+    }
 
     private fun findParentheticalContents(text: String): List<String> {
         val contents = mutableListOf<String>()

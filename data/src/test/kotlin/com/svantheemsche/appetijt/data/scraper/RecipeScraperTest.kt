@@ -902,6 +902,49 @@ class RecipeScraperTest {
     }
 
     @Test
+    fun `parseDocument compares unicode query parameters and internationalized hosts`() {
+        val unicodeQueryHtml = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": "https://example.com/recipe?name=purée",
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val queryResult = scraper.parseDocument(
+            "https://example.com/recipe?name=pur%C3%A9e",
+            Jsoup.parse(unicodeQueryHtml)
+        )
+        assertEquals(listOf("1 krop sla"), queryResult.ingredients)
+
+        val idnHtml = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": "https://bücher.example/recipe",
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val idnResult = scraper.parseDocument(
+            "https://xn--bcher-kva.example/recipe",
+            Jsoup.parse(idnHtml)
+        )
+        assertEquals(listOf("1 krop sla"), idnResult.ingredients)
+    }
+
+    @Test
     fun `parseDocument keeps non-tracking query parameters significant`() {
         val html = """
             <html>

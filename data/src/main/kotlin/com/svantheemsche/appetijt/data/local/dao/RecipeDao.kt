@@ -51,6 +51,9 @@ interface RecipeDao {
     )
     fun searchInLibrary(searchQuery: String): Flow<List<RecipeEntity>>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM recipes WHERE url = :url)")
+    suspend fun hasRecipeUrl(url: String): Boolean
+
     @Query("SELECT * FROM recipes WHERE id IN (:ids)")
     suspend fun getRecipesByIds(ids: List<Long>): List<RecipeEntity>
 

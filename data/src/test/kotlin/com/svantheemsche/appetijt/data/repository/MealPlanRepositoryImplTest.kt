@@ -44,6 +44,7 @@ class MealPlanRepositoryImplTest {
     @Before
     fun setup() {
         coEvery { mealEntryDao.hasRecipeUrlOnDate(any(), any()) } returns false
+        coEvery { recipeDao.hasRecipeUrl(any()) } returns false
     }
 
     @Test
@@ -161,6 +162,24 @@ class MealPlanRepositoryImplTest {
         coEvery { mealEntryDao.hasRecipeUrlOnDate(url, date) } returns true
 
         val result = repository.addRecipeFromSharedText(text, date)
+
+        assertTrue(result is WorkResult.Success)
+        coVerify(exactly = 0) { recipeDao.insertRecipe(any()) }
+        coVerify(exactly = 0) { mealEntryDao.insertMealEntry(any()) }
+    }
+
+    @Test
+    fun `idempotent replay skips a previously saved URL even after meal plan changes`() = runBlocking {
+        val text = "https://example.com/recipe"
+        val url = "https://example.com/recipe"
+        val date = LocalDate.now().plusDays(3)
+        val metadata = Recipe(url = url, title = "Recipe", imageUrl = null, sourceApp = "App")
+        every { extractor.extractUrl(text) } returns WorkResult.Success(url)
+        every { extractor.extractTitleGuess(any(), any()) } returns null
+        coEvery { scraper.scrape(url) } returns WorkResult.Success(metadata)
+        coEvery { recipeDao.hasRecipeUrl(url) } returns true
+
+        val result = repository.addRecipeFromSharedTextOnce(text, null, date)
 
         assertTrue(result is WorkResult.Success)
         coVerify(exactly = 0) { recipeDao.insertRecipe(any()) }

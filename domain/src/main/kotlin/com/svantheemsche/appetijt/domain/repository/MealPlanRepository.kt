@@ -26,6 +26,11 @@ import java.time.LocalDate
 interface MealPlanRepository {
     suspend fun addRecipeFromSharedText(text: String, date: LocalDate): WorkResult<Unit>
     suspend fun addRecipeFromSharedText(text: String, titleFallback: String?, date: LocalDate): WorkResult<Unit>
+    suspend fun addRecipeFromSharedTextOnce(
+        text: String,
+        titleFallback: String?,
+        date: LocalDate
+    ): WorkResult<Unit> = addRecipeFromSharedText(text, titleFallback, date)
     fun getRecipesForDate(date: LocalDate): Flow<List<Recipe>>
     
     suspend fun deleteMealEntry(date: LocalDate, recipeId: Long): WorkResult<Unit>

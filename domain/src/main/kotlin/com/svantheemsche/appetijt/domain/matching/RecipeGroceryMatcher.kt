@@ -139,19 +139,32 @@ object RecipeGroceryMatcher {
                 }
             )
         }
-        val qualifierTokens = resolveNegatedQualifiers(
+        val resolvedQualifiers = resolveQualifiers(
             IngredientText.stripMeasurementTokens(
                 normalizedIngredient.qualifiers
                     .flatMap { qualifier -> IngredientText.tokenize(qualifier) }
             )
         )
+        val qualifierTokens = resolvedQualifiers.tokens
+        val excludedDescriptors = resolvedQualifiers.excludedDescriptors
 
         val scored = catalog.mapNotNull { item ->
-            val productTokens = resolveNegatedQualifiers(
+            val resolvedProduct = resolveQualifiers(
                 IngredientText.stripMeasurementTokens(
                     IngredientText.tokenize(item.nameShort)
                 )
             )
+            if (resolvedProduct.excludedDescriptors.isNotEmpty()) return@mapNotNull null
+            val productTokens = resolvedProduct.tokens
+            if (excludedDescriptors.any { excluded ->
+                    productTokens.any { productToken ->
+                        productToken == excluded ||
+                            IngredientText.stem(productToken) == IngredientText.stem(excluded)
+                    }
+                }
+            ) {
+                return@mapNotNull null
+            }
             val score = score(itemTokens, qualifierTokens, productTokens)
             if (score > 0.0) {
                 ScoredCandidate(
@@ -285,16 +298,26 @@ object RecipeGroceryMatcher {
         "ongezuurd" to "gezuurd"
     )
 
-    private fun resolveNegatedQualifiers(tokens: List<String>): List<String> {
+    private data class ResolvedQualifiers(
+        val tokens: List<String>,
+        val excludedDescriptors: List<String>
+    )
+
+    private fun resolveQualifiers(tokens: List<String>): ResolvedQualifiers {
         val result = ArrayList<String>(tokens.size)
+        val excluded = ArrayList<String>()
         var index = 0
         while (index < tokens.size) {
             val token = tokens[index]
             if (token == "niet" || token == "geen" || token == "zonder") {
                 val next = tokens.getOrNull(index + 1)
-                val negated = next?.let(NEGATED_OPPOSITES::get)
-                if (negated != null) {
-                    result += negated
+                if (next != null) {
+                    val negatedOpposite = NEGATED_OPPOSITES[next]
+                    if (negatedOpposite != null) {
+                        result += negatedOpposite
+                    } else {
+                        excluded += next
+                    }
                     index += 2
                     continue
                 }
@@ -302,7 +325,7 @@ object RecipeGroceryMatcher {
             result += token
             index++
         }
-        return result
+        return ResolvedQualifiers(result, excluded)
     }
 
     private fun hasContradictoryQualifier(

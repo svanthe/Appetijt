@@ -23,7 +23,6 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.google.gson.JsonSyntaxException
-import com.svantheemsche.appetijt.domain.model.GroceryCatalogLimits
 import com.svantheemsche.appetijt.domain.model.GroceryItem
 import com.svantheemsche.appetijt.domain.model.SyncError
 import java.io.Reader
@@ -79,11 +78,6 @@ object GroceryJsonParser {
             ?: throw SyncError.ParseError("Expected a JSON object at the root")
         val products = rootObject.get("products") as? JsonArray
             ?: throw SyncError.ParseError("Missing 'products' array")
-        if (products.size() > GroceryCatalogLimits.MAX_ITEMS) {
-            throw SyncError.ParseError(
-                "Grocery catalog exceeds maximum of ${GroceryCatalogLimits.MAX_ITEMS} products"
-            )
-        }
         var skipped = 0
         val items = products.mapNotNull { element ->
             val obj = element as? JsonObject
