@@ -99,7 +99,7 @@ class MainViewModel(
     private var inFlightSharedReplay: PendingSharedRecipe? = null
     private var interruptedReplayDuringImport: PendingSharedRecipe? = null
     private var queuedReplayFailureMessage: String? = null
-    private val pendingSharePersistenceMutex = Mutex()
+    private val pendingQueueMutex = Mutex()
     private var ingredientMatchGeneration: Long = 0L
     private var isDisconnectingCatalog: Boolean = false
     private var isDatabaseImporting: Boolean = false
@@ -113,15 +113,15 @@ class MainViewModel(
         selectDay(displayedWeekStart)
         loadLibrary()
         viewModelScope.launch {
-            val loaded = pendingShareStore.load()
-            if (loaded.isNotEmpty()) {
-                pendingSharedRecipes.addAll(
-                    loaded.filter { it.isWithinPendingShareBounds() }
-                        .take(MAX_PENDING_SHARED_RECIPES)
-                )
-                if (pendingSharedRecipes.isNotEmpty()) {
-                    flushPendingSharedRecipes()
-                }
+            val hasLoadedPending = pendingQueueMutex.withLock {
+                val loaded = pendingShareStore.load()
+                    .filter { it.isWithinPendingShareBounds() }
+                    .take(MAX_PENDING_SHARED_RECIPES)
+                pendingSharedRecipes.addAll(loaded)
+                pendingSharedRecipes.isNotEmpty()
+            }
+            if (hasLoadedPending) {
+                flushPendingSharedRecipes()
             }
             refreshCatalogConnectionNow()
         }
@@ -173,17 +173,27 @@ class MainViewModel(
                 _state.update { it.withSnackbar("Shared recipe is too large to defer") }
                 return
             }
-            if (reservedPendingShareCount() >= MAX_PENDING_SHARED_RECIPES) {
-                _state.update { it.withSnackbar("Too many recipes are waiting to be saved") }
-                return
-            }
-            pendingSharedRecipes.addLast(pending)
             viewModelScope.launch {
-                if (persistPendingSharedRecipes()) {
-                    _state.update { it.withSnackbar("Recipe will be saved after database import") }
-                } else {
-                    pendingSharedRecipes.remove(pending)
-                    _state.update { it.withSnackbar("Could not save recipe for later") }
+                val outcome = pendingQueueMutex.withLock {
+                    if (reservedPendingShareCount() >= MAX_PENDING_SHARED_RECIPES) {
+                        PendingEnqueueOutcome.FULL
+                    } else {
+                        pendingSharedRecipes.addLast(pending)
+                        if (persistQueueLocked()) {
+                            PendingEnqueueOutcome.SAVED
+                        } else {
+                            removePendingRequestLocked(pending)
+                            PendingEnqueueOutcome.STORAGE_FAILURE
+                        }
+                    }
+                }
+                when (outcome) {
+                    PendingEnqueueOutcome.SAVED ->
+                        _state.update { it.withSnackbar("Recipe will be saved after database import") }
+                    PendingEnqueueOutcome.FULL ->
+                        _state.update { it.withSnackbar("Too many recipes are waiting to be saved") }
+                    PendingEnqueueOutcome.STORAGE_FAILURE ->
+                        _state.update { it.withSnackbar("Could not save recipe for later") }
                 }
             }
             return
@@ -387,10 +397,25 @@ class MainViewModel(
         return pendingSharedRecipes.size + reserved
     }
 
-    private suspend fun persistPendingSharedRecipes(): Boolean =
-        pendingSharePersistenceMutex.withLock {
-            pendingShareStore.save(pendingSharedRecipes.toList())
+    private suspend fun persistQueueLocked(): Boolean =
+        pendingShareStore.save(pendingSharedRecipes.toList())
+
+    private fun removePendingRequestLocked(request: PendingSharedRecipe): Boolean {
+        val iterator = pendingSharedRecipes.iterator()
+        while (iterator.hasNext()) {
+            if (iterator.next() === request) {
+                iterator.remove()
+                return true
+            }
         }
+        return false
+    }
+
+    private enum class PendingEnqueueOutcome {
+        SAVED,
+        FULL,
+        STORAGE_FAILURE
+    }
 
     private fun flushPendingSharedRecipes() {
         if (isDatabaseImporting || pendingSharedRecipes.isEmpty()) return
@@ -399,9 +424,10 @@ class MainViewModel(
             _state.update { it.copy(isLoading = true) }
             var lastSuccessDate: LocalDate? = null
             try {
-                while (!isDatabaseImporting && pendingSharedRecipes.isNotEmpty()) {
+                while (!isDatabaseImporting) {
                     currentCoroutineContext().ensureActive()
-                    val request = pendingSharedRecipes.first()
+                    val request = pendingQueueMutex.withLock { pendingSharedRecipes.firstOrNull() }
+                        ?: break
                     inFlightSharedReplay = request
                     val result = try {
                         mealPlanRepository.addRecipeFromSharedText(
@@ -415,8 +441,14 @@ class MainViewModel(
                     // Keep a failed request queued when an import interrupted replay,
                     // so the import outcome cannot discard it before it is reported.
                     if (!isDatabaseImporting || result is WorkResult.Success) {
-                        pendingSharedRecipes.removeFirst()
-                        if (!persistPendingSharedRecipes()) {
+                        val persisted = pendingQueueMutex.withLock {
+                            if (removePendingRequestLocked(request)) {
+                                persistQueueLocked()
+                            } else {
+                                true
+                            }
+                        }
+                        if (!persisted) {
                             _state.update { it.withSnackbar("Could not update queued recipes") }
                         }
                     }
@@ -510,11 +542,16 @@ class MainViewModel(
                 // A share whose save was interrupted by this successful replacement must
                 // be applied to the restored database rather than only the old one.
                 interruptedReplayDuringImport?.let { interrupted ->
-                    if (pendingSharedRecipes.none { it === interrupted }) {
-                        pendingSharedRecipes.addFirst(interrupted)
-                        if (!persistPendingSharedRecipes()) {
-                            _state.update { it.withSnackbar("Could not update queued recipes") }
+                    val persisted = pendingQueueMutex.withLock {
+                        if (pendingSharedRecipes.none { it === interrupted }) {
+                            pendingSharedRecipes.addFirst(interrupted)
+                            persistQueueLocked()
+                        } else {
+                            true
                         }
+                    }
+                    if (!persisted) {
+                        _state.update { it.withSnackbar("Could not update queued recipes") }
                     }
                 }
                 interruptedReplayDuringImport = null

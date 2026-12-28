@@ -494,27 +494,42 @@ class RecipeScraper(
 
     private fun removeDotSegments(path: String): String {
         if (path.isEmpty()) return path
-        val absolute = path.startsWith("/")
-        val segments = path.split('/')
-        val stack = ArrayDeque<String>()
-        for (segment in segments) {
-            when (segment) {
-                "", "." -> Unit
-                ".." -> {
-                    if (stack.isNotEmpty() && stack.last() != "..") {
-                        stack.removeLast()
-                    } else if (!absolute) {
-                        stack.addLast("..")
-                    }
+        var input = path
+        val output = StringBuilder()
+        while (input.isNotEmpty()) {
+            when {
+                input.startsWith("../") -> input = input.substring(3)
+                input.startsWith("./") -> input = input.substring(2)
+                input.startsWith("/./") -> input = "/" + input.substring(3)
+                input == "/." -> input = "/"
+                input.startsWith("/../") -> {
+                    input = "/" + input.substring(4)
+                    removeLastOutputSegment(output)
                 }
-                else -> stack.addLast(segment)
+                input == "/.." -> {
+                    input = "/"
+                    removeLastOutputSegment(output)
+                }
+                input == "." || input == ".." -> input = ""
+                else -> {
+                    val searchStart = if (input.startsWith("/")) 1 else 0
+                    val nextSlash = input.indexOf('/', searchStart)
+                    val segmentEnd = if (nextSlash == -1) input.length else nextSlash
+                    output.append(input, 0, segmentEnd)
+                    input = input.substring(segmentEnd)
+                }
             }
         }
-        var result = stack.joinToString("/", prefix = if (absolute) "/" else "")
-        if (path.endsWith("/") && !result.endsWith("/")) {
-            result += "/"
+        return output.toString()
+    }
+
+    private fun removeLastOutputSegment(output: StringBuilder) {
+        val lastSlash = output.lastIndexOf("/")
+        if (lastSlash >= 0) {
+            output.setLength(lastSlash)
+        } else {
+            output.setLength(0)
         }
-        return result.ifEmpty { if (absolute) "/" else "" }
     }
 
     private fun Char.isHexDigit(): Boolean =

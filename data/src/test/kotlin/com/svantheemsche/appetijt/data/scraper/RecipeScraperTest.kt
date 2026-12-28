@@ -842,6 +842,36 @@ class RecipeScraperTest {
     }
 
     @Test
+    fun `parseDocument keeps consecutive path slashes distinct`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/recipes//soup",
+                    "recipeIngredient": ["wrong recipe"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/recipes/soup",
+                    "recipeIngredient": ["right recipe"]
+                  }
+                ]
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(
+            "https://example.com/recipes/soup",
+            Jsoup.parse(html)
+        )
+        assertEquals(listOf("right recipe"), result.ingredients)
+    }
+
+    @Test
     fun `parseDocument prefers usable ingredients when duplicate recipe nodes match`() {
         val html = """
             <html>

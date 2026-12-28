@@ -240,15 +240,16 @@ object IngredientNormalizer {
                 val tokens = IngredientText.tokenize(content).filterNot { token ->
                     token.any(Char::isDigit)
                 }
-                val containsServingNote = tokens.any { token -> token in SERVING_GARNISH_NOTE_TOKENS }
+                val servingIndex = tokens.indexOfFirst { token -> token in SERVING_GARNISH_NOTE_TOKENS }
                 val containsNote = tokens.any { token -> token in PARENTHETICAL_NOTE_TOKENS }
                 when {
                     tokens.isEmpty() -> emptyList()
-                    containsServingNote -> emptyList()
+                    servingIndex == 0 -> emptyList()
                     content.any(Char::isDigit) || containsNote -> buildList {
-                        for ((index, token) in tokens.withIndex()) {
+                        val scopedTokens = if (servingIndex > 0) tokens.take(servingIndex) else tokens
+                        for ((index, token) in scopedTokens.withIndex()) {
                             if (token in QUALIFIERS) {
-                                val previous = tokens.getOrNull(index - 1)
+                                val previous = scopedTokens.getOrNull(index - 1)
                                 add(
                                     if (previous != null && previous in NEGATION_WORDS) {
                                         "$previous $token"

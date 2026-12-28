@@ -20,7 +20,6 @@ package com.svantheemsche.appetijt.data.ingestion
 
 import com.svantheemsche.appetijt.data.BuildConfig
 import com.svantheemsche.appetijt.data.auth.GroceryAuthManager
-import com.svantheemsche.appetijt.domain.model.GroceryCatalogLimits
 import com.svantheemsche.appetijt.domain.model.GroceryItem
 import com.svantheemsche.appetijt.domain.model.SyncError
 import com.svantheemsche.appetijt.domain.model.SyncResult
@@ -97,13 +96,6 @@ class GroceryIngestionServiceImpl(
                 return Result.failure(pageResult.exceptionOrNull() ?: SyncError.UnknownError("Failed to fetch page"))
             }
             val page = pageResult.getOrThrow()
-            if (page.totalFound > GroceryCatalogLimits.MAX_ITEMS) {
-                return Result.failure(
-                    SyncError.IoError(
-                        "Grocery catalog exceeds maximum of ${GroceryCatalogLimits.MAX_ITEMS} products"
-                    )
-                )
-            }
             if (page.productsReturned == 0) {
                 if (skip < page.totalFound) {
                     return Result.failure(
