@@ -439,35 +439,58 @@ class RecipeScraper(
     }
 
     private fun sameUrl(candidate: URI, target: URI): Boolean {
-        val candidateHost = normalizedHost(candidate) ?: return false
-        val targetHost = normalizedHost(target) ?: return false
+        val candidateAuthority = normalizedAuthority(candidate) ?: return false
+        val targetAuthority = normalizedAuthority(target) ?: return false
         return candidate.scheme.equals(target.scheme, ignoreCase = true) &&
-            candidateHost == targetHost &&
-            normalizedPort(candidate) == normalizedPort(target) &&
+            candidateAuthority == targetAuthority &&
             canonicalPath(candidate) == canonicalPath(target) &&
             normalizedQuery(candidate) == normalizedQuery(target)
     }
 
-    private fun normalizedHost(uri: URI): String? {
-        val host = uri.host?.trim()?.takeIf { it.isNotEmpty() }
-            ?: uri.rawAuthority
-                ?.substringAfterLast('@')
-                ?.let { authority ->
-                    if (authority.startsWith("[")) {
-                        authority.substringBefore(']') + "]"
-                    } else {
-                        authority.substringBefore(':')
-                    }
-                }
-                ?.trim()
-                ?.takeIf { it.isNotEmpty() }
-            ?: return null
-        if (host.startsWith("[")) return host.lowercase()
-        return try {
-            IDN.toASCII(host, IDN.ALLOW_UNASSIGNED).lowercase()
-        } catch (e: Exception) {
-            null
+    private data class NormalizedAuthority(val host: String, val port: Int)
+
+    private fun normalizedAuthority(uri: URI): NormalizedAuthority? {
+        val rawAuthority = uri.rawAuthority ?: return null
+        val authority = rawAuthority.substringAfterLast('@')
+        if (authority.isEmpty()) return null
+        val hostRaw: String
+        val portRaw: String?
+        if (authority.startsWith("[")) {
+            val end = authority.indexOf(']')
+            if (end < 0) return null
+            hostRaw = authority.substring(0, end + 1)
+            portRaw = authority.substring(end + 1).removePrefix(":").takeIf { it.isNotEmpty() }
+        } else {
+            val colon = authority.lastIndexOf(':')
+            if (colon >= 0 && authority.indexOf(':') == colon) {
+                hostRaw = authority.substring(0, colon)
+                portRaw = authority.substring(colon + 1).takeIf { it.isNotEmpty() }
+            } else {
+                hostRaw = authority
+                portRaw = null
+            }
         }
+        if (hostRaw.isEmpty()) return null
+        val port = if (portRaw != null) {
+            portRaw.toIntOrNull()?.takeIf { it in 0..65535 } ?: return null
+        } else {
+            when (uri.scheme?.lowercase()) {
+                "http" -> 80
+                "https" -> 443
+                else -> -1
+            }
+        }
+        val host = if (hostRaw.startsWith("[")) {
+            hostRaw.lowercase()
+        } else {
+            try {
+                IDN.toASCII(hostRaw, IDN.ALLOW_UNASSIGNED).lowercase()
+            } catch (e: Exception) {
+                return null
+            }
+        }
+        if (host.isEmpty()) return null
+        return NormalizedAuthority(host, port)
     }
 
     /**
@@ -643,15 +666,6 @@ class RecipeScraper(
             resolved.takeIf { it.toString().length <= MAX_URL_REFERENCE_LENGTH }
         } catch (e: Exception) {
             null
-        }
-    }
-
-    private fun normalizedPort(uri: URI): Int {
-        if (uri.port != -1) return uri.port
-        return when (uri.scheme?.lowercase()) {
-            "http" -> 80
-            "https" -> 443
-            else -> -1
         }
     }
 

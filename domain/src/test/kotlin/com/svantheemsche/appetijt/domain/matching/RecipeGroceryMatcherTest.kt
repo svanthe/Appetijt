@@ -446,6 +446,22 @@ class RecipeGroceryMatcherTest {
             )
         )
         assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, notGrated.reason)
+
+        val notGratedShortForm = assertManual(
+            RecipeGroceryMatcher.match(
+                "200 g niet geraspt kaas",
+                listOf(item("TAN6", "GERASPTE KAAS", "Zuivel"))
+            )
+        )
+        assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, notGratedShortForm.reason)
+
+        val lactoseFreeMilk = assertMatched(
+            RecipeGroceryMatcher.match(
+                "melk",
+                listOf(item("TAN7", "MELK ZONDER LACTOSE", "Zuivel"))
+            )
+        )
+        assertEquals("TAN7", lactoseFreeMilk.groceryItem.technicalArticleNumber)
     }
 
     @Test

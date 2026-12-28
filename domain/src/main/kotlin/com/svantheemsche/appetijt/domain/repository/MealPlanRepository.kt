@@ -27,6 +27,7 @@ interface MealPlanRepository {
     suspend fun addRecipeFromSharedText(text: String, date: LocalDate): WorkResult<Unit>
     suspend fun addRecipeFromSharedText(text: String, titleFallback: String?, date: LocalDate): WorkResult<Unit>
     suspend fun addRecipeFromSharedTextOnce(
+        requestId: String,
         text: String,
         titleFallback: String?,
         date: LocalDate

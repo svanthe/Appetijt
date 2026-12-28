@@ -43,7 +43,12 @@ class SharedPreferencesPendingShareStore(context: Context) : PendingShareStore {
                     if (text.isEmpty() || dateText.isEmpty()) continue
                     val date = runCatching { LocalDate.parse(dateText) }.getOrNull() ?: continue
                     val title = if (item.isNull("title")) null else item.optString("title").ifEmpty { null }
-                    add(PendingSharedRecipe(text, title, date))
+                    val id = item.optString("id", "").ifEmpty {
+                        java.util.UUID.nameUUIDFromBytes(
+                            "$text\u0000${title.orEmpty()}\u0000$date".toByteArray()
+                        ).toString()
+                    }
+                    add(PendingSharedRecipe(text, title, date, id))
                 }
             }
         } catch (e: Exception) {

@@ -28,10 +28,12 @@ import com.svantheemsche.appetijt.data.local.converter.DateConverters
 import com.svantheemsche.appetijt.data.local.converter.RecipeIngredientConverters
 import com.svantheemsche.appetijt.data.local.dao.GroceryItemDao
 import com.svantheemsche.appetijt.data.local.dao.MealEntryDao
+import com.svantheemsche.appetijt.data.local.dao.ProcessedShareRequestDao
 import com.svantheemsche.appetijt.data.local.dao.PurchaseLogDao
 import com.svantheemsche.appetijt.data.local.dao.RecipeDao
 import com.svantheemsche.appetijt.data.local.entity.GroceryItemEntity
 import com.svantheemsche.appetijt.data.local.entity.MealEntryEntity
+import com.svantheemsche.appetijt.data.local.entity.ProcessedShareRequestEntity
 import com.svantheemsche.appetijt.data.local.entity.PurchaseLogEntity
 import com.svantheemsche.appetijt.data.local.entity.RecipeEntity
 
@@ -40,7 +42,8 @@ import com.svantheemsche.appetijt.data.local.entity.RecipeEntity
         RecipeEntity::class,
         MealEntryEntity::class,
         GroceryItemEntity::class,
-        PurchaseLogEntity::class
+        PurchaseLogEntity::class,
+        ProcessedShareRequestEntity::class
     ],
     version = AppetijtDatabase.DATABASE_VERSION,
     exportSchema = false
@@ -51,9 +54,10 @@ abstract class AppetijtDatabase : RoomDatabase() {
     abstract fun mealEntryDao(): MealEntryDao
     abstract fun groceryItemDao(): GroceryItemDao
     abstract fun purchaseLogDao(): PurchaseLogDao
+    abstract fun processedShareRequestDao(): ProcessedShareRequestDao
 
     companion object {
-        const val DATABASE_VERSION = 4
+        const val DATABASE_VERSION = 5
 
         /**
          * Room identity hash of the v1 schema, required for restoring old backups.
@@ -150,6 +154,19 @@ abstract class AppetijtDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `processed_share_requests` (
+                        `requestId` TEXT NOT NULL,
+                        PRIMARY KEY(`requestId`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         // Migration from v2 to v1 (downgrade) - drops tables added in v2
         private val MIGRATION_2_1 = object : Migration(2, 1) {
             override fun migrate(database: SupportSQLiteDatabase) {
@@ -164,7 +181,7 @@ abstract class AppetijtDatabase : RoomDatabase() {
                 AppetijtDatabase::class.java,
                 name
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_2_1, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_2_1, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
         }
 

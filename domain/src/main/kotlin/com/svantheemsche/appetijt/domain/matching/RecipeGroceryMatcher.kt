@@ -154,12 +154,10 @@ object RecipeGroceryMatcher {
                     IngredientText.tokenize(item.nameShort)
                 )
             )
-            if (resolvedProduct.excludedDescriptors.isNotEmpty()) return@mapNotNull null
             val productTokens = resolvedProduct.tokens
             if (excludedDescriptors.any { excluded ->
                     productTokens.any { productToken ->
-                        productToken == excluded ||
-                            IngredientText.stem(productToken) == IngredientText.stem(excluded)
+                        canonicalDescriptor(productToken) == canonicalDescriptor(excluded)
                     }
                 }
             ) {
@@ -326,6 +324,11 @@ object RecipeGroceryMatcher {
             index++
         }
         return ResolvedQualifiers(result, excluded)
+    }
+
+    private fun canonicalDescriptor(token: String): String {
+        val stemmed = IngredientText.stem(token)
+        return if (stemmed.length > 4 && stemmed.endsWith('e')) stemmed.dropLast(1) else stemmed
     }
 
     private fun hasContradictoryQualifier(

@@ -4,6 +4,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.svantheemsche.appetijt.data.local.AppetijtDatabase
 import com.svantheemsche.appetijt.data.local.dao.MealEntryDao
+import com.svantheemsche.appetijt.data.local.dao.ProcessedShareRequestDao
 import com.svantheemsche.appetijt.data.local.dao.RecipeDao
 import com.svantheemsche.appetijt.data.scraper.RecipeScraper
 import com.svantheemsche.appetijt.data.share.SharedTextUrlExtractor
@@ -34,17 +35,19 @@ class MealPlanRepositoryImplTest {
 
     private val recipeDao = mockk<RecipeDao>()
     private val mealEntryDao = mockk<MealEntryDao>()
+    private val processedShareRequestDao = mockk<ProcessedShareRequestDao>()
     private val scraper = mockk<RecipeScraper>()
     private val extractor = mockk<SharedTextUrlExtractor>()
 
     private val repository = MealPlanRepositoryImpl(
-        recipeDao, mealEntryDao, scraper, extractor
+        recipeDao, mealEntryDao, scraper, extractor, processedShareRequestDao
     ) { block -> block() }
 
     @Before
     fun setup() {
         coEvery { mealEntryDao.hasRecipeUrlOnDate(any(), any()) } returns false
-        coEvery { recipeDao.hasRecipeUrl(any()) } returns false
+        coEvery { processedShareRequestDao.isProcessed(any()) } returns false
+        coEvery { processedShareRequestDao.markProcessed(any()) } returns Unit
     }
 
     @Test
@@ -169,7 +172,7 @@ class MealPlanRepositoryImplTest {
     }
 
     @Test
-    fun `idempotent replay skips a previously saved URL even after meal plan changes`() = runBlocking {
+    fun `idempotent replay skips a request whose completion marker exists`() = runBlocking {
         val text = "https://example.com/recipe"
         val url = "https://example.com/recipe"
         val date = LocalDate.now().plusDays(3)
@@ -177,13 +180,33 @@ class MealPlanRepositoryImplTest {
         every { extractor.extractUrl(text) } returns WorkResult.Success(url)
         every { extractor.extractTitleGuess(any(), any()) } returns null
         coEvery { scraper.scrape(url) } returns WorkResult.Success(metadata)
-        coEvery { recipeDao.hasRecipeUrl(url) } returns true
+        coEvery { processedShareRequestDao.isProcessed("request-1") } returns true
 
-        val result = repository.addRecipeFromSharedTextOnce(text, null, date)
+        val result = repository.addRecipeFromSharedTextOnce("request-1", text, null, date)
 
         assertTrue(result is WorkResult.Success)
         coVerify(exactly = 0) { recipeDao.insertRecipe(any()) }
         coVerify(exactly = 0) { mealEntryDao.insertMealEntry(any()) }
+    }
+
+    @Test
+    fun `new queued request schedules existing recipe URL on its requested date`() = runBlocking {
+        val text = "https://example.com/recipe"
+        val url = "https://example.com/recipe"
+        val date = LocalDate.now().plusDays(3)
+        val metadata = Recipe(url = url, title = "Recipe", imageUrl = null, sourceApp = "App")
+        every { extractor.extractUrl(text) } returns WorkResult.Success(url)
+        every { extractor.extractTitleGuess(any(), any()) } returns null
+        coEvery { scraper.scrape(url) } returns WorkResult.Success(metadata)
+        coEvery { recipeDao.insertRecipe(any()) } returns 5L
+        coEvery { mealEntryDao.insertMealEntry(any()) } returns Unit
+
+        val result = repository.addRecipeFromSharedTextOnce("request-2", text, null, date)
+
+        assertTrue(result is WorkResult.Success)
+        coVerify(exactly = 1) { recipeDao.insertRecipe(any()) }
+        coVerify(exactly = 1) { mealEntryDao.insertMealEntry(any()) }
+        coVerify(exactly = 1) { processedShareRequestDao.markProcessed(any()) }
     }
 
     @Test
@@ -218,7 +241,8 @@ class MealPlanRepositoryImplTest {
                 database.recipeDao(),
                 database.mealEntryDao(),
                 scraper,
-                extractor
+                extractor,
+                database.processedShareRequestDao()
             ) { block -> block() }
             val id = database.recipeDao().insertRecipe(
                 RecipeEntity(

@@ -279,6 +279,7 @@ class MainActivity : ComponentActivity() {
                 mealEntryDao = database.mealEntryDao(),
                 scraper = createRecipeScraper(),
                 extractor = SharedTextUrlExtractor(),
+                processedShareRequestDao = database.processedShareRequestDao(),
                 transactionRunner = { block -> database.withTransaction { block() } }
             )
         }
@@ -316,6 +317,7 @@ class MainActivity : ComponentActivity() {
             mealEntryDao = database.mealEntryDao(),
             scraper = RecipeScraper(),
             extractor = SharedTextUrlExtractor(),
+            processedShareRequestDao = database.processedShareRequestDao(),
             transactionRunner = { block -> database.withTransaction { block() } }
         )
         grocerySyncRepository = GrocerySyncRepositoryImpl(

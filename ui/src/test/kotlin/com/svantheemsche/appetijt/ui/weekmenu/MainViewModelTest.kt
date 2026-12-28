@@ -67,8 +67,8 @@ class MainViewModelTest {
         every { mockGetRecipesUseCase(any()) } returns flowOf(emptyList())
         every { mockGetRecipesUseCase(LocalDate.now()) } returns todayRecipes
         every { mockGetLibraryUseCase(any()) } returns flowOf(emptyList())
-        coEvery { mockRepository.addRecipeFromSharedTextOnce(any(), any(), any()) } coAnswers {
-            mockRepository.addRecipeFromSharedText(firstArg(), secondArg(), thirdArg())
+        coEvery { mockRepository.addRecipeFromSharedTextOnce(any(), any(), any(), any()) } coAnswers {
+            mockRepository.addRecipeFromSharedText(secondArg(), thirdArg(), arg(3))
         }
 
         viewModel = MainViewModel(
@@ -579,7 +579,7 @@ class MainViewModelTest {
         } coAnswers { saveGate.await() }
         val replacement = mockk<MealPlanRepository>()
         coEvery { replacement.addRecipeFromSharedText(any(), any(), any()) } returns WorkResult.Success(Unit)
-        coEvery { replacement.addRecipeFromSharedTextOnce(any(), any(), any()) } returns WorkResult.Success(Unit)
+        coEvery { replacement.addRecipeFromSharedTextOnce(any(), any(), any(), any()) } returns WorkResult.Success(Unit)
         val date = viewModel.state.value.selectedDate
         val firstImport = launch { viewModel.importDatabase(firstUri) }
         runCurrent()
@@ -608,7 +608,7 @@ class MainViewModelTest {
         advanceUntilIdle()
 
         coVerify(exactly = 1) {
-            replacement.addRecipeFromSharedTextOnce("https://e.com/interrupted", "Interrupted", date)
+            replacement.addRecipeFromSharedTextOnce(any(), "https://e.com/interrupted", "Interrupted", date)
         }
     }
 
@@ -644,7 +644,7 @@ class MainViewModelTest {
         coEvery { mockRepository.addRecipeFromSharedText(any(), any(), any()) } returns WorkResult.Success(Unit)
         val replacement = mockk<MealPlanRepository>()
         coEvery { replacement.addRecipeFromSharedText(any(), any(), any()) } returns WorkResult.Success(Unit)
-        coEvery { replacement.addRecipeFromSharedTextOnce(any(), any(), any()) } returns WorkResult.Success(Unit)
+        coEvery { replacement.addRecipeFromSharedTextOnce(any(), any(), any(), any()) } returns WorkResult.Success(Unit)
         val date = viewModel.state.value.selectedDate
         val importJob = launch { viewModel.importDatabase(uri) }
         runCurrent()
@@ -667,7 +667,7 @@ class MainViewModelTest {
 
         coVerify(exactly = 0) { mockRepository.addRecipeFromSharedText(any(), any(), any()) }
         coVerify(exactly = 1) {
-            replacement.addRecipeFromSharedTextOnce("https://e.com/replaced", "Replaced recipe", date)
+            replacement.addRecipeFromSharedTextOnce(any(), "https://e.com/replaced", "Replaced recipe", date)
         }
     }
 

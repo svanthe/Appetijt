@@ -436,6 +436,7 @@ class MainViewModel(
                     inFlightSharedReplay = request
                     try {
                         result = mealPlanRepository.addRecipeFromSharedTextOnce(
+                            request.id,
                             request.sharedText,
                             request.title,
                             request.date
@@ -517,6 +518,30 @@ class MainViewModel(
                 // The exporter closes the current Room instance. Stop all DAO collectors and
                 // any grocery sync first so nothing writes through a closed database.
                 stopDatabaseObservers()
+                val interrupted = interruptedReplayDuringImport
+                if (interrupted != null) {
+                    val persisted = pendingQueueMutex.withLock {
+                        if (pendingSharedRecipes.none { it.id == interrupted.id }) {
+                            pendingSharedRecipes.addFirst(interrupted)
+                            persistQueueLocked()
+                        } else {
+                            true
+                        }
+                    }
+                    interruptedReplayDuringImport = null
+                    if (!persisted) {
+                        isDatabaseImporting = false
+                        replayPendingAfterImport = false
+                        restartDatabaseObservers()
+                        _state.update {
+                            it.copy(
+                                isLoading = false,
+                                errorMessage = "Could not preserve pending recipe before import"
+                            )
+                        }
+                        return@async false
+                    }
+                }
                 val success = databaseExporter.importFromUri(uri)
                 Timber.d("Import database result: $success")
                 if (!success) {
@@ -544,22 +569,6 @@ class MainViewModel(
                 }
 
                 _state.update { it.copy(isLoading = false) }
-                // A share whose save was interrupted by this successful replacement must
-                // be applied to the restored database rather than only the old one.
-                interruptedReplayDuringImport?.let { interrupted ->
-                    val persisted = pendingQueueMutex.withLock {
-                        if (pendingSharedRecipes.none { it === interrupted }) {
-                            pendingSharedRecipes.addFirst(interrupted)
-                            persistQueueLocked()
-                        } else {
-                            true
-                        }
-                    }
-                    if (!persisted) {
-                        _state.update { it.withSnackbar("Could not update queued recipes") }
-                    }
-                }
-                interruptedReplayDuringImport = null
                 // Release the import guard before invoking the success callback. Queued
                 // shares are replayed only by updateDependencies() after the callback has
                 // installed the restored repositories, even if replacement is deferred.

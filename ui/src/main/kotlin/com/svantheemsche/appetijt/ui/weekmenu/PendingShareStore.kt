@@ -19,11 +19,13 @@
 package com.svantheemsche.appetijt.ui.weekmenu
 
 import java.time.LocalDate
+import java.util.UUID
 
 data class PendingSharedRecipe(
     val sharedText: String,
     val title: String?,
-    val date: LocalDate
+    val date: LocalDate,
+    val id: String = UUID.randomUUID().toString()
 )
 
 /** Durable storage for share intents deferred until a database import completes. */

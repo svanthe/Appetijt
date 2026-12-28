@@ -197,6 +197,20 @@ class RecipeGroceryMatcherRepositoryImplTest {
     }
 
     @Test
+    fun `embedded NUL in legacy product name keeps the suffix`() = runBlocking {
+        groceryItemDao.insertGroceryItems(
+            listOf(entity("SKU4", "TAN4", "BOTER\u0000 GEZOUTEN", "Zuivel"))
+        )
+
+        val result = repository.matchIngredient("boter", technicalArticleNumber = "TAN4")
+
+        assertTrue(result is IngredientMatchResult.Matched)
+        result as IngredientMatchResult.Matched
+        assertTrue(result.groceryItem.nameShort.contains("GEZOUTEN"))
+        assertEquals("BOTER  GEZOUTEN", result.groceryItem.nameShort)
+    }
+
+    @Test
     fun `rejects batches larger than configured maximum`() = runBlocking {
         val batch = List(RecipeGroceryMatcher.MAX_BATCH_SIZE + 1) { "500g bloem" }
 

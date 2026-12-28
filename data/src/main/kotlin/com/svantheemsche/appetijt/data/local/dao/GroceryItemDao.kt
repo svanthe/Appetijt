@@ -38,7 +38,7 @@ interface GroceryItemDao {
 
     @Query(
         "SELECT skuId, technicalArticleNumber, " +
-            "substr(CAST(REPLACE(CAST(nameShort AS BLOB), X'00', X'20') AS TEXT), 1, 512) AS nameShort, " +
+            "CAST(substr(CAST(nameShort AS BLOB), 1, 2048) AS TEXT) AS nameShort, " +
             "substr(mainCategory, 1, 128) AS mainCategory, " +
             "substr(unitOfMeasure, 1, 128) AS unitOfMeasure, standardUnitSize, " +
             "substr(providerProductId, 1, 128) AS providerProductId, " +
@@ -64,7 +64,7 @@ interface GroceryItemDao {
     // being materialized on the Match path before the repository can truncate them.
     @Query(
         "SELECT skuId, technicalArticleNumber, " +
-            "substr(CAST(REPLACE(CAST(nameShort AS BLOB), X'00', X'20') AS TEXT), 1, 512) AS nameShort, " +
+            "CAST(substr(CAST(nameShort AS BLOB), 1, 2048) AS TEXT) AS nameShort, " +
             "substr(mainCategory, 1, 128) AS mainCategory, " +
             "substr(unitOfMeasure, 1, 128) AS unitOfMeasure, standardUnitSize, " +
             "substr(providerProductId, 1, 128) AS providerProductId, " +

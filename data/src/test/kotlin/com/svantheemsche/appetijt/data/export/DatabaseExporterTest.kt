@@ -1589,6 +1589,10 @@ class DatabaseExporterTest {
                 "CREATE INDEX IF NOT EXISTS `index_purchase_log_groceryIdFk` " +
                     "ON `purchase_log` (`groceryIdFk`)"
             )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `processed_share_requests` " +
+                    "(`requestId` TEXT NOT NULL, PRIMARY KEY(`requestId`))"
+            )
             db.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
             db.execSQL(
                 "INSERT INTO room_master_table (id, identity_hash) VALUES (42, ?)",

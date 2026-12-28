@@ -19,7 +19,9 @@
 package com.svantheemsche.appetijt.data.repository
 
 import com.svantheemsche.appetijt.data.local.dao.MealEntryDao
+import com.svantheemsche.appetijt.data.local.dao.ProcessedShareRequestDao
 import com.svantheemsche.appetijt.data.local.dao.RecipeDao
+import com.svantheemsche.appetijt.data.local.entity.ProcessedShareRequestEntity
 import com.svantheemsche.appetijt.data.local.entity.MealEntryEntity
 import com.svantheemsche.appetijt.data.local.entity.RecipeEntity
 import com.svantheemsche.appetijt.data.local.entity.RecipeMetadataEntity
@@ -48,6 +50,7 @@ class MealPlanRepositoryImpl(
     private val mealEntryDao: MealEntryDao,
     private val scraper: RecipeScraper,
     private val extractor: SharedTextUrlExtractor,
+    private val processedShareRequestDao: ProcessedShareRequestDao,
     private val transactionRunner: suspend (suspend () -> Any?) -> Any?
 ) : MealPlanRepository {
 
@@ -60,20 +63,21 @@ class MealPlanRepositoryImpl(
     }
 
     override suspend fun addRecipeFromSharedText(text: String, titleFallback: String?, date: LocalDate): WorkResult<Unit> =
-        addRecipeFromSharedTextInternal(text, titleFallback, date, idempotentReplay = false)
+        addRecipeFromSharedTextInternal(text, titleFallback, date, requestId = null)
 
     override suspend fun addRecipeFromSharedTextOnce(
+        requestId: String,
         text: String,
         titleFallback: String?,
         date: LocalDate
     ): WorkResult<Unit> =
-        addRecipeFromSharedTextInternal(text, titleFallback, date, idempotentReplay = true)
+        addRecipeFromSharedTextInternal(text, titleFallback, date, requestId = requestId)
 
     private suspend fun addRecipeFromSharedTextInternal(
         text: String,
         titleFallback: String?,
         date: LocalDate,
-        idempotentReplay: Boolean
+        requestId: String?
     ): WorkResult<Unit> {
         // 1. Extract URL
         val urlResult = extractor.extractUrl(text)
@@ -112,12 +116,14 @@ class MealPlanRepositoryImpl(
             currentCoroutineContext().ensureActive()
             withContext(NonCancellable) {
                 inTransaction {
-                    val alreadySaved = if (idempotentReplay) {
-                        recipeDao.hasRecipeUrl(metadata.url)
-                    } else {
-                        mealEntryDao.hasRecipeUrlOnDate(metadata.url, date)
+                    if (requestId != null &&
+                        processedShareRequestDao.isProcessed(requestId)
+                    ) {
+                        return@inTransaction WorkResult.Success(Unit)
                     }
-                    if (alreadySaved) {
+                    if (requestId == null &&
+                        mealEntryDao.hasRecipeUrlOnDate(metadata.url, date)
+                    ) {
                         return@inTransaction WorkResult.Success(Unit)
                     }
                     Timber.d("Saving recipe to database: ${metadata.title}")
@@ -137,6 +143,11 @@ class MealPlanRepositoryImpl(
                             recipeId = recipeId
                         )
                     )
+                    if (requestId != null) {
+                        processedShareRequestDao.markProcessed(
+                            ProcessedShareRequestEntity(requestId)
+                        )
+                    }
                     Timber.d("Successfully saved recipe with ID: $recipeId for date: $date")
                     WorkResult.Success(Unit)
                 }

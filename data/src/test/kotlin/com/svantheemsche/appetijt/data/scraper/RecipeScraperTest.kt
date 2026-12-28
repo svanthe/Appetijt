@@ -945,6 +945,36 @@ class RecipeScraperTest {
     }
 
     @Test
+    fun `parseDocument preserves explicit ports on internationalized hosts`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "https://bücher.example:444/recipe",
+                    "recipeIngredient": ["wrong endpoint"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "https://bücher.example/recipe",
+                    "recipeIngredient": ["right endpoint"]
+                  }
+                ]
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(
+            "https://xn--bcher-kva.example/recipe",
+            Jsoup.parse(html)
+        )
+        assertEquals(listOf("right endpoint"), result.ingredients)
+    }
+
+    @Test
     fun `parseDocument keeps non-tracking query parameters significant`() {
         val html = """
             <html>

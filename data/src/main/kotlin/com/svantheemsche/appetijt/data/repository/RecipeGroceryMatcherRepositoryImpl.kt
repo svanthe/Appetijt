@@ -142,19 +142,22 @@ class RecipeGroceryMatcherRepositoryImpl(
         return candidates.distinct()
     }
 
-    private fun GroceryItemEntity.toDomain(): GroceryItem = GroceryItem(
-        skuId = skuId,
-        technicalArticleNumber = technicalArticleNumber,
-        nameShort = IngredientLimits.truncateLine(nameShort, MAX_GROCERY_NAME_LENGTH),
-        mainCategory = mainCategory,
-        unitOfMeasure = unitOfMeasure,
-        standardUnitSize = standardUnitSize,
-        providerProductId = providerProductId,
-        rawCategoryPath = rawCategoryPath,
-        // Both write and read truncation cap names at exactly this length, so a stored
-        // maximum-length name is conservatively treated as potentially truncated.
-        nameWasTruncated = nameShort.length >= MAX_GROCERY_NAME_LENGTH - 1
-    )
+    private fun GroceryItemEntity.toDomain(): GroceryItem {
+        val normalizedName = nameShort.replace('\u0000', ' ')
+        return GroceryItem(
+            skuId = skuId,
+            technicalArticleNumber = technicalArticleNumber,
+            nameShort = IngredientLimits.truncateLine(normalizedName, MAX_GROCERY_NAME_LENGTH),
+            mainCategory = mainCategory,
+            unitOfMeasure = unitOfMeasure,
+            standardUnitSize = standardUnitSize,
+            providerProductId = providerProductId,
+            rawCategoryPath = rawCategoryPath,
+            // Both write and read truncation cap names at exactly this length, so a stored
+            // maximum-length name is conservatively treated as potentially truncated.
+            nameWasTruncated = normalizedName.length >= MAX_GROCERY_NAME_LENGTH - 1
+        )
+    }
 
     private companion object {
         // Process-wide so replacing the repository after a database import cannot
