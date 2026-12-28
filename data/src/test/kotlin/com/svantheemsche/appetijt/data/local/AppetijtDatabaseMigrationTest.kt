@@ -22,6 +22,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import com.svantheemsche.appetijt.data.local.entity.GroceryItemEntity
+import com.svantheemsche.appetijt.data.local.entity.RecipeEntity
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -105,6 +106,104 @@ class AppetijtDatabaseMigrationTest {
         } finally {
             AppetijtDatabase.clearInstance()
         }
+        }
+    }
+
+    @Test
+    fun `migration 3 to 4 adds ingredients column and keeps recipe data`() {
+        runBlocking {
+            val dbFile = context.getDatabasePath("appetijt_database")
+            dbFile.parentFile?.mkdirs()
+            SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { db ->
+                db.execSQL("PRAGMA user_version = 3")
+                db.execSQL(
+                    """
+                    CREATE TABLE recipes (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        url TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        imageUrl TEXT,
+                        sourceApp TEXT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE meal_plan (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        date TEXT NOT NULL,
+                        recipeId INTEGER NOT NULL,
+                        FOREIGN KEY(recipeId) REFERENCES recipes(id)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX index_meal_plan_date ON meal_plan (date)")
+                db.execSQL("CREATE UNIQUE INDEX index_meal_plan_date_recipeId ON meal_plan (date, recipeId)")
+                db.execSQL(
+                    """
+                    CREATE TABLE grocery_items (
+                        skuId TEXT NOT NULL,
+                        technicalArticleNumber TEXT NOT NULL,
+                        nameShort TEXT NOT NULL,
+                        mainCategory TEXT NOT NULL,
+                        unitOfMeasure TEXT NOT NULL,
+                        standardUnitSize REAL NOT NULL,
+                        providerProductId TEXT,
+                        rawCategoryPath TEXT,
+                        PRIMARY KEY(skuId)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX index_grocery_items_technicalArticleNumber " +
+                        "ON grocery_items (technicalArticleNumber)"
+                )
+                db.execSQL("CREATE INDEX index_grocery_items_mainCategory ON grocery_items (mainCategory)")
+                db.execSQL(
+                    """
+                    CREATE TABLE purchase_log (
+                        transactionId INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        groceryIdFk TEXT NOT NULL,
+                        quantityPurchased REAL NOT NULL,
+                        effectivePricePerUom REAL NOT NULL,
+                        FOREIGN KEY(groceryIdFk) REFERENCES grocery_items(skuId)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX index_purchase_log_groceryIdFk ON purchase_log (groceryIdFk)")
+                db.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
+                db.execSQL(
+                    "INSERT INTO room_master_table (id, identity_hash) VALUES (42, ?)",
+                    arrayOf(AppetijtDatabase.V3_IDENTITY_HASH)
+                )
+                db.execSQL(
+                    "INSERT INTO recipes (id, url, title) VALUES (1, 'https://example.com', 'Kept v3 recipe')"
+                )
+            }
+
+            val database = AppetijtDatabase.getDatabase(context)
+            try {
+                val kept = database.recipeDao().getRecipeById(1)
+                assertEquals("Kept v3 recipe", kept?.title)
+                assertEquals(emptyList<String>(), kept?.ingredients)
+
+                database.recipeDao().insertRecipe(
+                    RecipeEntity(
+                        id = 2,
+                        url = "https://example.com/new",
+                        title = "New recipe",
+                        imageUrl = null,
+                        sourceApp = null,
+                        ingredients = listOf("500 g bloem", "2 eieren")
+                    )
+                )
+                val loaded = database.recipeDao().getRecipeById(2)
+                assertEquals(listOf("500 g bloem", "2 eieren"), loaded?.ingredients)
+            } finally {
+                AppetijtDatabase.clearInstance()
+            }
         }
     }
 

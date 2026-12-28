@@ -42,7 +42,13 @@ class MealPlanRepositoryImplTest {
         val text = "Check this: https://example.com"
         val url = "https://example.com"
         val date = LocalDate.now()
-        val metadata = Recipe(url = url, title = "Title", imageUrl = "image", sourceApp = "App")
+        val metadata = Recipe(
+            url = url,
+            title = "Title",
+            imageUrl = "image",
+            sourceApp = "App",
+            ingredients = listOf("500 g bloem")
+        )
 
         every { extractor.extractUrl(text) } returns WorkResult.Success(url)
         every { extractor.extractTitleGuess(any(), any()) } returns null
@@ -55,6 +61,7 @@ class MealPlanRepositoryImplTest {
 
         // Then
         assertTrue(result is WorkResult.Success)
+        coVerify { recipeDao.insertRecipe(match { it.ingredients == listOf("500 g bloem") }) }
     }
 
     @Test
@@ -136,7 +143,14 @@ class MealPlanRepositoryImplTest {
         // Given
         val date = LocalDate.now()
         val entities = listOf(
-            RecipeEntity(id = 1L, url = "u1", title = "T1", imageUrl = "i1", sourceApp = "S1")
+            RecipeEntity(
+                id = 1L,
+                url = "u1",
+                title = "T1",
+                imageUrl = "i1",
+                sourceApp = "S1",
+                ingredients = listOf("500 g bloem")
+            )
         )
         every { mealEntryDao.getRecipesForDate(date) } returns flowOf(entities)
 
@@ -146,6 +160,7 @@ class MealPlanRepositoryImplTest {
         // Then
         assertEquals(1, result.size)
         assertEquals("T1", result[0].title)
+        assertEquals(listOf("500 g bloem"), result[0].ingredients)
     }
 
     @Test
@@ -215,7 +230,16 @@ class MealPlanRepositoryImplTest {
     @Test
     fun `getAllUniqueRecipes returns unique recipes`() = runBlocking {
         // Given
-        val entities = listOf(RecipeEntity(id = 1, url = "u", title = "T", imageUrl = null, sourceApp = "S"))
+        val entities = listOf(
+            RecipeEntity(
+                id = 1,
+                url = "u",
+                title = "T",
+                imageUrl = null,
+                sourceApp = "S",
+                ingredients = listOf("2 eieren")
+            )
+        )
         every { recipeDao.getAllUniqueRecipes() } returns flowOf(entities)
 
         // When
@@ -224,6 +248,7 @@ class MealPlanRepositoryImplTest {
         // Then
         assertEquals(1, result.size)
         assertEquals("T", result[0].title)
+        assertEquals(listOf("2 eieren"), result[0].ingredients)
     }
 
     @Test
@@ -244,7 +269,13 @@ class MealPlanRepositoryImplTest {
     @Test
     fun `addRecipeToDate clones recipe and saves entry`() = runBlocking {
         // Given
-        val recipe = Recipe(url = "u", title = "T", imageUrl = null, sourceApp = "S")
+        val recipe = Recipe(
+            url = "u",
+            title = "T",
+            imageUrl = null,
+            sourceApp = "S",
+            ingredients = listOf("500 g bloem")
+        )
         val date = LocalDate.now()
         coEvery { recipeDao.insertRecipe(any()) } returns 10L
         coEvery { mealEntryDao.insertMealEntry(any()) } returns Unit
@@ -254,7 +285,7 @@ class MealPlanRepositoryImplTest {
 
         // Then
         assertTrue(result is WorkResult.Success)
-        coVerify { recipeDao.insertRecipe(match { it.title == "T" }) }
+        coVerify { recipeDao.insertRecipe(match { it.title == "T" && it.ingredients == listOf("500 g bloem") }) }
         coVerify { mealEntryDao.insertMealEntry(match { it.recipeId == 10L && it.date == date }) }
     }
 }

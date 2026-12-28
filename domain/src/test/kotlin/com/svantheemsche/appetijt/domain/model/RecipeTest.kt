@@ -20,6 +20,22 @@ class RecipeTest {
         assertEquals("Test Recipe", recipe.title)
         assertEquals("https://example.com/img.jpg", recipe.imageUrl)
         assertEquals("App", recipe.sourceApp)
+        assertEquals(emptyList<String>(), recipe.ingredients)
+    }
+
+    @Test
+    fun `Recipe copy preserves ingredients`() {
+        val recipe = Recipe(
+            id = 1L,
+            url = "u",
+            title = "T",
+            imageUrl = null,
+            sourceApp = "S",
+            ingredients = listOf("500 g bloem")
+        )
+        val copied = recipe.copy(title = "New T")
+
+        assertEquals(listOf("500 g bloem"), copied.ingredients)
     }
 
     @Test

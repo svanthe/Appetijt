@@ -23,5 +23,6 @@ data class Recipe(
     val url: String,
     val title: String,
     val imageUrl: String?,
-    val sourceApp: String?
+    val sourceApp: String?,
+    val ingredients: List<String> = emptyList()
 )

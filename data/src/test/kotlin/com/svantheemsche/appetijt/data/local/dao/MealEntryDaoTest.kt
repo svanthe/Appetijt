@@ -67,7 +67,14 @@ class MealEntryDaoTest {
     fun mealEntryDao_getRecipesForDate_returnsExpectedList() = runBlocking {
         // Given
         val date = LocalDate.now()
-        val recipe1 = RecipeEntity(1L, "url1", "Title 1", null, null)
+        val recipe1 = RecipeEntity(
+            id = 1L,
+            url = "url1",
+            title = "Title 1",
+            imageUrl = null,
+            sourceApp = null,
+            ingredients = listOf("2 eieren")
+        )
         val recipe2 = RecipeEntity(2L, "url2", "Title 2", null, null)
         recipeDao.insertRecipe(recipe1)
         recipeDao.insertRecipe(recipe2)
@@ -79,7 +86,7 @@ class MealEntryDaoTest {
         mealEntryDao.getRecipesForDate(date).test {
             val recipes = awaitItem()
             assertEquals(2, recipes.size)
-            assertTrue(recipes.any { it.title == "Title 1" })
+            assertTrue(recipes.any { it.title == "Title 1" && it.ingredients == listOf("2 eieren") })
             assertTrue(recipes.any { it.title == "Title 2" })
         }
     }
