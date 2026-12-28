@@ -657,11 +657,24 @@ class RecipeScraper(
             return null
         }
         return try {
-            val resolved = if (trimmedRaw.startsWith("?")) {
-                val baseWithoutQuery = trimmedBase.substringBefore('#').substringBefore('?')
-                URI(baseWithoutQuery + trimmedRaw)
-            } else {
-                URI(trimmedBase).resolve(trimmedRaw)
+            val base = URI(trimmedBase)
+            val resolved = when {
+                trimmedRaw.startsWith("?") -> {
+                    val baseWithoutQuery = trimmedBase.substringBefore('#').substringBefore('?')
+                    URI(baseWithoutQuery + trimmedRaw)
+                }
+                trimmedRaw.startsWith("#") -> {
+                    URI(trimmedBase.substringBefore('#') + trimmedRaw)
+                }
+                trimmedRaw.startsWith("//") -> URI("${base.scheme}:$trimmedRaw")
+                trimmedRaw.startsWith("/") -> URI("${base.scheme}://${base.rawAuthority}$trimmedRaw")
+                SCHEME_PREFIX.containsMatchIn(trimmedRaw) -> URI(trimmedRaw)
+                else -> {
+                    val basePath = base.rawPath.orEmpty()
+                    val slash = basePath.lastIndexOf('/')
+                    val directory = if (slash >= 0) basePath.substring(0, slash + 1) else "/"
+                    URI("${base.scheme}://${base.rawAuthority}$directory$trimmedRaw")
+                }
             }
             resolved.takeIf { it.toString().length <= MAX_URL_REFERENCE_LENGTH }
         } catch (e: Exception) {
@@ -721,6 +734,7 @@ class RecipeScraper(
 
     internal companion object {
         private const val CALL_TIMEOUT_SECONDS = 30L
+        private val SCHEME_PREFIX = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
         private const val MAX_JSON_LD_SCRIPTS = 20
         private const val MAX_JSON_LD_CHARS = 512 * 1024
         private const val MAX_JSON_LD_DEPTH = 12

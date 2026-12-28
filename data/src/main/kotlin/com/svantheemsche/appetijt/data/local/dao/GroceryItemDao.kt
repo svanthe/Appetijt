@@ -18,6 +18,7 @@
 
 package com.svantheemsche.appetijt.data.local.dao
 
+import android.database.Cursor
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -75,6 +76,19 @@ interface GroceryItemDao {
             "ORDER BY skuId ASC LIMIT :limit"
     )
     suspend fun getGroceryItemsForMatching(limit: Int): List<GroceryItemEntity>
+
+    @Query(
+        "SELECT skuId, technicalArticleNumber, " +
+            "CAST(substr(CAST(nameShort AS BLOB), 1, 2048) AS TEXT) AS nameShort, " +
+            "substr(mainCategory, 1, 128) AS mainCategory, " +
+            "substr(unitOfMeasure, 1, 128) AS unitOfMeasure, standardUnitSize, " +
+            "substr(providerProductId, 1, 128) AS providerProductId, " +
+            "substr(rawCategoryPath, 1, 512) AS rawCategoryPath " +
+            "FROM grocery_items " +
+            "WHERE LENGTH(CAST(skuId AS BLOB)) <= 384 " +
+            "AND LENGTH(CAST(technicalArticleNumber AS BLOB)) <= 384"
+    )
+    fun getGroceryItemsForTanFallback(): Cursor
 
     @Query("SELECT COUNT(*) FROM grocery_items")
     suspend fun countGroceryItems(): Int

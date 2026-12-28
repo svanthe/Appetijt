@@ -276,6 +276,7 @@ class DatabaseExporter(
                         }
                         if (userVersion == AppetijtDatabase.DATABASE_VERSION) {
                             validateMealPlanSchema(db)
+                            validateProcessedShareRequestSchema(db)
                         }
 
                         // Current backups must include the complete current grocery tables.
@@ -588,6 +589,15 @@ class DatabaseExporter(
                 )
             )
         )
+    }
+
+    private fun validateProcessedShareRequestSchema(db: SQLiteDatabase) {
+        validateTableColumns(
+            db,
+            "processed_share_requests",
+            listOf(ColumnSpec("requestId", "TEXT", notNull = true, primaryKey = true))
+        )
+        validateForeignKeys(db, "processed_share_requests", expected = emptyList())
     }
 
     private fun validateGrocerySchema(db: SQLiteDatabase, includeRawCategoryPath: Boolean) {

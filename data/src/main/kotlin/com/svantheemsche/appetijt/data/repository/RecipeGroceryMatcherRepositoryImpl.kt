@@ -18,6 +18,7 @@
 
 package com.svantheemsche.appetijt.data.repository
 
+import android.database.Cursor
 import com.svantheemsche.appetijt.data.local.dao.GroceryItemDao
 import com.svantheemsche.appetijt.data.local.entity.GroceryItemEntity
 import com.svantheemsche.appetijt.domain.matching.IngredientLimits
@@ -115,11 +116,44 @@ class RecipeGroceryMatcherRepositoryImpl(
             val exactTanItem = groceryItemDao
                 .getGroceryItemByTechnicalArticleNumberIgnoreCase(trimmedTan)
                 ?.toDomain()
+                ?: findTanByUnicodeIgnoreCase(trimmedTan)
                 ?: continue
             catalog += exactTanItem
         }
         return catalog
     }
+
+    private fun findTanByUnicodeIgnoreCase(requestedTan: String): GroceryItem? {
+        groceryItemDao.getGroceryItemsForTanFallback().use { cursor ->
+            val skuIndex = cursor.getColumnIndexOrThrow("skuId")
+            val tanIndex = cursor.getColumnIndexOrThrow("technicalArticleNumber")
+            val nameIndex = cursor.getColumnIndexOrThrow("nameShort")
+            val categoryIndex = cursor.getColumnIndexOrThrow("mainCategory")
+            val unitIndex = cursor.getColumnIndexOrThrow("unitOfMeasure")
+            val sizeIndex = cursor.getColumnIndexOrThrow("standardUnitSize")
+            val providerIndex = cursor.getColumnIndexOrThrow("providerProductId")
+            val rawPathIndex = cursor.getColumnIndexOrThrow("rawCategoryPath")
+            while (cursor.moveToNext()) {
+                val storedTan = cursor.getString(tanIndex)?.trim().orEmpty()
+                if (storedTan.equals(requestedTan, ignoreCase = true)) {
+                    return GroceryItemEntity(
+                        skuId = cursor.getString(skuIndex),
+                        technicalArticleNumber = cursor.getString(tanIndex),
+                        nameShort = cursor.getString(nameIndex),
+                        mainCategory = cursor.getString(categoryIndex),
+                        unitOfMeasure = cursor.getString(unitIndex),
+                        standardUnitSize = cursor.getDouble(sizeIndex),
+                        providerProductId = nullableString(cursor, providerIndex),
+                        rawCategoryPath = nullableString(cursor, rawPathIndex)
+                    ).toDomain()
+                }
+            }
+        }
+        return null
+    }
+
+    private fun nullableString(cursor: Cursor, index: Int): String? =
+        if (cursor.isNull(index)) null else cursor.getString(index)
 
     private fun tanCandidates(rawIngredient: String): List<String> {
         val normalized = IngredientNormalizer.normalize(rawIngredient) ?: return emptyList()

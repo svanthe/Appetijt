@@ -62,6 +62,7 @@ class SharedPreferencesPendingShareStore(context: Context) : PendingShareStore {
             requests.forEach { request ->
                 array.put(
                     JSONObject()
+                        .put("id", request.id)
                         .put("text", request.sharedText)
                         .put("title", request.title ?: JSONObject.NULL)
                         .put("date", request.date.toString())

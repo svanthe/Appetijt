@@ -539,6 +539,7 @@ class MainViewModel(
                                 errorMessage = "Could not preserve pending recipe before import"
                             )
                         }
+                        flushPendingSharedRecipes()
                         return@async false
                     }
                 }

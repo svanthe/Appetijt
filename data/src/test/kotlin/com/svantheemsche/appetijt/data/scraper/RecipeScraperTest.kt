@@ -975,6 +975,37 @@ class RecipeScraperTest {
     }
 
     @Test
+    fun `parseDocument preserves empty segments in relative recipe references`() {
+        val html = """
+            <html>
+            <head>
+              <base href="/">
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "recipes//soup",
+                    "recipeIngredient": ["wrong recipe"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "recipes/soup",
+                    "recipeIngredient": ["right recipe"]
+                  }
+                ]
+              </script>
+            </head>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(
+            "https://example.com/recipes/soup",
+            Jsoup.parse(html, "https://example.com/recipes/soup")
+        )
+        assertEquals(listOf("right recipe"), result.ingredients)
+    }
+
+    @Test
     fun `parseDocument keeps non-tracking query parameters significant`() {
         val html = """
             <html>

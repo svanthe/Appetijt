@@ -211,6 +211,22 @@ class RecipeGroceryMatcherRepositoryImplTest {
     }
 
     @Test
+    fun `fallback TAN lookup preserves unicode case-insensitive matching`() = runBlocking {
+        groceryItemDao.insertGroceryItems(
+            listOf(entity("SKU5", "\u212A1", "KAAS", "Zuivel"))
+        )
+
+        val stored = groceryItemDao.getGroceryItemsForTanFallback().use { cursor ->
+            cursor.moveToNext()
+            cursor.getString(cursor.getColumnIndexOrThrow("technicalArticleNumber"))
+        }
+        assertEquals("\u212A1", stored)
+        val viaMatcher = repository.matchIngredient("KAAS", technicalArticleNumber = "k1")
+        assertTrue(viaMatcher is IngredientMatchResult.Matched)
+        assertEquals("SKU5", (viaMatcher as IngredientMatchResult.Matched).groceryItem.skuId)
+    }
+
+    @Test
     fun `rejects batches larger than configured maximum`() = runBlocking {
         val batch = List(RecipeGroceryMatcher.MAX_BATCH_SIZE + 1) { "500g bloem" }
 
