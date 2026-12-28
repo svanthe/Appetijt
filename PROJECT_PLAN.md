@@ -118,12 +118,50 @@ Implications for Appetijt: the WebView flow is the right approach for SMS 2FA; k
 
 ---
 
+## 🔄 Phase 3 Re-Scoped Plan (2026-12-28)
+
+PR #42 (`feature/phase3-matcher-ui`) grew beyond "match UI wiring" and accumulated several independent hardening efforts (scraper URL canonicalization, catalog/TAN limits, backup/restore validation, durable deferred-share replay and a v5 completion table). It will not be merged. Keep the branch/commits as salvage reference and rebuild Phase 3 from `master` as smaller, independently reviewable PRs.
+
+### Guiding decisions
+- **Drop the deferred-share queue from Phase 3** unless it becomes an explicit product requirement. If a share arrives during restore, use a simple deterministic behavior (or a small in-memory/temporary guard) and defer durable cross-store idempotency to its own epic. This removes the v5 `processed_share_requests` table, queue persistence, restore handoff reconciliation, and most of the recent restore edge cases.
+- **Do not mix backup/restore schema hardening with matcher UI wiring.** Restore validation changes get their own PR(s) with their own compatibility tests.
+- **Do not bundle normalizer/category heuristics with the first UI wiring PR.** The core flow should work with the existing Phase 2.6 matcher; quality refinements follow separately.
+- Every phase starts from `master`, has a focused diff, and lands only when `./gradlew test assembleDebug` and a fresh local/remote CodeRabbit review are clean.
+
+### Refined phases and further-split evaluation
+
+| Phase | Scope | Suggested split | Is a further split worthwhile? |
+|-------|-------|-----------------|---------------------------------|
+| **3.1 Recipe ingredient storage** | Add `Recipe.ingredients` in Room v4, converter/bounds, `MIGRATION_3_4`, DAO/repository mapping | **3.1a** schema/entity/converter/migration + tests; **3.1b** backup/export v3-compat + v4 import validation/round-trip tests | **3.1a: one PR** (small, cohesive). **3.1b: separate PR** because export compatibility and restore validation cause most review churn. |
+| **3.2 Scraper ingredient extraction** | Extract recipe ingredient lines from JSON-LD and persist them through the existing scrape/save flow | **3.2a** JSON-LD object collection + ingredient extraction + simple requested-URL match + basic script/size/depth/ingredient bounds; **3.2b** multi-recipe URL selection hardening (final URL, canonical, relative/base, query tracking, duplicate nodes, precedence); **3.2c** URL normalization/timeout/truncation-marker hardening (Unicode, percent escapes, IDN, ports, dot segments, call timeout, reference budgets) | **Yes for 3.2b/3.2c.** 3.2a can ship with basic matching; URL edge cases are independent and should not block the first extraction PR. 3.2c can be deferred until after the UI flow works. |
+| **3.3 Matcher UI wiring** | Wire existing Phase 2.6 matcher into week menu: Match button, dialog, ViewModel state, ingredient counts | **3.3a** metadata-only library/day reads + bounded hydration + on-demand `getRecipeById` and stale-selection guards; **3.3b** Match action + `IngredientMatchDialog` + ViewModel state/tests; **3.3c** card count/text/error UX polish | **3.3a (read path) may be separate only if needed for restore memory safety**; otherwise keep 3.3a+3.3b together for a minimal vertical slice. 3.3c is optional polish. |
+| **3.4 Catalog matching hardening** | Make production Match safe against large/legacy catalogs | **3.4a** bounded catalog reads + ingestion/import cardinality limits + Unicode/trimmed TAN fallback; **3.4b** matcher quality (negation alternatives, category overrides, truncation safeguards, descriptor handling) | **Yes: 3.4a is security/availability** and should land before/with 3.3b if catalogs are untrusted; **3.4b is quality** and can be a follow-up. |
+| **3.5 Backup/restore hardening** | Strengthen current-version restore validation without changing product scope | **3.5a** current-v4 schema/default/column validation; **3.5b** import normalization + legacy preflight ordering + NUL/bounds checks | **Yes if findings are unrelated.** Prefer 3.5a with 3.1b; move remaining restore hardening to a dedicated phase after Phase 3 UI is merged. |
+| **3.6 Deferred share queue (optional, not in Phase 3)** | Persist share intents during restore, atomic completion, restore handoff | Split only if required: queue storage, request-ID completion table, restore reconciliation | **Recommend dropping entirely for now.** If later required, treat as its own multi-PR epic; do not mix with matcher UI. |
+| **4 Grocery List Bridge** | Playwright bridge | Unchanged | Later. |
+
+### Recommended immediate order
+1. **3.1a** Recipe ingredient storage (Room v4).
+2. **3.2a** Basic JSON-LD ingredient extraction.
+3. **3.3a + 3.3b** Minimal Match UI wiring using existing Phase 2.6 matcher.
+4. **3.1b / 3.5a** Backup compatibility and current-v4 restore validation before any release.
+5. **3.4a** Bounded catalog/TAN reads before making Match broadly available.
+6. **3.2b/3.2c, 3.4b, 3.5b** Hardening/quality follow-ups.
+7. **3.6** Deferred queue only if a real requirement emerges.
+
+---
+
 ## 📋 FUTURE PHASES (Not Started)
 
 | Phase | Task | Status |
 |-------|------|--------|
 | 2.6 | Recipe→Grocery Matcher | ✅ Done (PR #34; UI testing deferred) |
-| 3 | Recipe→Grocery Matcher (UI wiring + full pipeline) | Not Started |
+| 3.1 | Recipe ingredient storage + backup compatibility | Planned (see re-scoped plan) |
+| 3.2 | Scraper ingredient extraction | Planned |
+| 3.3 | Matcher UI wiring | Planned |
+| 3.4 | Catalog/matcher hardening | Planned |
+| 3.5 | Backup/restore hardening | Planned |
+| 3.6 | Deferred share queue | Optional / not planned |
 | 4 | Grocery List Bridge (Playwright) | Not Started |
 
 ---
@@ -160,4 +198,4 @@ cd "/Volumes/Data 1/app-designs/mealplanner"
 ./gradlew test assembleDebug
 ```
 
-Phase 2.6 is merged to master (PR #34); end-to-end testing is deferred until UI wiring exists. Follow-up issues #35–#41 track the CodeRabbit remarks; next up is wiring the matcher into the recipe/UI flow.
+Phase 2.6 is merged to master (PR #34); end-to-end testing is deferred until UI wiring exists. PR #42 is kept only as salvage reference and will not be merged. Start the first small Phase 3 PR from `master`; next up is **3.1a Recipe ingredient storage**, followed by 3.2a basic extraction and 3.3 Match UI wiring.
