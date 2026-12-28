@@ -52,8 +52,16 @@ class DatabaseExporterTest {
 
         dbFile = File(testDbDir, "appetijt_database")
 
-        // Create dummy database file
-        dbFile.writeBytes("test db content".toByteArray())
+        // Create a minimal valid database so export can write backward-compatible metadata.
+        SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { db ->
+            db.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
+            db.execSQL(
+                "INSERT INTO room_master_table (id, identity_hash) VALUES (42, ?)",
+                arrayOf("current-hash")
+            )
+            db.execSQL("CREATE TABLE recipes (id INTEGER PRIMARY KEY, ingredients TEXT NOT NULL DEFAULT '')")
+            db.execSQL("PRAGMA user_version = 4")
+        }
 
         coEvery { mockContext.contentResolver } returns mockContentResolver
         coEvery { mockContext.getDatabasePath("appetijt_database") } returns dbFile
@@ -75,7 +83,13 @@ class DatabaseExporterTest {
 
         assertThat(result).isTrue()
         assertThat(outputFile.exists()).isTrue()
-        assertThat(outputFile.readText()).isEqualTo("test db content")
+        SQLiteDatabase.openDatabase(outputFile.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            assertThat(db.version).isEqualTo(3)
+            db.rawQuery("SELECT identity_hash FROM room_master_table WHERE id = 42", null).use { cursor ->
+                assertThat(cursor.moveToFirst()).isTrue()
+                assertThat(cursor.getString(0)).isEqualTo(AppetijtDatabase.V3_IDENTITY_HASH)
+            }
+        }
         // Verify the output stream was opened
         verify { mockContentResolver.openOutputStream(outputUri, "wt") }
     }
@@ -138,7 +152,10 @@ class DatabaseExporterTest {
             .build()
         try {
             val source = room.openHelper.writableDatabase
-            source.execSQL("INSERT INTO recipes (id, url, title) VALUES (7, 'https://example.com', 'Merguez')")
+            source.execSQL(
+                "INSERT INTO recipes (id, url, title, ingredients) VALUES (7, 'https://example.com', 'Merguez', ?)",
+                arrayOf("[\"500 g merguez\"]")
+            )
             source.execSQL("INSERT INTO meal_plan (date, recipeId) VALUES ('2026-12-08', 7)")
             source.execSQL("INSERT INTO recipes (id, url, title) VALUES (12, 'https://example.com', 'Deleted')")
             source.execSQL("DELETE FROM recipes WHERE id = 12")
@@ -150,14 +167,21 @@ class DatabaseExporterTest {
         }
 
         SQLiteDatabase.openDatabase(outputFile.path, null, SQLiteDatabase.OPEN_READONLY).use { exported ->
-            assertThat(exported.version).isEqualTo(AppetijtDatabase.DATABASE_VERSION)
+            // Exports carry v3-compatible metadata for the previous release and keep
+            // the additive ingredients column for the current release.
+            assertThat(exported.version).isEqualTo(3)
+            exported.rawQuery("SELECT identity_hash FROM room_master_table WHERE id = 42", null).use { cursor ->
+                assertThat(cursor.moveToFirst()).isTrue()
+                assertThat(cursor.getString(0)).isEqualTo(AppetijtDatabase.V3_IDENTITY_HASH)
+            }
             exported.rawQuery("PRAGMA integrity_check", null).use {
                 assertThat(it.moveToFirst()).isTrue()
                 assertThat(it.getString(0)).isEqualTo("ok")
             }
-            exported.rawQuery("SELECT title FROM recipes JOIN meal_plan ON recipes.id = meal_plan.recipeId", null).use {
+            exported.rawQuery("SELECT title, ingredients FROM recipes JOIN meal_plan ON recipes.id = meal_plan.recipeId", null).use {
                 assertThat(it.moveToFirst()).isTrue()
                 assertThat(it.getString(0)).isEqualTo("Merguez")
+                assertThat(it.getString(1)).isEqualTo("[\"500 g merguez\"]")
                 assertThat(it.moveToNext()).isFalse()
             }
             exported.rawQuery("SELECT seq FROM sqlite_sequence WHERE name = 'recipes'", null).use {
@@ -616,17 +640,9 @@ class DatabaseExporterTest {
             source.execSQL("INSERT INTO recipes (id, url, title, imageUrl, sourceApp) VALUES (1, 'https://example.com', 'Test Recipe', 'https://img.com', 'test')")
             source.execSQL("INSERT INTO meal_plan (id, date, recipeId) VALUES (1, '2026-12-08', 1)")
 
-            // Export to file - this will have the correct identity_hash
-            val outputFile = File(testDbDir, "exported_for_matching_hash.db")
-            val uri = Uri.fromFile(outputFile)
-            assertThat(DatabaseExporter(sourceRoom, context).exportToUri(uri)).isTrue()
-
-            // Copy to input file
-            java.io.FileInputStream(outputFile).use { input ->
-                java.io.FileOutputStream(inputFile).use { output ->
-                    input.copyTo(output)
-                }
-            }
+            // Snapshot the current v4 database directly so the identity_hash matches
+            // the current Room version rather than the backward-compatible export format.
+            source.execSQL("VACUUM INTO ?", arrayOf(inputFile.absolutePath))
         } finally {
             sourceRoom.close()
         }
@@ -897,6 +913,117 @@ class DatabaseExporterTest {
     }
 
     @Test
+    @Config(sdk = [24, 29, 33])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `importFromUri accepts legacy v3 database and migrates on open`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val inputFile = File(testDbDir, "legacy_v3.db")
+        val inputUri = Uri.fromFile(inputFile)
+        context.deleteDatabase("appetijt_database")
+        AppetijtDatabase.clearInstance()
+
+        SQLiteDatabase.openDatabase(inputFile.path, null, SQLiteDatabase.CREATE_IF_NECESSARY).use { db ->
+            db.execSQL(
+                """
+                CREATE TABLE recipes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    url TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    imageUrl TEXT,
+                    sourceApp TEXT
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                CREATE TABLE meal_plan (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    date TEXT NOT NULL,
+                    recipeId INTEGER NOT NULL,
+                    FOREIGN KEY(recipeId) REFERENCES recipes(id)
+                        ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX index_meal_plan_date ON meal_plan (date)")
+            db.execSQL("CREATE UNIQUE INDEX index_meal_plan_date_recipeId ON meal_plan (date, recipeId)")
+            db.execSQL(
+                """
+                CREATE TABLE grocery_items (
+                    skuId TEXT NOT NULL,
+                    technicalArticleNumber TEXT NOT NULL,
+                    nameShort TEXT NOT NULL,
+                    mainCategory TEXT NOT NULL,
+                    unitOfMeasure TEXT NOT NULL,
+                    standardUnitSize REAL NOT NULL,
+                    providerProductId TEXT,
+                    rawCategoryPath TEXT,
+                    PRIMARY KEY(skuId)
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX index_grocery_items_technicalArticleNumber " +
+                    "ON grocery_items (technicalArticleNumber)"
+            )
+            db.execSQL("CREATE INDEX index_grocery_items_mainCategory ON grocery_items (mainCategory)")
+            db.execSQL(
+                """
+                CREATE TABLE purchase_log (
+                    transactionId INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    groceryIdFk TEXT NOT NULL,
+                    quantityPurchased REAL NOT NULL,
+                    effectivePricePerUom REAL NOT NULL,
+                    FOREIGN KEY(groceryIdFk) REFERENCES grocery_items(skuId)
+                        ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX index_purchase_log_groceryIdFk ON purchase_log (groceryIdFk)")
+            db.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
+            db.execSQL(
+                "INSERT INTO room_master_table (id, identity_hash) VALUES (42, ?)",
+                arrayOf(AppetijtDatabase.V3_IDENTITY_HASH)
+            )
+            db.execSQL("INSERT INTO recipes (id, url, title) VALUES (1, 'https://example.com/legacy-v3', 'Legacy V3 Recipe')")
+            db.execSQL("INSERT INTO meal_plan (id, date, recipeId) VALUES (1, '2026-12-08', 1)")
+            db.execSQL(
+                "INSERT INTO grocery_items (skuId, technicalArticleNumber, nameShort, mainCategory, unitOfMeasure, standardUnitSize, rawCategoryPath) " +
+                    "VALUES ('SKU1', 'TAN1', 'Legacy Item', 'Zuivel', 'L', 1.0, 'Zuivel/Melk')"
+            )
+            db.execSQL("PRAGMA user_version = 3")
+        }
+
+        try {
+            val currentRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "appetijt_database")
+                .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+                .build()
+            try {
+                val exporter = DatabaseExporter(currentRoom, context)
+                assertThat(exporter.importFromUri(inputUri)).isTrue()
+            } finally {
+                currentRoom.close()
+            }
+            AppetijtDatabase.clearInstance()
+
+            val restored = AppetijtDatabase.getDatabase(context)
+            try {
+                val recipe = restored.recipeDao().getRecipeById(1)
+                assertThat(recipe?.title).isEqualTo("Legacy V3 Recipe")
+                assertThat(recipe?.ingredients).isEmpty()
+                val grocery = restored.groceryItemDao().getGroceryItemBySku("SKU1")
+                assertThat(grocery?.rawCategoryPath).isEqualTo("Zuivel/Melk")
+            } finally {
+                AppetijtDatabase.clearInstance()
+            }
+        } finally {
+            AppetijtDatabase.clearInstance()
+            context.deleteDatabase("appetijt_database")
+            inputFile.delete()
+        }
+    }
+
+    @Test
     @Config(sdk = [29])
     @SQLiteMode(SQLiteMode.Mode.NATIVE)
     fun `importFromUri replaces existing database and original data is gone`() = runTest {
@@ -1082,6 +1209,396 @@ class DatabaseExporterTest {
             AppetijtDatabase.clearInstance()
             context.deleteDatabase("appetijt_database")
             inputFile.delete()
+        }
+    }
+
+    @Test
+    @Config(sdk = [29, 33])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `importFromUri rejects v4 database with unbounded recipe ingredients`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        AppetijtDatabase.clearInstance()
+        context.deleteDatabase("appetijt_database")
+        val inputFile = File(testDbDir, "unbounded_ingredients.db")
+        val inputUri = Uri.fromFile(inputFile)
+        coEvery { mockContentResolver.openOutputStream(inputUri, "wt") } answers { FileOutputStream(inputFile) }
+        val sourceRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "unbounded-source.db")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            val oversized = List(101) { "\"line\"" }.joinToString(prefix = "[", postfix = "]")
+            val source = sourceRoom.openHelper.writableDatabase
+            source.execSQL(
+                "INSERT INTO recipes (id, url, title, ingredients) VALUES (1, 'https://example.com', 'Bad', ?)",
+                arrayOf(oversized)
+            )
+            source.execSQL("VACUUM INTO ?", arrayOf(inputFile.absolutePath))
+        } finally {
+            sourceRoom.close()
+        }
+
+        val currentRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "appetijt_database")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            currentRoom.openHelper.writableDatabase.execSQL(
+                "INSERT INTO recipes (id, url, title) VALUES (1, 'https://current.example', 'Current Recipe')"
+            )
+            val result = DatabaseExporter(currentRoom, context).importFromUri(Uri.fromFile(inputFile))
+            assertThat(result).isFalse()
+            currentRoom.openHelper.writableDatabase.query(
+                "SELECT title FROM recipes WHERE id = 1"
+            ).use { cursor ->
+                assertThat(cursor.moveToFirst()).isTrue()
+                assertThat(cursor.getString(0)).isEqualTo("Current Recipe")
+            }
+        } finally {
+            currentRoom.close()
+            AppetijtDatabase.clearInstance()
+            context.deleteDatabase("appetijt_database")
+            inputFile.delete()
+        }
+    }
+
+    @Test
+    @Config(sdk = [29, 33])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `importFromUri normalizes accepted empty ingredient entries`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        AppetijtDatabase.clearInstance()
+        context.deleteDatabase("appetijt_database")
+        val inputFile = File(testDbDir, "empty_ingredient_entries.db")
+        inputFile.delete()
+        val sourceRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "empty-entries-source.db")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            sourceRoom.openHelper.writableDatabase.execSQL(
+                "INSERT INTO recipes (id, url, title, ingredients) VALUES (1, 'https://example.com', 'Empty', ?)",
+                arrayOf("[\"\", \" \"]")
+            )
+            sourceRoom.openHelper.writableDatabase.execSQL(
+                "VACUUM INTO ?",
+                arrayOf(inputFile.absolutePath)
+            )
+        } finally {
+            sourceRoom.close()
+        }
+        val currentRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "appetijt_database")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            assertThat(DatabaseExporter(currentRoom, context).importFromUri(Uri.fromFile(inputFile))).isTrue()
+        } finally {
+            currentRoom.close()
+            AppetijtDatabase.clearInstance()
+            context.deleteDatabase("empty-entries-source.db")
+        }
+        AppetijtDatabase.clearInstance()
+        val restored = AppetijtDatabase.getDatabase(context)
+        try {
+            restored.openHelper.writableDatabase.query(
+                "SELECT ingredients FROM recipes WHERE id = 1"
+            ).use { cursor ->
+                assertThat(cursor.moveToFirst()).isTrue()
+                assertThat(cursor.getString(0)).isEqualTo("[]")
+            }
+        } finally {
+            AppetijtDatabase.clearInstance()
+            context.deleteDatabase("appetijt_database")
+            inputFile.delete()
+        }
+    }
+
+    @Test
+    @Config(sdk = [29, 33])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `importFromUri rejects v4 database with nullable ingredients column`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        AppetijtDatabase.clearInstance()
+        context.deleteDatabase("appetijt_database")
+        val validFile = File(testDbDir, "canonical_v4.db")
+        val nullableFile = File(testDbDir, "nullable_v4.db")
+        validFile.delete()
+        nullableFile.delete()
+        val currentRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "appetijt_database")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        val identityHash = readIdentityHash(currentRoom)
+        createCanonicalV4Database(validFile, identityHash, nullableIngredients = false)
+        createCanonicalV4Database(nullableFile, identityHash, nullableIngredients = true)
+        try {
+            assertThat(DatabaseExporter(currentRoom, context).importFromUri(Uri.fromFile(validFile))).isTrue()
+        } finally {
+            currentRoom.close()
+        }
+        AppetijtDatabase.clearInstance()
+        val restoredRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "appetijt_database")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            restoredRoom.openHelper.writableDatabase.execSQL(
+                "INSERT INTO recipes (id, url, title) VALUES (1, 'https://current.example', 'Current Recipe')"
+            )
+            assertThat(DatabaseExporter(restoredRoom, context).importFromUri(Uri.fromFile(nullableFile))).isFalse()
+            restoredRoom.openHelper.writableDatabase.query(
+                "SELECT title FROM recipes WHERE id = 1"
+            ).use { cursor ->
+                assertThat(cursor.moveToFirst()).isTrue()
+                assertThat(cursor.getString(0)).isEqualTo("Current Recipe")
+            }
+        } finally {
+            restoredRoom.close()
+            AppetijtDatabase.clearInstance()
+            context.deleteDatabase("appetijt_database")
+            validFile.delete()
+            nullableFile.delete()
+        }
+    }
+
+    @Test
+    @Config(sdk = [29, 33])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `importFromUri rejects v4 database whose ingredients column lacks the Room default`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        AppetijtDatabase.clearInstance()
+        context.deleteDatabase("appetijt_database")
+        val validFile = File(testDbDir, "canonical_v4_default.db")
+        val missingDefaultFile = File(testDbDir, "missing_default_v4.db")
+        validFile.delete()
+        missingDefaultFile.delete()
+        val currentRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "appetijt_database")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        val identityHash = readIdentityHash(currentRoom)
+        createCanonicalV4Database(validFile, identityHash, nullableIngredients = false)
+        createCanonicalV4Database(
+            missingDefaultFile,
+            identityHash,
+            nullableIngredients = false,
+            missingIngredientsDefault = true
+        )
+        try {
+            assertThat(DatabaseExporter(currentRoom, context).importFromUri(Uri.fromFile(validFile))).isTrue()
+        } finally {
+            currentRoom.close()
+        }
+        AppetijtDatabase.clearInstance()
+        val restoredRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "appetijt_database")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            restoredRoom.openHelper.writableDatabase.execSQL(
+                "INSERT INTO recipes (id, url, title) VALUES (1, 'https://current.example', 'Current Recipe')"
+            )
+            assertThat(DatabaseExporter(restoredRoom, context).importFromUri(Uri.fromFile(missingDefaultFile))).isFalse()
+            restoredRoom.openHelper.writableDatabase.query(
+                "SELECT title FROM recipes WHERE id = 1"
+            ).use { cursor ->
+                assertThat(cursor.moveToFirst()).isTrue()
+                assertThat(cursor.getString(0)).isEqualTo("Current Recipe")
+            }
+        } finally {
+            restoredRoom.close()
+            AppetijtDatabase.clearInstance()
+            context.deleteDatabase("appetijt_database")
+            validFile.delete()
+            missingDefaultFile.delete()
+        }
+    }
+
+    @Test
+    @Config(sdk = [29, 33])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `exported backup is v3-importable and round-trips recipe ingredients`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val exportedFile = File(testDbDir, "export-with-ingredients.db")
+        val exportedUri = Uri.fromFile(exportedFile)
+        exportedFile.delete()
+        coEvery { mockContentResolver.openOutputStream(exportedUri, "wt") } answers {
+            FileOutputStream(exportedFile)
+        }
+        AppetijtDatabase.clearInstance()
+        context.deleteDatabase("appetijt_database")
+        context.deleteDatabase("export-current-hash.db")
+
+        val sourceRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "export-current-hash.db")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            val source = sourceRoom.openHelper.writableDatabase
+            source.execSQL(
+                "INSERT INTO recipes (id, url, title, ingredients) VALUES (1, 'https://example.com/soup', 'Soup', ?)",
+                arrayOf("[\"500 g tomaten\",\"1 ui\"]")
+            )
+            source.execSQL("INSERT INTO meal_plan (date, recipeId) VALUES ('2026-12-08', 1)")
+            assertThat(DatabaseExporter(sourceRoom, mockContext).exportToUri(exportedUri)).isTrue()
+        } finally {
+            sourceRoom.close()
+        }
+
+        SQLiteDatabase.openDatabase(exportedFile.path, null, SQLiteDatabase.OPEN_READONLY).use { exported ->
+            assertThat(exported.version).isEqualTo(3)
+            exported.rawQuery("SELECT identity_hash FROM room_master_table WHERE id = 42", null).use { cursor ->
+                assertThat(cursor.moveToFirst()).isTrue()
+                assertThat(cursor.getString(0)).isEqualTo(AppetijtDatabase.V3_IDENTITY_HASH)
+            }
+            val recipeColumns = mutableSetOf<String>()
+            exported.rawQuery("PRAGMA table_info(recipes)", null).use { cursor ->
+                while (cursor.moveToNext()) recipeColumns += cursor.getString(1)
+            }
+            assertThat(recipeColumns).containsAtLeast(
+                "id", "url", "title", "imageUrl", "sourceApp", "ingredients"
+            )
+            exported.rawQuery("SELECT ingredients FROM recipes WHERE id = 1", null).use { cursor ->
+                assertThat(cursor.moveToFirst()).isTrue()
+                assertThat(cursor.getString(0)).isEqualTo("[\"500 g tomaten\",\"1 ui\"]")
+            }
+            exported.rawQuery("PRAGMA foreign_key_check", null).use { cursor ->
+                assertThat(cursor.moveToFirst()).isFalse()
+            }
+        }
+
+        val importRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "appetijt_database")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            assertThat(DatabaseExporter(importRoom, context).importFromUri(exportedUri)).isTrue()
+        } finally {
+            importRoom.close()
+        }
+        AppetijtDatabase.clearInstance()
+        val restored = AppetijtDatabase.getDatabase(context)
+        try {
+            val recipe = restored.recipeDao().getRecipeById(1)
+            assertThat(recipe?.title).isEqualTo("Soup")
+            assertThat(recipe?.ingredients).containsExactly("500 g tomaten", "1 ui").inOrder()
+        } finally {
+            AppetijtDatabase.clearInstance()
+            context.deleteDatabase("appetijt_database")
+            context.deleteDatabase("export-current-hash.db")
+            exportedFile.delete()
+        }
+    }
+
+    @Test
+    @Config(sdk = [29, 33])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `importFromUri rejects v3-compatible export with unbounded recipe ingredients`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val inputFile = File(testDbDir, "unbounded_export.db")
+        val inputUri = Uri.fromFile(inputFile)
+        inputFile.delete()
+        coEvery { mockContentResolver.openOutputStream(inputUri, "wt") } answers {
+            FileOutputStream(inputFile)
+        }
+        AppetijtDatabase.clearInstance()
+        context.deleteDatabase("appetijt_database")
+        val sourceRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "unbounded-export-source.db")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            val oversized = List(101) { "\"line\"" }.joinToString(prefix = "[", postfix = "]")
+            sourceRoom.openHelper.writableDatabase.execSQL(
+                "INSERT INTO recipes (id, url, title, ingredients) VALUES (1, 'https://example.com', 'Bad', ?)",
+                arrayOf(oversized)
+            )
+            sourceRoom.openHelper.writableDatabase.execSQL(
+                "VACUUM INTO ?",
+                arrayOf(inputFile.absolutePath)
+            )
+        } finally {
+            sourceRoom.close()
+        }
+        SQLiteDatabase.openDatabase(inputFile.path, null, SQLiteDatabase.OPEN_READWRITE).use { exported ->
+            exported.execSQL(
+                "UPDATE room_master_table SET identity_hash = ? WHERE id = 42",
+                arrayOf(AppetijtDatabase.V3_IDENTITY_HASH)
+            )
+            exported.version = 3
+        }
+
+        val currentRoom = Room.databaseBuilder(context, AppetijtDatabase::class.java, "appetijt_database")
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .build()
+        try {
+            assertThat(DatabaseExporter(currentRoom, context).importFromUri(inputUri)).isFalse()
+            currentRoom.openHelper.writableDatabase.query("SELECT COUNT(*) FROM recipes").use { cursor ->
+                assertThat(cursor.moveToFirst()).isTrue()
+                assertThat(cursor.getInt(0)).isEqualTo(0)
+            }
+        } finally {
+            currentRoom.close()
+            AppetijtDatabase.clearInstance()
+            context.deleteDatabase("appetijt_database")
+            context.deleteDatabase("unbounded-export-source.db")
+            inputFile.delete()
+        }
+    }
+
+    private fun createCanonicalV4Database(
+        file: File,
+        identityHash: String,
+        nullableIngredients: Boolean,
+        missingIngredientsDefault: Boolean = false
+    ) {
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            val ingredientsColumn = when {
+                nullableIngredients -> "`ingredients` TEXT"
+                missingIngredientsDefault -> "`ingredients` TEXT NOT NULL"
+                else -> "`ingredients` TEXT NOT NULL DEFAULT ''"
+            }
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `recipes` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`url` TEXT NOT NULL, `title` TEXT NOT NULL, `imageUrl` TEXT, `sourceApp` TEXT, " +
+                    "$ingredientsColumn)"
+            )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `meal_plan` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`date` TEXT NOT NULL, `recipeId` INTEGER NOT NULL, " +
+                    "FOREIGN KEY(`recipeId`) REFERENCES `recipes`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_meal_plan_date` ON `meal_plan` (`date`)")
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `index_meal_plan_date_recipeId` " +
+                    "ON `meal_plan` (`date`, `recipeId`)"
+            )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `grocery_items` (`skuId` TEXT NOT NULL, " +
+                    "`technicalArticleNumber` TEXT NOT NULL, `nameShort` TEXT NOT NULL, " +
+                    "`mainCategory` TEXT NOT NULL, `unitOfMeasure` TEXT NOT NULL, " +
+                    "`standardUnitSize` REAL NOT NULL, `providerProductId` TEXT, `rawCategoryPath` TEXT, " +
+                    "PRIMARY KEY(`skuId`))"
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `index_grocery_items_technicalArticleNumber` " +
+                    "ON `grocery_items` (`technicalArticleNumber`)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_grocery_items_mainCategory` " +
+                    "ON `grocery_items` (`mainCategory`)"
+            )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `purchase_log` (`transactionId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`groceryIdFk` TEXT NOT NULL, `quantityPurchased` REAL NOT NULL, " +
+                    "`effectivePricePerUom` REAL NOT NULL, " +
+                    "FOREIGN KEY(`groceryIdFk`) REFERENCES `grocery_items`(`skuId`) " +
+                    "ON UPDATE NO ACTION ON DELETE CASCADE )"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_purchase_log_groceryIdFk` " +
+                    "ON `purchase_log` (`groceryIdFk`)"
+            )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `processed_share_requests` " +
+                    "(`requestId` TEXT NOT NULL, PRIMARY KEY(`requestId`))"
+            )
+            db.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
+            db.execSQL(
+                "INSERT INTO room_master_table (id, identity_hash) VALUES (42, ?)",
+                arrayOf(identityHash)
+            )
+            db.execSQL("PRAGMA user_version = ${AppetijtDatabase.DATABASE_VERSION}")
         }
     }
 

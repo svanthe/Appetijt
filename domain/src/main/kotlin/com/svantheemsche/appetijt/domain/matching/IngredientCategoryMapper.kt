@@ -172,30 +172,80 @@ internal object IngredientCategoryMapper {
         "rood", "rode", "groen", "groene", "geel", "gele", "vers", "verse"
     )
 
-    fun resolve(ingredient: NormalizedIngredient): String? {
-        for (qualifier in ingredient.qualifiers) {
-            for (token in IngredientText.tokenize(qualifier, dropStopWords = false)) {
-                QUALIFIER_CATEGORIES[token]?.let { return it }
-            }
+    private val DRIED_QUALIFIERS: Set<String> = setOf("gedroogd", "gedroogde")
+    private val FRESH_HERB_QUALIFIERS: Set<String> = setOf("vers", "verse")
+
+    private val DRIED_HERB_WORDS: Set<String> = setOf(
+        "basilicum", "peterselie", "bieslook", "koriander", "munt", "tijm",
+        "rozemarijn", "dille", "salie", "laurier", "oregano", "dragon",
+        "kervel", "marjolein", "majoraan"
+    )
+
+    private val HERB_PLANT_PARTS: Set<String> = setOf(
+        "blad", "bladeren", "blaadje", "blaadjes",
+        "tak", "takk", "takje", "takjes", "takken",
+        "twijg", "twijgje", "twijgjes",
+        "steel", "stelen", "steeltje", "steeltjes",
+        "stengel", "stengels", "stengeltje", "stengeltjes"
+    )
+
+    private val HERB_USE_NOTE_PHRASES: List<List<String>> = listOf(
+        listOf("naar", "smaak"),
+        listOf("naar", "wens"),
+        listOf("ter", "garnering"),
+        listOf("ter", "versiering"),
+        listOf("ter", "decoratie"),
+        listOf("indien", "nodig"),
+        listOf("om", "te", "garneren"),
+        listOf("om", "te", "versieren"),
+        listOf("om", "te", "decoreren"),
+        listOf("om", "garneren"),
+        listOf("om", "versieren"),
+        listOf("om", "decoreren")
+    )
+
+    private val HERB_USE_NOTE_WORDS: Set<String> = setOf(
+        "optioneel", "optionele", "eventueel", "eventuele",
+        "garnering", "garnituur", "garneren", "versieren", "decoreren",
+        "serveren", "servering", "versiering", "decoratie"
+    )
+
+    private val HERB_PREPARATION_NOTE_WORDS: Set<String> = setOf(
+        "verkruimeld", "verkruimelde", "gemalen", "fijngemalen",
+        "gekneusd", "gekneusde", "verbrijzeld", "verbrijzelde",
+        "fijngehakt", "fijngehakte", "fijngesneden", "fijngesneden",
+        "grofgehakt", "grofgehakte", "grofgesneden",
+        "gebroken", "gehalveerd", "gekwartierd"
+    )
+
+    fun resolve(ingredient: NormalizedIngredient): String? =
+        resolveCategories(ingredient)?.singleOrNull()
+
+    fun resolveCategories(ingredient: NormalizedIngredient): List<String>? {
+        val rawQualifierTokens = ingredient.qualifiers.flatMap { qualifier ->
+            IngredientText.tokenize(qualifier, dropStopWords = false)
+        }
+        val qualifierTokens = allowedAlternativeTokens(rawQualifierTokens)
+        for (token in qualifierTokens) {
+            QUALIFIER_CATEGORIES[token]?.let { return listOf(it) }
         }
 
         val itemTokens = IngredientText.tokenize(ingredient.item, dropStopWords = false)
-        val qualifierTokens = ingredient.qualifiers.flatMap { qualifier ->
-            IngredientText.tokenize(qualifier, dropStopWords = false)
-        }
-        val tokens = (itemTokens + qualifierTokens).distinct()
-        val keywordCategory = resolveByKeywords(itemTokens, qualifierTokens, tokens)
+        val qualifierTokenList = qualifierTokens.toList()
+        val tokens = (itemTokens + qualifierTokenList).distinct()
+        val keywordCategories = resolveByKeywords(itemTokens, qualifierTokenList, tokens)
 
         val packagingCategory = ingredient.unit?.trim()?.lowercase()?.let { unit ->
             PACKAGING_UNIT_CATEGORIES[unit]
         }
         return if (
             packagingCategory != null &&
-            (keywordCategory == null || keywordCategory in CANNED_FOOD_SOURCE_CATEGORIES)
+            (keywordCategories == null ||
+                keywordCategories.all { category -> category in CANNED_FOOD_SOURCE_CATEGORIES })
         ) {
-            packagingCategory
+            listOf(packagingCategory)
         } else {
-            keywordCategory
+            keywordCategories
         }
     }
 
@@ -203,12 +253,12 @@ internal object IngredientCategoryMapper {
         itemTokens: List<String>,
         qualifierTokens: List<String>,
         tokens: List<String>
-    ): String? {
+    ): List<String>? {
         if (
             itemTokens.any { token -> IngredientText.stem(token) == "peper" } &&
             qualifierTokens.any { token -> token in FRESH_PEPPER_QUALIFIERS }
         ) {
-            return "Groenten en fruit"
+            return listOf("Groenten en fruit")
         }
         if (tokens.isEmpty()) return null
 
@@ -228,8 +278,78 @@ internal object IngredientCategoryMapper {
                 bestCategory = category
             }
         }
-        return bestCategory
+        val herbItemTokens = removeUseNotePhrases(
+            IngredientText.stripMeasurementTokens(itemTokens)
+        ).filterNot { token ->
+            token in HERB_USE_NOTE_WORDS || token in HERB_PREPARATION_NOTE_WORDS
+        }
+        val hasHerbToken = herbItemTokens.any { token -> isDriedHerbToken(token) }
+        val isHerbOnly = hasHerbToken && herbItemTokens.all { token ->
+            isDriedHerbToken(token) || isHerbPlantPart(token)
+        }
+        val allowedQualifierTokens = allowedAlternativeTokens(qualifierTokens)
+        val allowsFresh = allowedQualifierTokens.any { token -> token in FRESH_HERB_QUALIFIERS }
+        val allowsDried = allowedQualifierTokens.any { token -> token in DRIED_QUALIFIERS }
+        if (isHerbOnly && allowsFresh && allowsDried) {
+            return listOf("Groenten en fruit", "Droge voeding")
+        }
+        val driedHerbOverride = allowsDried && !allowsFresh && isHerbOnly
+        if (
+            driedHerbOverride &&
+            (bestCategory == null || bestCategory == "Groenten en fruit" || bestCategory == "Droge voeding")
+        ) {
+            return listOf("Droge voeding")
+        }
+        return bestCategory?.let(::listOf)
     }
+
+    private fun allowedAlternativeTokens(tokens: List<String>): Set<String> {
+        val allowed = HashSet<String>()
+        var negateNext = false
+        for (token in tokens) {
+            if (token == "geen" || token == "niet" || token == "zonder") {
+                negateNext = true
+                continue
+            }
+            if (!negateNext) allowed += token
+            negateNext = false
+        }
+        return allowed
+    }
+
+    private fun removeUseNotePhrases(tokens: List<String>): List<String> {
+        var result = tokens
+        for (phrase in HERB_USE_NOTE_PHRASES) {
+            var index = 0
+            while (index + phrase.size <= result.size) {
+                if (result.subList(index, index + phrase.size) == phrase) {
+                    result = result.subList(0, index) + result.subList(index + phrase.size, result.size)
+                } else {
+                    index++
+                }
+            }
+        }
+        val withoutExclusions = ArrayList<String>(result.size)
+        var index = 0
+        while (index < result.size) {
+            if (result[index] == "zonder" &&
+                index + 1 < result.size &&
+                isHerbPlantPart(result[index + 1])
+            ) {
+                index += 2
+            } else {
+                withoutExclusions += result[index]
+                index++
+            }
+        }
+        return withoutExclusions
+    }
+
+    private fun isDriedHerbToken(token: String): Boolean =
+        token in DRIED_HERB_WORDS || IngredientText.stem(token) in DRIED_HERB_WORDS
+
+    private fun isHerbPlantPart(token: String): Boolean =
+        token in HERB_PLANT_PARTS || IngredientText.stem(token) in HERB_PLANT_PARTS
 
     private fun keywordScore(token: String, keyword: String): Int {
         if (token == keyword) return maxOf(token.length, keyword.length) * 2

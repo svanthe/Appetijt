@@ -24,6 +24,8 @@ import android.net.Uri
 import android.os.CancellationSignal
 import com.svantheemsche.appetijt.data.local.dao.GroceryItemDao
 import com.svantheemsche.appetijt.data.local.entity.GroceryItemEntity
+import com.svantheemsche.appetijt.domain.matching.IngredientLimits
+import com.svantheemsche.appetijt.domain.model.GroceryCatalogLimits
 import com.svantheemsche.appetijt.domain.model.GroceryItem
 import com.svantheemsche.appetijt.domain.model.SyncError
 import com.svantheemsche.appetijt.domain.model.SyncResult
@@ -42,6 +44,10 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 private const val MAX_JSON_BYTES = 10 * 1024 * 1024
+internal const val MAX_RAW_CATEGORY_PATH_LENGTH = 512
+internal const val MAX_GROCERY_CATEGORY_LENGTH = 128
+internal const val MAX_GROCERY_NAME_LENGTH = 512
+internal const val MAX_GROCERY_IDENTIFIER_LENGTH = 128
 
 class GrocerySyncRepositoryImpl(
     private val groceryItemDao: GroceryItemDao,
@@ -147,6 +153,14 @@ class GrocerySyncRepositoryImpl(
     private suspend fun persistParsed(parsed: Result<List<GroceryItem>>): Result<SyncResult> {
         return parsed.fold(
             onSuccess = { items ->
+                // Explicit full-catalog import size restriction; pages are capped by the DAO.
+                if (items.size > GroceryCatalogLimits.MAX_ITEMS) {
+                    return@fold Result.failure(
+                        SyncError.ParseError(
+                            "Grocery catalog exceeds maximum of ${GroceryCatalogLimits.MAX_ITEMS} products"
+                        )
+                    )
+                }
                 try {
                     Result.success(upsertAll(items))
                 } catch (e: CancellationException) {
@@ -175,24 +189,36 @@ class GrocerySyncRepositoryImpl(
 
     override suspend fun upsertAll(items: List<GroceryItem>): SyncResult {
         return withContext(Dispatchers.IO) {
-            val entities = items.map { item ->
+            val accepted = items.filter { item ->
+                val providerProductId = item.providerProductId
+                item.skuId.length <= MAX_GROCERY_IDENTIFIER_LENGTH &&
+                    item.technicalArticleNumber.length <= MAX_GROCERY_IDENTIFIER_LENGTH &&
+                    (providerProductId == null ||
+                        providerProductId.length <= MAX_GROCERY_IDENTIFIER_LENGTH)
+            }
+            val entities = accepted.map { item ->
                 GroceryItemEntity(
                     skuId = item.skuId,
                     technicalArticleNumber = item.technicalArticleNumber,
-                    nameShort = item.nameShort,
-                    mainCategory = item.mainCategory,
-                    unitOfMeasure = item.unitOfMeasure,
+                    nameShort = IngredientLimits.truncateLine(item.nameShort, MAX_GROCERY_NAME_LENGTH),
+                    mainCategory = IngredientLimits.truncateLine(item.mainCategory, MAX_GROCERY_CATEGORY_LENGTH),
+                    unitOfMeasure = IngredientLimits.truncateLine(item.unitOfMeasure, MAX_GROCERY_IDENTIFIER_LENGTH),
                     standardUnitSize = item.standardUnitSize,
                     providerProductId = item.providerProductId,
-                    rawCategoryPath = item.rawCategoryPath
+                    rawCategoryPath = item.rawCategoryPath?.let {
+                        IngredientLimits.truncateLine(it, MAX_RAW_CATEGORY_PATH_LENGTH)
+                    }
                 )
             }
+            // The DAO transaction enforces GroceryCatalogLimits.MAX_ITEMS across the
+            // accumulated catalog while still allowing updates to existing products.
             val result = groceryItemDao.upsertAllAndCount(entities)
             SyncResult(
                 inserted = result.inserted,
                 updated = result.updated,
                 unchanged = result.unchanged,
-                conflicts = result.conflicts
+                conflicts = result.conflicts,
+                skipped = items.size - accepted.size
             )
         }
     }

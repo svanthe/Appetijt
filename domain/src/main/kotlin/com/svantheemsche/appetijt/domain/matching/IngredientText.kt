@@ -56,6 +56,87 @@ internal object IngredientText {
         }
     }
 
+    private val UNIT_ALIAS_PATTERN = IngredientNormalizer.UNIT_ALIASES
+        .joinToString("|") { (alias, _) -> Regex.escape(alias) }
+
+    private val ATTACHED_MEASUREMENT = Regex(
+        "^\\d+(?:[.,]\\d+)?(?:x\\d+(?:[.,]\\d+)?)*(?:$UNIT_ALIAS_PATTERN)$"
+    )
+    private val MULTIPACK_MEASUREMENT = Regex(
+        """^\d+(?:[.,]\d+)?(?:x\d+(?:[.,]\d+)?)+$"""
+    )
+    private val SPLIT_MULTIPACK_PREFIX = Regex(
+        """^\d+(?:[.,]\d+)?[x×]$"""
+    )
+
+    private val MEASUREMENT_UNIT_TOKENS = IngredientNormalizer.UNIT_ALIASES
+        .mapTo(HashSet()) { (alias, _) -> alias }
+
+    private val UNIT_CANONICAL_BY_ALIAS = IngredientNormalizer.UNIT_ALIASES.toMap()
+
+    /**
+     * True for standalone or attached measurements such as `500`, `400g`, or
+     * `2x250ml`, but not for alphanumeric product names like `7up`.
+     */
+    fun isMeasurementToken(token: String): Boolean =
+        token.isNotEmpty() && (
+            token.all(Char::isDigit) ||
+                ATTACHED_MEASUREMENT.matches(token) ||
+                MULTIPACK_MEASUREMENT.matches(token)
+            )
+
+    /** Drops measurement tokens and unit tokens that directly follow them. */
+    fun stripMeasurementTokens(tokens: List<String>): List<String> {
+        val result = ArrayList<String>(tokens.size)
+        var expectsUnit = false
+        for ((index, token) in tokens.withIndex()) {
+            if (isMeasurementToken(token)) {
+                expectsUnit = true
+                continue
+            }
+            if (result.isNotEmpty() &&
+                SPLIT_MULTIPACK_PREFIX.matches(token) &&
+                isTrailingMeasurement(tokens, index + 1)
+            ) {
+                expectsUnit = true
+                continue
+            }
+            if (expectsUnit && token in MEASUREMENT_UNIT_TOKENS) {
+                if (isProtectedUnitCompound(token, tokens.getOrNull(index + 1))) {
+                    expectsUnit = false
+                    result += token
+                    continue
+                }
+                expectsUnit = false
+                continue
+            }
+            expectsUnit = false
+            result += token
+        }
+        return result
+    }
+
+    private fun isTrailingMeasurement(tokens: List<String>, startIndex: Int): Boolean {
+        if (startIndex >= tokens.size) return false
+        var hasMeasurement = false
+        for (index in startIndex until tokens.size) {
+            val token = tokens[index]
+            if (isMeasurementToken(token)) {
+                hasMeasurement = true
+            } else if (token !in MEASUREMENT_UNIT_TOKENS) {
+                return false
+            }
+        }
+        return hasMeasurement
+    }
+
+    private fun isProtectedUnitCompound(alias: String, nextToken: String?): Boolean {
+        val canonicalUnit = UNIT_CANONICAL_BY_ALIAS[alias] ?: return false
+        val protectedWords = IngredientNormalizer.PROTECTED_SPACED_COMPOUNDS[canonicalUnit]
+            ?: return false
+        return nextToken != null && nextToken in protectedWords
+    }
+
     /**
      * Lightweight Dutch plural normalization. Stems are computed identically for
      * both query and catalog tokens, so spelling changes like `appels`/`appel`

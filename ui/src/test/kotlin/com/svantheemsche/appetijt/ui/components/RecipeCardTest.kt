@@ -3,7 +3,9 @@ package com.svantheemsche.appetijt.ui.components
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertIsDisplayed
 import coil.compose.LocalImageLoader
 import coil.ImageLoader
@@ -73,6 +75,90 @@ class RecipeCardTest {
         }
 
         composeTestRule.onNodeWithText("Test Recipe").assertIsDisplayed()
+    }
+
+    @Test
+    fun recipeCard_showsIngredientCountAndMatchAction() {
+        var matchClicks = 0
+        val recipe = Recipe(
+            id = 4,
+            url = "https://example.com",
+            title = "Test Recipe",
+            imageUrl = null,
+            sourceApp = "Test App",
+            ingredients = listOf("500 g bloem", "2 eieren")
+        )
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalImageLoader provides mockImageLoader) {
+                MaterialTheme {
+                    RecipeCard(
+                        recipe = recipe,
+                        onClick = {},
+                        onLongClick = {},
+                        onMatchIngredients = { matchClicks++ }
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithText("2 ingredients").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("match_ingredients_4").performClick()
+
+        org.junit.Assert.assertEquals(1, matchClicks)
+    }
+
+    @Test
+    fun recipeCard_usesSingularLabelForOneIngredient() {
+        val recipe = Recipe(
+            id = 6,
+            url = "https://example.com",
+            title = "Test Recipe",
+            imageUrl = null,
+            sourceApp = null,
+            ingredients = listOf("500 g bloem")
+        )
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalImageLoader provides mockImageLoader) {
+                MaterialTheme {
+                    RecipeCard(
+                        recipe = recipe,
+                        onClick = {},
+                        onLongClick = {},
+                        onMatchIngredients = {}
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithText("1 ingredient").assertIsDisplayed()
+    }
+
+    @Test
+    fun recipeCard_hidesMatchActionWithoutIngredients() {
+        val recipe = Recipe(
+            id = 5,
+            url = "https://example.com",
+            title = "Test Recipe",
+            imageUrl = null,
+            sourceApp = null
+        )
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalImageLoader provides mockImageLoader) {
+                MaterialTheme {
+                    RecipeCard(
+                        recipe = recipe,
+                        onClick = {},
+                        onLongClick = {},
+                        onMatchIngredients = {}
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("match_ingredients_5").assertDoesNotExist()
     }
 
     @Test

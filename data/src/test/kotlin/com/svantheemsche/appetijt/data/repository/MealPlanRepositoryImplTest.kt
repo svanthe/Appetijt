@@ -1,6 +1,10 @@
 package com.svantheemsche.appetijt.data.repository
 
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.svantheemsche.appetijt.data.local.AppetijtDatabase
 import com.svantheemsche.appetijt.data.local.dao.MealEntryDao
+import com.svantheemsche.appetijt.data.local.dao.ProcessedShareRequestDao
 import com.svantheemsche.appetijt.data.local.dao.RecipeDao
 import com.svantheemsche.appetijt.data.scraper.RecipeScraper
 import com.svantheemsche.appetijt.data.share.SharedTextUrlExtractor
@@ -9,6 +13,7 @@ import com.svantheemsche.appetijt.domain.model.Recipe
 import com.svantheemsche.appetijt.domain.model.WorkResult
 import com.svantheemsche.appetijt.data.local.entity.MealEntryEntity
 import com.svantheemsche.appetijt.data.local.entity.RecipeEntity
+import com.svantheemsche.appetijt.data.local.entity.RecipeMetadataEntity
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -19,6 +24,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -29,12 +35,20 @@ class MealPlanRepositoryImplTest {
 
     private val recipeDao = mockk<RecipeDao>()
     private val mealEntryDao = mockk<MealEntryDao>()
+    private val processedShareRequestDao = mockk<ProcessedShareRequestDao>()
     private val scraper = mockk<RecipeScraper>()
     private val extractor = mockk<SharedTextUrlExtractor>()
 
     private val repository = MealPlanRepositoryImpl(
-        recipeDao, mealEntryDao, scraper, extractor
-    )
+        recipeDao, mealEntryDao, scraper, extractor, processedShareRequestDao
+    ) { block -> block() }
+
+    @Before
+    fun setup() {
+        coEvery { mealEntryDao.hasRecipeUrlOnDate(any(), any()) } returns false
+        coEvery { processedShareRequestDao.isProcessed(any()) } returns false
+        coEvery { processedShareRequestDao.markProcessed(any()) } returns Unit
+    }
 
     @Test
     fun `addRecipeFromSharedText returns success when everything succeeds`() = runBlocking {
@@ -111,6 +125,91 @@ class MealPlanRepositoryImplTest {
     }
 
     @Test
+    fun `addRecipeFromSharedText persists scraped ingredients`() = runBlocking {
+        val text = "https://example.com"
+        val url = "https://example.com"
+        val date = LocalDate.now()
+        val ingredients = listOf("500 g bloem", "2 eieren")
+        val metadata = Recipe(
+            url = url,
+            title = "Pannenkoeken",
+            imageUrl = null,
+            sourceApp = "App",
+            ingredients = ingredients
+        )
+        every { extractor.extractUrl(text) } returns WorkResult.Success(url)
+        every { extractor.extractTitleGuess(any(), any()) } returns null
+        coEvery { scraper.scrape(url) } returns WorkResult.Success(metadata)
+        coEvery { recipeDao.insertRecipe(any()) } returns 1L
+        coEvery { mealEntryDao.insertMealEntry(any()) } returns Unit
+
+        val result = repository.addRecipeFromSharedText(text, date)
+
+        assertTrue(result is WorkResult.Success)
+        coVerify {
+            recipeDao.insertRecipe(
+                match { entity -> entity.title == "Pannenkoeken" && entity.ingredients == ingredients }
+            )
+        }
+    }
+
+    @Test
+    fun `addRecipeFromSharedText skips duplicate scheduled URL on the same date`() = runBlocking {
+        val text = "https://example.com/recipe"
+        val url = "https://example.com/recipe"
+        val date = LocalDate.now()
+        val metadata = Recipe(url = url, title = "Recipe", imageUrl = null, sourceApp = "App")
+        every { extractor.extractUrl(text) } returns WorkResult.Success(url)
+        every { extractor.extractTitleGuess(any(), any()) } returns null
+        coEvery { scraper.scrape(url) } returns WorkResult.Success(metadata)
+        coEvery { mealEntryDao.hasRecipeUrlOnDate(url, date) } returns true
+
+        val result = repository.addRecipeFromSharedText(text, date)
+
+        assertTrue(result is WorkResult.Success)
+        coVerify(exactly = 0) { recipeDao.insertRecipe(any()) }
+        coVerify(exactly = 0) { mealEntryDao.insertMealEntry(any()) }
+    }
+
+    @Test
+    fun `idempotent replay skips a request whose completion marker exists`() = runBlocking {
+        val text = "https://example.com/recipe"
+        val url = "https://example.com/recipe"
+        val date = LocalDate.now().plusDays(3)
+        val metadata = Recipe(url = url, title = "Recipe", imageUrl = null, sourceApp = "App")
+        every { extractor.extractUrl(text) } returns WorkResult.Success(url)
+        every { extractor.extractTitleGuess(any(), any()) } returns null
+        coEvery { scraper.scrape(url) } returns WorkResult.Success(metadata)
+        coEvery { processedShareRequestDao.isProcessed("request-1") } returns true
+
+        val result = repository.addRecipeFromSharedTextOnce("request-1", text, null, date)
+
+        assertTrue(result is WorkResult.Success)
+        coVerify(exactly = 0) { recipeDao.insertRecipe(any()) }
+        coVerify(exactly = 0) { mealEntryDao.insertMealEntry(any()) }
+    }
+
+    @Test
+    fun `new queued request schedules existing recipe URL on its requested date`() = runBlocking {
+        val text = "https://example.com/recipe"
+        val url = "https://example.com/recipe"
+        val date = LocalDate.now().plusDays(3)
+        val metadata = Recipe(url = url, title = "Recipe", imageUrl = null, sourceApp = "App")
+        every { extractor.extractUrl(text) } returns WorkResult.Success(url)
+        every { extractor.extractTitleGuess(any(), any()) } returns null
+        coEvery { scraper.scrape(url) } returns WorkResult.Success(metadata)
+        coEvery { recipeDao.insertRecipe(any()) } returns 5L
+        coEvery { mealEntryDao.insertMealEntry(any()) } returns Unit
+
+        val result = repository.addRecipeFromSharedTextOnce("request-2", text, null, date)
+
+        assertTrue(result is WorkResult.Success)
+        coVerify(exactly = 1) { recipeDao.insertRecipe(any()) }
+        coVerify(exactly = 1) { mealEntryDao.insertMealEntry(any()) }
+        coVerify(exactly = 1) { processedShareRequestDao.markProcessed(any()) }
+    }
+
+    @Test
     fun `addRecipeFromSharedText returns DATABASE_ERROR when saving fails`() = runBlocking {
         // Given
         val text = "https://example.com"
@@ -132,13 +231,79 @@ class MealPlanRepositoryImplTest {
     }
 
     @Test
+    fun `library metadata scheduling and getRecipeById preserve stored ingredients`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, AppetijtDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val realRepository = MealPlanRepositoryImpl(
+                database.recipeDao(),
+                database.mealEntryDao(),
+                scraper,
+                extractor,
+                database.processedShareRequestDao()
+            ) { block -> block() }
+            val id = database.recipeDao().insertRecipe(
+                RecipeEntity(
+                    url = "u",
+                    title = "Soup",
+                    imageUrl = null,
+                    sourceApp = "S",
+                    ingredients = listOf("salt")
+                )
+            )
+
+            val libraryRecipe = realRepository.getAllUniqueRecipes().first().single()
+            assertTrue(libraryRecipe.ingredients.isEmpty())
+            assertEquals(listOf("salt"), realRepository.getRecipeById(id)?.ingredients)
+
+            val searchRecipe = realRepository.searchInLibrary("Soup").first().single()
+            assertTrue(searchRecipe.ingredients.isEmpty())
+
+            val libraryDate = LocalDate.now()
+            assertTrue(realRepository.addRecipeToDate(libraryRecipe, libraryDate) is WorkResult.Success)
+            assertEquals(
+                listOf("salt"),
+                realRepository.getRecipesForDate(libraryDate).first().single().ingredients
+            )
+
+            val searchDate = libraryDate.plusDays(1)
+            assertTrue(realRepository.addRecipeToDate(searchRecipe, searchDate) is WorkResult.Success)
+            assertEquals(
+                listOf("salt"),
+                realRepository.getRecipesForDate(searchDate).first().single().ingredients
+            )
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
     fun `getRecipesForDate returns mapped domain recipes`() = runBlocking {
         // Given
         val date = LocalDate.now()
-        val entities = listOf(
-            RecipeEntity(id = 1L, url = "u1", title = "T1", imageUrl = "i1", sourceApp = "S1")
+        val rows = listOf(
+            RecipeMetadataEntity(
+                id = 1L,
+                url = "u1",
+                title = "T1",
+                imageUrl = "i1",
+                sourceApp = "S1",
+                hasIngredients = true
+            )
         )
-        every { mealEntryDao.getRecipesForDate(date) } returns flowOf(entities)
+        every { mealEntryDao.getRecipesForDate(date) } returns flowOf(rows)
+        coEvery { recipeDao.getRecipesByIds(listOf(1L)) } returns listOf(
+            RecipeEntity(
+                id = 1L,
+                url = "u1",
+                title = "T1",
+                imageUrl = "i1",
+                sourceApp = "S1",
+                ingredients = listOf("500 g bloem", "2 eieren")
+            )
+        )
 
         // When
         val result = repository.getRecipesForDate(date).first()
@@ -146,6 +311,8 @@ class MealPlanRepositoryImplTest {
         // Then
         assertEquals(1, result.size)
         assertEquals("T1", result[0].title)
+        assertEquals(listOf("500 g bloem", "2 eieren"), result[0].ingredients)
+        assertTrue(result[0].hasIngredients)
     }
 
     @Test
@@ -239,6 +406,43 @@ class MealPlanRepositoryImplTest {
         // Then
         assertEquals(1, result.size)
         assertEquals("Pasta", result[0].title)
+    }
+
+    @Test
+    fun `addRecipeToDate rejects a metadata selection whose stored row disappeared`() = runBlocking {
+        val recipe = Recipe(id = 8L, url = "u", title = "T", imageUrl = null, sourceApp = "S")
+        coEvery { recipeDao.getRecipeById(8L) } returns null
+
+        val result = repository.addRecipeToDate(recipe, LocalDate.now())
+
+        assertTrue(result is WorkResult.Failure)
+        assertEquals("Recipe is no longer available", (result as WorkResult.Failure).message)
+        coVerify(exactly = 0) { recipeDao.insertRecipe(any()) }
+    }
+
+    @Test
+    fun `addRecipeToDate loads stored ingredients when library metadata omits them`() = runBlocking {
+        val recipe = Recipe(id = 7L, url = "u", title = "T", imageUrl = null, sourceApp = "S")
+        val date = LocalDate.now()
+        coEvery { recipeDao.getRecipeById(7L) } returns RecipeEntity(
+            id = 7L,
+            url = "u",
+            title = "T",
+            imageUrl = null,
+            sourceApp = "S",
+            ingredients = listOf("500 g bloem", "2 eieren")
+        )
+        coEvery { recipeDao.insertRecipe(any()) } returns 10L
+        coEvery { mealEntryDao.insertMealEntry(any()) } returns Unit
+
+        val result = repository.addRecipeToDate(recipe, date)
+
+        assertTrue(result is WorkResult.Success)
+        coVerify {
+            recipeDao.insertRecipe(
+                match { entity -> entity.ingredients == listOf("500 g bloem", "2 eieren") }
+            )
+        }
     }
 
     @Test

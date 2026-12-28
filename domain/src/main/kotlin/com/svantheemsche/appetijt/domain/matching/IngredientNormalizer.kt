@@ -41,6 +41,7 @@ object IngredientNormalizer {
         RegexOption.IGNORE_CASE
     )
     private val HYPHENATED_WORD_PREFIX = Regex("""^[-–—]\s*\p{L}""")
+    private val MULTIPACK_PREFIX = Regex("""^(\d+(?:[.,]\d+)?)\s*[x×]\s*""")
 
     private val WHITESPACE = Regex("""\s+""")
     private val BULLETS = setOf('-', '–', '—', '•', '*', '·')
@@ -63,14 +64,14 @@ object IngredientNormalizer {
         '⅚' to 5.0 / 6.0
     )
 
-    private val UNIT_GROUPS = mapOf(
+    internal val UNIT_GROUPS = mapOf(
         "g" to listOf("g", "gr", "gram", "grams"),
-        "kg" to listOf("kg", "kilo", "kilos", "kilogram"),
-        "mg" to listOf("mg", "milligram"),
-        "ml" to listOf("ml", "milliliter"),
-        "cl" to listOf("cl", "centiliter"),
-        "dl" to listOf("dl", "deciliter"),
-        "l" to listOf("l", "lt", "liter", "liters", "litre"),
+        "kg" to listOf("kg", "kilo", "kilos", "kilogram", "kilograms"),
+        "mg" to listOf("mg", "milligram", "milligrams"),
+        "ml" to listOf("ml", "milliliter", "milliliters"),
+        "cl" to listOf("cl", "centiliter", "centiliters"),
+        "dl" to listOf("dl", "deciliter", "deciliters"),
+        "l" to listOf("l", "lt", "liter", "liters", "litre", "litres"),
         "el" to listOf("el", "eetlepel", "eetlepels"),
         "tl" to listOf("tl", "theelepel", "theelepels", "theel"),
         "stuk" to listOf("st", "stk", "stuk", "stuks"),
@@ -99,11 +100,13 @@ object IngredientNormalizer {
         "stengel" to listOf("stengel", "stengels", "steel", "stelen")
     )
 
-    private val UNIT_ALIASES: List<Pair<String, String>> = UNIT_GROUPS.entries
+    internal val UNIT_ALIASES: List<Pair<String, String>> = UNIT_GROUPS.entries
         .flatMap { (canonical, aliases) ->
             aliases.map { alias -> alias to canonical }
         }
         .sortedByDescending { (alias, _) -> alias.length }
+
+    private val NEGATION_WORDS = setOf("niet", "geen", "zonder")
 
     private val QUALIFIERS = setOf(
         "volkoren", "tarwe", "spelt", "rogge",
@@ -154,7 +157,7 @@ object IngredientNormalizer {
 
         val tokens = IngredientText.tokenize(remainder).let { allTokens ->
             if (quantity != null) {
-                allTokens.filterNot { token -> token.any(Char::isDigit) }
+                IngredientText.stripMeasurementTokens(allTokens)
             } else {
                 allTokens
             }
@@ -170,12 +173,27 @@ object IngredientNormalizer {
             )
         }
 
-        val qualifierTokens = tokens.filter { it in QUALIFIERS }
-        val coreTokens = tokens.filter { it !in QUALIFIERS }
+        val qualifierEntries = mutableListOf<String>()
+        val coreTokens = mutableListOf<String>()
+        var tokenIndex = 0
+        while (tokenIndex < tokens.size) {
+            val token = tokens[tokenIndex]
+            val next = tokens.getOrNull(tokenIndex + 1)
+            if (token in NEGATION_WORDS && next != null && next in QUALIFIERS) {
+                qualifierEntries += "$token $next"
+                tokenIndex += 2
+            } else if (token in QUALIFIERS) {
+                qualifierEntries += token
+                tokenIndex++
+            } else {
+                coreTokens += token
+                tokenIndex++
+            }
+        }
         val (itemTokens, finalQualifiers) = if (coreTokens.isEmpty()) {
             tokens to parentheticalQualifiers
         } else {
-            coreTokens to (qualifierTokens + parentheticalQualifiers).distinct()
+            coreTokens to (qualifierEntries + parentheticalQualifiers).distinct()
         }
 
         return NormalizedIngredient(
@@ -188,7 +206,7 @@ object IngredientNormalizer {
         )
     }
 
-    private fun stripLeadingBullet(text: String): String {
+    internal fun stripLeadingBullet(text: String): String {
         var start = 0
         while (start < text.length && (text[start].isWhitespace() || text[start] in BULLETS)) {
             start++
@@ -212,21 +230,58 @@ object IngredientNormalizer {
         "plakjes", "blokjes", "reepjes", "stukjes", "stukken", "plakken", "ringen"
     )
 
+    private val SERVING_GARNISH_NOTE_TOKENS = setOf(
+        "garneren", "garnering", "garnituur", "serveren", "servering", "versieren", "decoratie"
+    )
+
     private fun extractParentheticalQualifiers(text: String): List<String> =
         findParentheticalContents(text)
             .flatMap { content ->
                 val tokens = IngredientText.tokenize(content).filterNot { token ->
                     token.any(Char::isDigit)
                 }
+                val servingIndex = tokens.indexOfFirst { token -> token in SERVING_GARNISH_NOTE_TOKENS }
+                val containsNote = tokens.any { token -> token in PARENTHETICAL_NOTE_TOKENS }
                 when {
                     tokens.isEmpty() -> emptyList()
-                    content.any(Char::isDigit) -> tokens.filter { token -> token in QUALIFIERS }
-                    tokens.any { token -> token in PARENTHETICAL_NOTE_TOKENS } -> emptyList()
-                    else -> tokens
+                    servingIndex == 0 -> emptyList()
+                    content.any(Char::isDigit) || containsNote -> buildList {
+                        val scopedTokens = if (servingIndex > 0) tokens.take(servingIndex) else tokens
+                        for ((index, token) in scopedTokens.withIndex()) {
+                            if (token in QUALIFIERS) {
+                                val previous = scopedTokens.getOrNull(index - 1)
+                                add(
+                                    if (previous != null && previous in NEGATION_WORDS) {
+                                        "$previous $token"
+                                    } else {
+                                        token
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    else -> groupNegatedQualifiers(tokens)
                 }
             }
             .distinct()
             .toList()
+
+    private fun groupNegatedQualifiers(tokens: List<String>): List<String> {
+        val result = mutableListOf<String>()
+        var index = 0
+        while (index < tokens.size) {
+            val token = tokens[index]
+            val next = tokens.getOrNull(index + 1)
+            if (token in NEGATION_WORDS && next != null && next in QUALIFIERS) {
+                result += "$token $next"
+                index += 2
+            } else {
+                result += token
+                index++
+            }
+        }
+        return result
+    }
 
     private fun findParentheticalContents(text: String): List<String> {
         val contents = mutableListOf<String>()
@@ -257,6 +312,24 @@ object IngredientNormalizer {
             val next = current.substring(match.range.last + 1).trimStart()
             if (next.isEmpty()) break
             current = next
+        }
+
+        val multipackMatch = MULTIPACK_PREFIX.find(current)
+        if (multipackMatch != null) {
+            val factor = multipackMatch.groupValues[1].replace(',', '.').toDoubleOrNull()
+            val afterPrefix = current.substring(multipackMatch.range.last + 1).trimStart()
+            val inner = parseLeadingQuantity(afterPrefix)
+            if (factor != null && factor.isFinite() && factor > 0.0 && inner != null) {
+                val total = factor * inner.quantity
+                if (total.isFinite()) return QuantityParse(total, inner.remainder)
+            }
+            val hasSeparatorAfterMultiplier = multipackMatch.value.lastOrNull()?.isWhitespace() == true
+            if (factor != null && factor.isFinite() && factor > 0.0 &&
+                hasSeparatorAfterMultiplier &&
+                afterPrefix.isNotEmpty() && afterPrefix.first().isLetter()
+            ) {
+                return QuantityParse(factor, afterPrefix)
+            }
         }
 
         val first = parseSingleQuantity(current) ?: return null
@@ -329,14 +402,28 @@ object IngredientNormalizer {
                 continue
             }
             if (end == text.length || !text[end].isLetterOrDigit()) {
+                val remainder = text.substring(end).trimStart()
+                if (isProtectedSpacedCompound(canonical, remainder)) continue
                 return UnitParse(
                     unit = canonical,
-                    remainder = text.substring(end).trimStart()
+                    remainder = remainder
                 )
             }
         }
         return null
     }
+
+    private fun isProtectedSpacedCompound(canonicalUnit: String, remainder: String): Boolean {
+        val protectedWords = PROTECTED_SPACED_COMPOUNDS[canonicalUnit] ?: return false
+        return protectedWords.any { word ->
+            remainder.regionMatches(0, word, 0, word.length, ignoreCase = true) &&
+                (remainder.length == word.length || !remainder[word.length].isLetterOrDigit())
+        }
+    }
+
+    internal val PROTECTED_SPACED_COMPOUNDS: Map<String, Set<String>> = mapOf(
+        "pak" to setOf("choi")
+    )
 
     private data class QuantityParse(val quantity: Double, val remainder: String)
     private data class UnitParse(val unit: String, val remainder: String)

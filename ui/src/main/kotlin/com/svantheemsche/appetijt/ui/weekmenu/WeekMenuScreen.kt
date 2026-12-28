@@ -91,6 +91,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.svantheemsche.appetijt.domain.model.Recipe
 import com.svantheemsche.appetijt.domain.model.SyncResult
+import com.svantheemsche.appetijt.ui.components.IngredientMatchDialog
 import com.svantheemsche.appetijt.ui.components.RecipeCard
 import com.svantheemsche.appetijt.ui.components.RecipeLibraryDialog
 import timber.log.Timber
@@ -264,6 +265,7 @@ fun WeekMenuScreen(
                     errorMessage = state.errorMessage,
                     onRecipeDelete = { recipeId -> viewModel.deleteRecipe(recipeId, state.selectedDate) },
                     onRecipeMove = { recipe -> recipeToMove = recipe },
+                    onMatchIngredients = { recipe -> viewModel.matchIngredientsForRecipe(recipe) },
                     onRecipeClick = { recipe ->
                         try {
                             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(recipe.url)).apply {
@@ -288,6 +290,18 @@ fun WeekMenuScreen(
                 viewModel.saveSharedRecipe(url, state.selectedDate)
                 showAddDialog = false
             }
+        )
+    }
+
+    if (state.matchingIngredientRecipeId != null) {
+        val matchedRecipe = state.recipesForSelectedDay.firstOrNull { it.id == state.matchingIngredientRecipeId }
+            ?: state.libraryRecipes.firstOrNull { it.id == state.matchingIngredientRecipeId }
+        IngredientMatchDialog(
+            recipeTitle = matchedRecipe?.title,
+            isMatching = state.isMatchingIngredients,
+            results = state.ingredientMatches,
+            errorMessage = state.ingredientMatchError,
+            onDismiss = { viewModel.dismissIngredientMatches() }
         )
     }
 
@@ -686,7 +700,8 @@ fun RecipeList(
     errorMessage: String?,
     onRecipeDelete: (Long) -> Unit,
     onRecipeMove: (com.svantheemsche.appetijt.domain.model.Recipe) -> Unit,
-    onRecipeClick: (com.svantheemsche.appetijt.domain.model.Recipe) -> Unit
+    onRecipeClick: (com.svantheemsche.appetijt.domain.model.Recipe) -> Unit,
+    onMatchIngredients: (com.svantheemsche.appetijt.domain.model.Recipe) -> Unit = {}
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -744,7 +759,8 @@ fun RecipeList(
                     RecipeCard(
                         recipe = recipe,
                         onClick = { onRecipeClick(recipe) },
-                        onLongClick = { onRecipeMove(recipe) }
+                        onLongClick = { onRecipeMove(recipe) },
+                        onMatchIngredients = { onMatchIngredients(recipe) }
                     )
                 }
             }

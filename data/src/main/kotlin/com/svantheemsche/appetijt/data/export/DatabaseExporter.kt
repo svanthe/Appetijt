@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import androidx.room.RoomDatabase
 import com.svantheemsche.appetijt.data.local.AppetijtDatabase
+import com.svantheemsche.appetijt.data.local.converter.RecipeIngredientConverters
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -94,6 +95,7 @@ class DatabaseExporter(
     companion object {
         private const val LEGACY_VERSION_V1 = 1
         private const val LEGACY_VERSION_V2 = 2
+        private const val LEGACY_VERSION_V3 = 3
 
         // Activity recreation can create another exporter while a previous call is unwinding.
         private val exportMutex = Mutex()
@@ -104,6 +106,7 @@ class DatabaseExporter(
             var snapshotFile: File? = null
             try {
                 snapshotFile = createDatabaseSnapshot()
+                makeBackwardCompatibleSnapshot(snapshotFile)
                 copySnapshotToUri(snapshotFile, uri)
                 Timber.d("Database exported successfully to $uri")
                 true
@@ -185,12 +188,13 @@ class DatabaseExporter(
                             }
                         }
                         if (userVersion != AppetijtDatabase.DATABASE_VERSION &&
+                            userVersion != LEGACY_VERSION_V3 &&
                             userVersion != LEGACY_VERSION_V2 &&
                             userVersion != LEGACY_VERSION_V1
                         ) {
                             throw IllegalStateException(
                                 "Database version mismatch: expected version ${AppetijtDatabase.DATABASE_VERSION} " +
-                                    "(or legacy v1/v2), found $userVersion"
+                                    "(or legacy v1/v2/v3), found $userVersion"
                             )
                         }
                         needsLegacyMigration = userVersion != AppetijtDatabase.DATABASE_VERSION
@@ -210,14 +214,52 @@ class DatabaseExporter(
 
                         // Validate complete Room schema - check column structure for required tables
                         // Check recipes table structure
+                        val recipeColumns = mutableSetOf<String>()
                         db.rawQuery("PRAGMA table_info(recipes)", emptyArray<String>()).use { cursor ->
-                            val columns = mutableSetOf<String>()
                             while (cursor.moveToNext()) {
-                                columns.add(cursor.getString(1)) // column name
+                                recipeColumns.add(cursor.getString(1)) // column name
                             }
-                            val requiredRecipeColumns = setOf("id", "url", "title", "imageUrl", "sourceApp")
-                            if (!columns.containsAll(requiredRecipeColumns)) {
-                                throw IllegalStateException("Database schema validation failed: recipes table missing required columns (need: $requiredRecipeColumns, found: $columns)")
+                        }
+                        val recipesHaveIngredients = "ingredients" in recipeColumns
+                        val requiredRecipeColumns = if (userVersion == AppetijtDatabase.DATABASE_VERSION) {
+                            setOf("id", "url", "title", "imageUrl", "sourceApp", "ingredients")
+                        } else {
+                            setOf("id", "url", "title", "imageUrl", "sourceApp")
+                        }
+                        if (!recipeColumns.containsAll(requiredRecipeColumns)) {
+                            throw IllegalStateException("Database schema validation failed: recipes table missing required columns (need: $requiredRecipeColumns, found: $recipeColumns)")
+                        }
+                        if (userVersion == AppetijtDatabase.DATABASE_VERSION) {
+                            validateRecipeSchema(db)
+                        }
+
+                        if (userVersion == AppetijtDatabase.DATABASE_VERSION || recipesHaveIngredients) {
+                            val ingredientConverter = RecipeIngredientConverters()
+                            val maxChars = RecipeIngredientConverters.MAX_SERIALIZED_INGREDIENTS_LENGTH
+                            val maxBytes = maxChars.toLong() * 4L + 4L
+                            db.rawQuery(
+                                "SELECT 1 FROM recipes WHERE LENGTH(CAST(ingredients AS BLOB)) > CAST(? AS INTEGER) " +
+                                    "OR INSTR(ingredients, CHAR(0)) > 0 LIMIT 1",
+                                arrayOf(maxBytes.toString())
+                            ).use { cursor ->
+                                if (cursor.moveToFirst()) {
+                                    throw IllegalStateException(
+                                        "Database schema validation failed: recipe ingredients exceed bounds"
+                                    )
+                                }
+                            }
+                            db.rawQuery(
+                                "SELECT substr(ingredients, 1, ?) FROM recipes",
+                                arrayOf((maxChars + 1).toString())
+                            ).use { cursor ->
+                                while (cursor.moveToNext()) {
+                                    val raw = if (cursor.isNull(0)) null else cursor.getString(0)
+                                    if (!ingredientConverter.isWithinBounds(raw)) {
+                                        throw IllegalStateException(
+                                            "Database schema validation failed: recipe ingredients exceed bounds"
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -232,21 +274,27 @@ class DatabaseExporter(
                                 throw IllegalStateException("Database schema validation failed: meal_plan table missing required columns (need: $requiredMealPlanColumns, found: $columns)")
                             }
                         }
+                        if (userVersion == AppetijtDatabase.DATABASE_VERSION) {
+                            validateMealPlanSchema(db)
+                            validateProcessedShareRequestSchema(db)
+                        }
 
                         // Current backups must include the complete current grocery tables.
                         // v2 backups have the grocery tables without rawCategoryPath; v1
                         // backups omit them and are upgraded by Room migrations.
                         when (userVersion) {
                             LEGACY_VERSION_V2 -> validateGrocerySchema(db, includeRawCategoryPath = false)
+                            LEGACY_VERSION_V3,
                             AppetijtDatabase.DATABASE_VERSION -> validateGrocerySchema(db, includeRawCategoryPath = true)
                         }
 
                         // Validate Room schema compatibility by checking room_master_table identity_hash.
-                        // Legacy backups must match the known v1/v2 schema hashes so Room can
+                        // Legacy backups must match the known v1/v2/v3 schema hashes so Room can
                         // safely apply migrations on open.
                         val expectedIdentityHash = when (userVersion) {
                             LEGACY_VERSION_V1 -> AppetijtDatabase.V1_IDENTITY_HASH
                             LEGACY_VERSION_V2 -> AppetijtDatabase.V2_IDENTITY_HASH
+                            LEGACY_VERSION_V3 -> AppetijtDatabase.V3_IDENTITY_HASH
                             else -> getExpectedIdentityHash()
                         }
                         db.rawQuery("SELECT identity_hash FROM room_master_table WHERE id = 42", emptyArray<String>()).use { cursor ->
@@ -269,6 +317,7 @@ class DatabaseExporter(
                     if (needsLegacyMigration) {
                         preflightLegacyMigration(tempDbFile)
                     }
+                    normalizeImportedIngredients(tempDbFile)
                     Timber.d("Temporary database file validated (integrity, schema, columns, and version)")
 
                     // 2. Close the Room database to release file locks
@@ -410,7 +459,8 @@ class DatabaseExporter(
         val name: String,
         val type: String,
         val notNull: Boolean,
-        val primaryKey: Boolean
+        val primaryKey: Boolean,
+        val defaultValue: String? = null
     )
 
     private data class IndexSpec(
@@ -418,6 +468,137 @@ class DatabaseExporter(
         val unique: Boolean,
         val columns: List<String>
     )
+
+    /**
+     * Rewrites accepted noncanonical ingredient arrays (for example `[""]`) to the
+     * converter's sanitized representation so availability checks agree with decode.
+     */
+    private fun normalizeImportedIngredients(tempDbFile: File) {
+        SQLiteDatabase.openDatabase(
+            tempDbFile.path,
+            null,
+            SQLiteDatabase.OPEN_READWRITE
+        ).use { db ->
+            val hasIngredients = db.rawQuery("PRAGMA table_info(recipes)", emptyArray<String>()).use { cursor ->
+                var found = false
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(1) == "ingredients") {
+                        found = true
+                        break
+                    }
+                }
+                found
+            }
+            if (!hasIngredients) return
+            val converter = RecipeIngredientConverters()
+            var lastId: Long? = null
+            while (true) {
+                val updates = mutableListOf<Pair<Long, String>>()
+                var batchLastId = lastId
+                var rowsRead = 0
+                val query = if (lastId == null) {
+                    "SELECT id, ingredients FROM recipes ORDER BY id ASC LIMIT 20"
+                } else {
+                    "SELECT id, ingredients FROM recipes WHERE id > ? ORDER BY id ASC LIMIT 20"
+                }
+                val args = if (lastId == null) emptyArray() else arrayOf(lastId.toString())
+                db.rawQuery(query, args).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        rowsRead++
+                        val id = cursor.getLong(0)
+                        batchLastId = id
+                        val raw = if (cursor.isNull(1)) null else cursor.getString(1)
+                        val normalized = converter.toIngredients(converter.fromIngredients(raw))
+                        if (normalized != raw) {
+                            updates += id to normalized
+                        }
+                    }
+                }
+                if (rowsRead == 0) break
+                if (updates.isNotEmpty()) {
+                    db.beginTransaction()
+                    try {
+                        for ((id, value) in updates) {
+                            db.execSQL(
+                                "UPDATE recipes SET ingredients = ? WHERE id = ?",
+                                arrayOf(value, id)
+                            )
+                        }
+                        db.setTransactionSuccessful()
+                    } finally {
+                        db.endTransaction()
+                    }
+                }
+                lastId = batchLastId
+            }
+        }
+    }
+
+    private fun validateRecipeSchema(db: SQLiteDatabase) {
+        validateTableColumns(
+            db,
+            "recipes",
+            listOf(
+                ColumnSpec("id", "INTEGER", notNull = true, primaryKey = true),
+                ColumnSpec("url", "TEXT", notNull = true, primaryKey = false),
+                ColumnSpec("title", "TEXT", notNull = true, primaryKey = false),
+                ColumnSpec("imageUrl", "TEXT", notNull = false, primaryKey = false),
+                ColumnSpec("sourceApp", "TEXT", notNull = false, primaryKey = false),
+                ColumnSpec("ingredients", "TEXT", notNull = true, primaryKey = false, defaultValue = "''")
+            )
+        )
+        validateForeignKeys(db, "recipes", expected = emptyList())
+        validateIndexes(db, "recipes", expected = emptyList())
+    }
+
+    private fun validateMealPlanSchema(db: SQLiteDatabase) {
+        validateTableColumns(
+            db,
+            "meal_plan",
+            listOf(
+                ColumnSpec("id", "INTEGER", notNull = true, primaryKey = true),
+                ColumnSpec("date", "TEXT", notNull = true, primaryKey = false),
+                ColumnSpec("recipeId", "INTEGER", notNull = true, primaryKey = false)
+            )
+        )
+        validateForeignKeys(
+            db,
+            "meal_plan",
+            expected = listOf(
+                ForeignKeySpec(
+                    parentTable = "recipes",
+                    fromColumn = "recipeId",
+                    toColumn = "id",
+                    onDelete = "CASCADE"
+                )
+            )
+        )
+        validateIndexes(
+            db,
+            "meal_plan",
+            listOf(
+                IndexSpec(
+                    name = "index_meal_plan_date",
+                    unique = false,
+                    columns = listOf("date")
+                ),
+                IndexSpec(
+                    name = "index_meal_plan_date_recipeId",
+                    unique = true,
+                    columns = listOf("date", "recipeId")
+                )
+            )
+        )
+    }
+
+    private fun validateProcessedShareRequestSchema(db: SQLiteDatabase) {
+        validateTableColumns(
+            db,
+            "processed_share_requests",
+            listOf(ColumnSpec("requestId", "TEXT", notNull = true, primaryKey = true))
+        )
+        validateForeignKeys(db, "processed_share_requests", expected = emptyList())
+    }
 
     private fun validateGrocerySchema(db: SQLiteDatabase, includeRawCategoryPath: Boolean) {
         val groceryColumns = buildList {
@@ -502,7 +683,8 @@ class DatabaseExporter(
                     name = name,
                     type = cursor.getString(2).uppercase(),
                     notNull = cursor.getInt(3) != 0,
-                    primaryKey = cursor.getInt(5) != 0
+                    primaryKey = cursor.getInt(5) != 0,
+                    defaultValue = if (cursor.isNull(4)) null else cursor.getString(4)
                 )
             }
         }
@@ -529,12 +711,14 @@ class DatabaseExporter(
             val found = actual.getValue(spec.name)
             if (!found.type.equals(spec.type, ignoreCase = true) ||
                 found.notNull != spec.notNull ||
-                found.primaryKey != spec.primaryKey
+                found.primaryKey != spec.primaryKey ||
+                found.defaultValue != spec.defaultValue
             ) {
                 throw IllegalStateException(
                     "Database schema validation failed: $table column ${spec.name} has incompatible definition " +
-                        "(expected type=${spec.type}, notNull=${spec.notNull}, primaryKey=${spec.primaryKey}; " +
-                        "found type=${found.type}, notNull=${found.notNull}, primaryKey=${found.primaryKey})"
+                        "(expected type=${spec.type}, notNull=${spec.notNull}, primaryKey=${spec.primaryKey}, " +
+                        "default=${spec.defaultValue}; found type=${found.type}, notNull=${found.notNull}, " +
+                        "primaryKey=${found.primaryKey}, default=${found.defaultValue})"
                 )
             }
         }
@@ -654,6 +838,38 @@ class DatabaseExporter(
             return snapshotFile
         } finally {
             if (!completed) deleteSnapshot(snapshotFile)
+        }
+    }
+
+    /**
+     * Exports stay importable by the previous release, which only accepts user_version 3
+     * and its Room identity hash. The recipes.ingredients column is additive and ignored
+     * by that release; this app's 3 -> 4 migration preserves it when restoring.
+     */
+    private fun makeBackwardCompatibleSnapshot(snapshotFile: File) {
+        SQLiteDatabase.openDatabase(
+            snapshotFile.path,
+            null,
+            SQLiteDatabase.OPEN_READWRITE
+        ).use { snapshot ->
+            snapshot.beginTransaction()
+            try {
+                val updated = snapshot.compileStatement(
+                    "UPDATE room_master_table SET identity_hash = ? WHERE id = 42"
+                ).use { statement ->
+                    statement.bindString(1, AppetijtDatabase.V3_IDENTITY_HASH)
+                    statement.executeUpdateDelete()
+                }
+                if (updated != 1) {
+                    throw IllegalStateException(
+                        "Failed to write backward-compatible identity hash (updated $updated rows)"
+                    )
+                }
+                snapshot.version = LEGACY_VERSION_V3
+                snapshot.setTransactionSuccessful()
+            } finally {
+                snapshot.endTransaction()
+            }
         }
     }
 

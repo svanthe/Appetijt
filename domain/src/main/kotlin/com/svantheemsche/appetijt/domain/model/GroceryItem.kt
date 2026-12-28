@@ -32,7 +32,9 @@ data class GroceryItem(
     val unitOfMeasure: String,
     val standardUnitSize: Double,
     val providerProductId: String? = null,
-    val rawCategoryPath: String? = null
+    val rawCategoryPath: String? = null,
+    /** True when a legacy catalog name was shortened before matching. */
+    val nameWasTruncated: Boolean = false
 )
 
 data class SyncResult(

@@ -88,6 +88,18 @@ class GroceryIngestionServiceTest {
     }
 
     @Test
+    fun `ingestAll includes repository skipped products in sync result`() = runTest {
+        fakeRepository.skippedPerUpsert = 1
+        server.enqueue(jsonResponse(pageTwoProducts = false))
+        server.enqueue(jsonResponse(pageTwoProducts = true))
+
+        val result = createService().ingestAll().getOrThrow()
+
+        assertEquals(1, result.inserted)
+        assertEquals(2, result.skipped)
+    }
+
+    @Test
     fun `buildHeaders sends stored session cookie and api key`() = runTest {
         server.enqueue(jsonResponse(pageTwoProducts = false))
 
@@ -156,6 +168,46 @@ class GroceryIngestionServiceTest {
 
         assertTrue(result.exceptionOrNull() is SyncError.IoError)
         assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun `blocked response returns readable error without html body`() = runTest {
+        server.enqueue(
+            MockResponse().setResponseCode(456).setBody(
+                "<!DOCTYPE html><html><body><script>window.challenge = 'blocked';</script></body></html>"
+            )
+        )
+
+        val result = createService().ingestPage(placeId = "924", skip = 0)
+        val error = result.exceptionOrNull()
+
+        assertTrue(error is SyncError.IoError)
+        val message = error!!.message!!
+        assertTrue(message.contains("HTTP 456"))
+        assertTrue(message.contains("try again"))
+        assertTrue(!message.contains("<!DOCTYPE") && !message.contains("<script"))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `non-html error body is included in concise api error`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(400).setBody("bad placeId"))
+
+        val result = createService().ingestPage(placeId = "924", skip = 0)
+
+        assertEquals(
+            "Failed to read grocery data: API error: 400 - bad placeId",
+            result.exceptionOrNull()?.message
+        )
+    }
+
+    @Test
+    fun `html error body is omitted from api error`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(400).setBody("<html><body>bad request</body></html>"))
+
+        val result = createService().ingestPage(placeId = "924", skip = 0)
+
+        assertEquals("Failed to read grocery data: API error: 400", result.exceptionOrNull()?.message)
     }
 
     @Test
@@ -445,6 +497,7 @@ class GroceryIngestionServiceTest {
 
     private class FakeGrocerySyncRepository : GrocerySyncRepository {
         val upsertCalls = mutableListOf<List<GroceryItem>>()
+        var skippedPerUpsert = 0
 
         override suspend fun importFromJson(json: String): Result<SyncResult> =
             Result.success(upsertAll(emptyList()))
@@ -454,7 +507,12 @@ class GroceryIngestionServiceTest {
 
         override suspend fun upsertAll(items: List<GroceryItem>): SyncResult {
             upsertCalls += items
-            return SyncResult(inserted = items.size, updated = 0, unchanged = 0)
+            return SyncResult(
+                inserted = items.size - skippedPerUpsert,
+                updated = 0,
+                unchanged = 0,
+                skipped = skippedPerUpsert
+            )
         }
     }
 

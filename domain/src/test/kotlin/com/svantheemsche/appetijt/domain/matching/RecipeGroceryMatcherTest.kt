@@ -93,6 +93,18 @@ class RecipeGroceryMatcherTest {
     }
 
     @Test
+    fun `matches a bullet-prefixed bare numeric TAN preserving leading zeros`() {
+        val catalog = listOf(item("0026444", "BONI PANNENK 600G"))
+
+        val result = assertMatched(RecipeGroceryMatcher.match("• 0026444", catalog))
+
+        assertEquals(MatchMethod.EXACT_TAN, result.method)
+        assertEquals("0026444", result.groceryItem.technicalArticleNumber)
+        assertEquals("0026444", result.normalized.technicalArticleNumber)
+        assertNull(result.normalized.quantity)
+    }
+
+    @Test
     fun `reports unknown TAN when there is no ingredient name to fuzzy match`() {
         val result = assertManual(
             RecipeGroceryMatcher.match("TAN 00000", listOf(item("26444", "BLOEM")))
@@ -171,6 +183,74 @@ class RecipeGroceryMatcherTest {
         val result = assertMatched(RecipeGroceryMatcher.match("snufje zout", catalog))
 
         assertEquals("TAN1", result.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `strips attached unit aliases without removing product names`() {
+        val catalog = listOf(
+            item("TAN1", "KNOFLOOK", "Groenten en fruit", "SKU1"),
+            item("TAN2", "7UP", "Dranken", "SKU2"),
+            item("TAN3", "3X", "Overig", "SKU3")
+        )
+
+        val garlic = assertMatched(RecipeGroceryMatcher.match("knoflook 2teentjes", catalog))
+        assertEquals("SKU1", garlic.groceryItem.skuId)
+
+        val productName = assertMatched(RecipeGroceryMatcher.match("2 7Up", catalog))
+        assertEquals("SKU2", productName.groceryItem.skuId)
+
+        val shortProduct = assertMatched(RecipeGroceryMatcher.match("3X", catalog))
+        assertEquals("SKU3", shortProduct.groceryItem.skuId)
+
+        val pakChoiCatalog = listOf(item("TAN4", "2 PAK CHOI", "Groenten en fruit", "SKU4"))
+        val pakChoi = assertMatched(RecipeGroceryMatcher.match("2 pak choi", pakChoiCatalog))
+        assertEquals("SKU4", pakChoi.groceryItem.skuId)
+
+        val pakBloemCatalog = listOf(item("TAN5", "2 PAK BLOEM", "Droge voeding", "SKU5"))
+        val pakBloem = assertMatched(RecipeGroceryMatcher.match("2 pak bloem", pakBloemCatalog))
+        assertEquals("SKU5", pakBloem.groceryItem.skuId)
+
+        val cucumberCatalog = listOf(item("TAN6", "KOMKOMMER", "Groenten en fruit", "SKU6"))
+        val cucumber = assertMatched(RecipeGroceryMatcher.match("2x komkommer", cucumberCatalog))
+        assertEquals("SKU6", cucumber.groceryItem.skuId)
+
+        val tomatoCatalog = listOf(item("TAN7", "TOMATEN", "Conserven", "SKU7"))
+        val splitMultipack = assertMatched(
+            RecipeGroceryMatcher.match("1 blik tomaten 2x 400g", tomatoCatalog)
+        )
+        assertEquals("SKU7", splitMultipack.groceryItem.skuId)
+    }
+
+    @Test
+    fun `allows fresh or dried herb forms when both alternatives are listed`() {
+        val freshOnly = listOf(item("TAN1", "VERSE BASILICUM", "Groenten en fruit"))
+        val driedOnly = listOf(item("TAN2", "GEDROOGDE BASILICUM", "Droge voeding"))
+
+        val freshResult = assertMatched(
+            RecipeGroceryMatcher.match("basilicum (vers of gedroogd)", freshOnly)
+        )
+        assertEquals("TAN1", freshResult.groceryItem.technicalArticleNumber)
+
+        val driedResult = assertMatched(
+            RecipeGroceryMatcher.match("basilicum (vers of gedroogd)", driedOnly)
+        )
+        assertEquals("TAN2", driedResult.groceryItem.technicalArticleNumber)
+
+        val strictDried = assertManual(
+            RecipeGroceryMatcher.match("gedroogde basilicum", freshOnly)
+        )
+        assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, strictDried.reason)
+
+        val pestoOnly = listOf(item("TAN3", "BASILICUM PESTO", "Conserven"))
+        val pestoResult = assertManual(
+            RecipeGroceryMatcher.match("basilicum (vers of gedroogd)", pestoOnly)
+        )
+        assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, pestoResult.reason)
+
+        val negatedDried = assertManual(
+            RecipeGroceryMatcher.match("verse basilicum (geen gedroogde)", driedOnly)
+        )
+        assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, negatedDried.reason)
     }
 
     @Test
@@ -311,6 +391,171 @@ class RecipeGroceryMatcherTest {
         assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, result.reason)
         assertEquals(RecipeGroceryMatcher.MAX_MANUAL_SUGGESTIONS, result.suggestions.size)
         assertEquals(listOf("SKU1", "SKU2", "SKU3", "SKU4", "SKU5"), result.suggestions.map { it.skuId })
+    }
+
+    @Test
+    fun `does not auto-match opposite qualifiers`() {
+        val salted = item("TAN1", "GEZOUTEN BOTER", "Zuivel")
+        val result = assertManual(
+            RecipeGroceryMatcher.match("ongezouten boter", listOf(salted))
+        )
+
+        assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, result.reason)
+        assertEquals(emptyList<GroceryItem>(), result.suggestions)
+    }
+
+    @Test
+    fun `resolves negated qualifiers before contradiction checks`() {
+        val unsalted = item("TAN1", "ONGEZOUTEN BOTER", "Zuivel")
+        val negated = assertMatched(
+            RecipeGroceryMatcher.match("boter (niet gezouten)", listOf(unsalted))
+        )
+        assertEquals("TAN1", negated.groceryItem.technicalArticleNumber)
+
+        val negatedProduct = item("TAN2", "BOTER NIET GEZOUTEN", "Zuivel")
+        val opposite = assertMatched(
+            RecipeGroceryMatcher.match("ongezouten boter", listOf(negatedProduct))
+        )
+        assertEquals("TAN2", opposite.groceryItem.technicalArticleNumber)
+
+        val inlineNegated = assertMatched(
+            RecipeGroceryMatcher.match("200 g niet gezouten boter", listOf(unsalted))
+        )
+        assertEquals("TAN1", inlineNegated.groceryItem.technicalArticleNumber)
+
+        val doubleNegated = assertMatched(
+            RecipeGroceryMatcher.match(
+                "pindakaas (niet gezouten, niet gezoet, optioneel)",
+                listOf(item("TAN3", "ONGEZOUTEN ONGEZOET PINDAKAAS", "Ontbijt"))
+            )
+        )
+        assertEquals("TAN3", doubleNegated.groceryItem.technicalArticleNumber)
+
+        val noNoteDoubleNegated = assertMatched(
+            RecipeGroceryMatcher.match(
+                "pindakaas (niet gezouten, niet gezoet)",
+                listOf(item("TAN4", "ONGEZOUTEN ONGEZOET PINDAKAAS", "Ontbijt"))
+            )
+        )
+        assertEquals("TAN4", noNoteDoubleNegated.groceryItem.technicalArticleNumber)
+
+        val notGrated = assertManual(
+            RecipeGroceryMatcher.match(
+                "200 g niet geraspte kaas",
+                listOf(item("TAN5", "GERASPTE KAAS", "Zuivel"))
+            )
+        )
+        assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, notGrated.reason)
+
+        val notGratedShortForm = assertManual(
+            RecipeGroceryMatcher.match(
+                "200 g niet geraspt kaas",
+                listOf(item("TAN6", "GERASPTE KAAS", "Zuivel"))
+            )
+        )
+        assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, notGratedShortForm.reason)
+
+        val lactoseFreeMilk = assertMatched(
+            RecipeGroceryMatcher.match(
+                "melk",
+                listOf(item("TAN7", "MELK ZONDER LACTOSE", "Zuivel"))
+            )
+        )
+        assertEquals("TAN7", lactoseFreeMilk.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `rejects confidently matching a truncated ingredient line`() {
+        val truncatedLine = IngredientLimits.sanitizeIngredientLines(
+            listOf("500g bloem " + "x".repeat(600) + " ongezouten")
+        ).single()
+
+        val result = assertManual(
+            RecipeGroceryMatcher.match(truncatedLine, listOf(item("TAN1", "BLOEM", "Droge voeding")))
+        )
+
+        assertEquals(ManualMatchReason.INGREDIENT_TOO_LONG, result.reason)
+
+        val sanitized = IngredientLimits.sanitizeIngredientLines(
+            listOf("boter ".repeat(100))
+        ).single()
+        val normalized = IngredientNormalizer.normalize(sanitized)!!
+        val normalizedResult = assertManual(
+            RecipeGroceryMatcher.match(normalized, listOf(item("TAN2", "BOTER", "Zuivel")))
+        )
+        assertEquals(ManualMatchReason.INGREDIENT_TOO_LONG, normalizedResult.reason)
+    }
+
+    @Test
+    fun `allows either qualifier when the ingredient lists both alternatives`() {
+        val salted = item("TAN1", "GEZOUTEN BOTER", "Zuivel")
+        val unsalted = item("TAN2", "ONGEZOUTEN BOTER", "Zuivel")
+
+        val saltedResult = assertMatched(
+            RecipeGroceryMatcher.match("boter (gezouten of ongezouten)", listOf(salted))
+        )
+        assertEquals("TAN1", saltedResult.groceryItem.technicalArticleNumber)
+
+        val unsaltedResult = assertMatched(
+            RecipeGroceryMatcher.match("boter (gezouten of ongezouten)", listOf(unsalted))
+        )
+        assertEquals("TAN2", unsaltedResult.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `matches split multipack measurements without stripping product names`() {
+        val catalog = listOf(item("TAN1", "TOMATEN", "Groenten en fruit"))
+
+        val splitResult = assertMatched(RecipeGroceryMatcher.match("2x 400g tomaten", catalog))
+        assertEquals("TAN1", splitResult.groceryItem.technicalArticleNumber)
+
+        val attachedResult = assertMatched(RecipeGroceryMatcher.match("2x400g tomaten", catalog))
+        assertEquals("TAN1", attachedResult.groceryItem.technicalArticleNumber)
+
+        val productNameResult = assertMatched(
+            RecipeGroceryMatcher.match("3X", listOf(item("TAN3", "3X", "Overig", "SKU3")))
+        )
+        assertEquals("TAN3", productNameResult.groceryItem.technicalArticleNumber)
+
+        val qualifiedProductResult = assertMatched(
+            RecipeGroceryMatcher.match(
+                "1 3X 500ml light",
+                listOf(item("TAN4", "BONI 3X 500ML LIGHT", "Overig", "SKU4"))
+            )
+        )
+        assertEquals("TAN4", qualifiedProductResult.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `matches alphanumeric ingredient names with a quantity`() {
+        val catalog = listOf(item("TAN1", "7UP", "Dranken"))
+
+        val result = assertMatched(RecipeGroceryMatcher.match("2 7Up", catalog))
+
+        assertEquals(MatchMethod.CATEGORY_FILTERED_FUZZY, result.method)
+        assertEquals("TAN1", result.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `returns manual result for ingredient lines exceeding the configured length`() {
+        val tooLong = "a".repeat(RecipeGroceryMatcher.MAX_RECIPE_LINE_LENGTH + 1)
+
+        val result = assertManual(RecipeGroceryMatcher.match(tooLong, listOf(item("TAN1", "BLOEM"))))
+
+        assertEquals(ManualMatchReason.INGREDIENT_TOO_LONG, result.reason)
+        assertEquals(RecipeGroceryMatcher.MAX_RECIPE_LINE_LENGTH, result.rawIngredient.length)
+        assertEquals(emptyList<GroceryItem>(), result.suggestions)
+    }
+
+    @Test
+    fun `matchAll rejects batches exceeding the configured size`() {
+        val batch = List(RecipeGroceryMatcher.MAX_BATCH_SIZE + 1) { "500g bloem" }
+
+        val error = runCatching {
+            RecipeGroceryMatcher.matchAll(batch, emptyList())
+        }.exceptionOrNull()
+
+        assertTrue(error is IllegalArgumentException)
     }
 
     @Test

@@ -19,9 +19,12 @@
 package com.svantheemsche.appetijt.data.repository
 
 import com.svantheemsche.appetijt.data.local.dao.MealEntryDao
+import com.svantheemsche.appetijt.data.local.dao.ProcessedShareRequestDao
 import com.svantheemsche.appetijt.data.local.dao.RecipeDao
+import com.svantheemsche.appetijt.data.local.entity.ProcessedShareRequestEntity
 import com.svantheemsche.appetijt.data.local.entity.MealEntryEntity
 import com.svantheemsche.appetijt.data.local.entity.RecipeEntity
+import com.svantheemsche.appetijt.data.local.entity.RecipeMetadataEntity
 import com.svantheemsche.appetijt.data.scraper.RecipeScraper
 import com.svantheemsche.appetijt.data.share.SharedTextUrlExtractor
 import com.svantheemsche.appetijt.data.security.SourceExtractor
@@ -31,6 +34,11 @@ import com.svantheemsche.appetijt.domain.model.Recipe
 import com.svantheemsche.appetijt.domain.model.RecipeSource
 import com.svantheemsche.appetijt.domain.model.WorkResult
 import com.svantheemsche.appetijt.domain.repository.MealPlanRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import timber.log.Timber
@@ -41,14 +49,36 @@ class MealPlanRepositoryImpl(
     private val recipeDao: RecipeDao,
     private val mealEntryDao: MealEntryDao,
     private val scraper: RecipeScraper,
-    private val extractor: SharedTextUrlExtractor
+    private val extractor: SharedTextUrlExtractor,
+    private val processedShareRequestDao: ProcessedShareRequestDao,
+    private val transactionRunner: suspend (suspend () -> Any?) -> Any?
 ) : MealPlanRepository {
+
+    @Suppress("UNCHECKED_CAST")
+    private suspend fun <T> inTransaction(block: suspend () -> T): T =
+        transactionRunner(block) as T
 
     override suspend fun addRecipeFromSharedText(text: String, date: LocalDate): WorkResult<Unit> {
         return addRecipeFromSharedText(text, null, date)
     }
 
-    override suspend fun addRecipeFromSharedText(text: String, titleFallback: String?, date: LocalDate): WorkResult<Unit> {
+    override suspend fun addRecipeFromSharedText(text: String, titleFallback: String?, date: LocalDate): WorkResult<Unit> =
+        addRecipeFromSharedTextInternal(text, titleFallback, date, requestId = null)
+
+    override suspend fun addRecipeFromSharedTextOnce(
+        requestId: String,
+        text: String,
+        titleFallback: String?,
+        date: LocalDate
+    ): WorkResult<Unit> =
+        addRecipeFromSharedTextInternal(text, titleFallback, date, requestId = requestId)
+
+    private suspend fun addRecipeFromSharedTextInternal(
+        text: String,
+        titleFallback: String?,
+        date: LocalDate,
+        requestId: String?
+    ): WorkResult<Unit> {
         // 1. Extract URL
         val urlResult = extractor.extractUrl(text)
         if (urlResult is WorkResult.Failure) return urlResult
@@ -75,30 +105,55 @@ class MealPlanRepositoryImpl(
                 url = url,
                 title = displayTitle,
                 imageUrl = null,
-                sourceApp = sourceApp
+                sourceApp = sourceApp,
+                ingredients = emptyList()
             )
         }
 
-        // 3. Save to Database
+        // 3. Save to Database. Scraping remains cancellable; only the commit is
+        // protected so cancellation cannot split the recipe and meal-entry inserts.
         return try {
-            Timber.d("Saving recipe to database: ${metadata.title}")
-            val recipeId = recipeDao.insertRecipe(
-                RecipeEntity(
-                    url = metadata.url,
-                    title = metadata.title,
-                    imageUrl = metadata.imageUrl,
-                    sourceApp = metadata.sourceApp
-                )
-            )
-            
-            mealEntryDao.insertMealEntry(
-                MealEntryEntity(
-                    date = date,
-                    recipeId = recipeId
-                )
-            )
-            Timber.d("Successfully saved recipe with ID: $recipeId for date: $date")
-            WorkResult.Success(Unit)
+            currentCoroutineContext().ensureActive()
+            withContext(NonCancellable) {
+                inTransaction {
+                    if (requestId != null &&
+                        processedShareRequestDao.isProcessed(requestId)
+                    ) {
+                        return@inTransaction WorkResult.Success(Unit)
+                    }
+                    if (requestId == null &&
+                        mealEntryDao.hasRecipeUrlOnDate(metadata.url, date)
+                    ) {
+                        return@inTransaction WorkResult.Success(Unit)
+                    }
+                    Timber.d("Saving recipe to database: ${metadata.title}")
+                    val recipeId = recipeDao.insertRecipe(
+                        RecipeEntity(
+                            url = metadata.url,
+                            title = metadata.title,
+                            imageUrl = metadata.imageUrl,
+                            sourceApp = metadata.sourceApp,
+                            ingredients = metadata.ingredients
+                        )
+                    )
+
+                    mealEntryDao.insertMealEntry(
+                        MealEntryEntity(
+                            date = date,
+                            recipeId = recipeId
+                        )
+                    )
+                    if (requestId != null) {
+                        processedShareRequestDao.markProcessed(
+                            ProcessedShareRequestEntity(requestId)
+                        )
+                    }
+                    Timber.d("Successfully saved recipe with ID: $recipeId for date: $date")
+                    WorkResult.Success(Unit)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Timber.e(e, "Database error while saving")
             WorkResult.Failure(
@@ -110,18 +165,24 @@ class MealPlanRepositoryImpl(
     }
 
     override fun getRecipesForDate(date: LocalDate): Flow<List<Recipe>> {
-        return mealEntryDao.getRecipesForDate(date).map { entities ->
-            entities.map { entity ->
-                Recipe(
-                    id = entity.id,
-                    url = entity.url,
-                    title = entity.title,
-                    imageUrl = entity.imageUrl,
-                    sourceApp = entity.sourceApp
-                )
+        return mealEntryDao.getRecipesForDate(date).map { rows ->
+            val hydrateIds = rows.asSequence()
+                .filter { it.hasIngredients }
+                .map { it.id }
+                .take(MAX_HYDRATED_DAY_RECIPES)
+                .toList()
+            val fullById = if (hydrateIds.isEmpty()) {
+                emptyMap()
+            } else {
+                recipeDao.getRecipesByIds(hydrateIds).associateBy { it.id }
             }
+            rows.map { row -> row.toDomain(fullById[row.id]) }
         }
     }
+
+    // Returns the full stored entity, including the decoded ingredients list.
+    override suspend fun getRecipeById(recipeId: Long): Recipe? =
+        recipeDao.getRecipeById(recipeId)?.toDomain()
 
     override suspend fun deleteMealEntry(date: LocalDate, recipeId: Long): WorkResult<Unit> {
         return try {
@@ -172,22 +233,47 @@ class MealPlanRepositoryImpl(
 
     override suspend fun addRecipeToDate(recipe: Recipe, date: LocalDate): WorkResult<Unit> {
         return try {
-            // We create a new recipe entry (cloning) as per instructions
-            val recipeId = recipeDao.insertRecipe(
-                RecipeEntity(
-                    url = recipe.url,
-                    title = recipe.title,
-                    imageUrl = recipe.imageUrl,
-                    sourceApp = recipe.sourceApp
+            currentCoroutineContext().ensureActive()
+            // Library listings omit ingredients, so reload by id only when the stored
+            // row still matches the submitted recipe metadata.
+            val stored = if (recipe.ingredients.isEmpty() && recipe.id > 0) {
+                recipeDao.getRecipeById(recipe.id)
+            } else {
+                null
+            }
+            val missingStoredRow = recipe.ingredients.isEmpty() && recipe.id > 0 && stored == null
+            if (missingStoredRow ||
+                (stored != null && (stored.url != recipe.url || stored.title != recipe.title))
+            ) {
+                return WorkResult.Failure(
+                    ErrorCodes.DATABASE_ERROR,
+                    "Recipe is no longer available"
                 )
-            )
-            mealEntryDao.insertMealEntry(
-                MealEntryEntity(
-                    date = date,
-                    recipeId = recipeId
-                )
-            )
-            WorkResult.Success(Unit)
+            }
+            val ingredients = stored?.ingredients ?: recipe.ingredients
+            withContext(NonCancellable) {
+                inTransaction {
+                    // We create a new recipe entry (cloning) as per instructions
+                    val recipeId = recipeDao.insertRecipe(
+                        RecipeEntity(
+                            url = recipe.url,
+                            title = recipe.title,
+                            imageUrl = recipe.imageUrl,
+                            sourceApp = recipe.sourceApp,
+                            ingredients = ingredients
+                        )
+                    )
+                    mealEntryDao.insertMealEntry(
+                        MealEntryEntity(
+                            date = date,
+                            recipeId = recipeId
+                        )
+                    )
+                    WorkResult.Success(Unit)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             WorkResult.Failure(ErrorCodes.DATABASE_ERROR, "Failed to add recipe to date", e)
         }
@@ -198,6 +284,21 @@ class MealPlanRepositoryImpl(
         url = url,
         title = title,
         imageUrl = imageUrl,
-        sourceApp = sourceApp
+        sourceApp = sourceApp,
+        ingredients = ingredients
     )
+
+    private fun RecipeMetadataEntity.toDomain(full: RecipeEntity?): Recipe = Recipe(
+        id = id,
+        url = url,
+        title = title,
+        imageUrl = imageUrl,
+        sourceApp = sourceApp,
+        ingredients = full?.ingredients ?: emptyList(),
+        hasIngredients = hasIngredients
+    )
+
+    private companion object {
+        const val MAX_HYDRATED_DAY_RECIPES = 50
+    }
 }

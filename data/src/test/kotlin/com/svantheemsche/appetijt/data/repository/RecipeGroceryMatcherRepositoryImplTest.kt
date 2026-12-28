@@ -24,9 +24,13 @@ import androidx.test.core.app.ApplicationProvider
 import com.svantheemsche.appetijt.data.local.AppetijtDatabase
 import com.svantheemsche.appetijt.data.local.dao.GroceryItemDao
 import com.svantheemsche.appetijt.data.local.entity.GroceryItemEntity
+import com.svantheemsche.appetijt.domain.matching.RecipeGroceryMatcher
+import com.svantheemsche.appetijt.domain.model.GroceryCatalogLimits
 import com.svantheemsche.appetijt.domain.model.IngredientMatchResult
 import com.svantheemsche.appetijt.domain.model.ManualMatchReason
 import com.svantheemsche.appetijt.domain.model.MatchMethod
+import io.mockk.coEvery
+import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -96,6 +100,156 @@ class RecipeGroceryMatcherRepositoryImplTest {
         val manual = repository.matchIngredient("2 onbekendingredient")
         assertTrue(manual is IngredientMatchResult.Manual)
         assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, (manual as IngredientMatchResult.Manual).reason)
+    }
+
+    @Test
+    fun `returns manual result for oversized ingredient line without reading catalog`() = runBlocking {
+        val oversized = "a".repeat(RecipeGroceryMatcher.MAX_RECIPE_LINE_LENGTH + 1)
+
+        val result = repository.matchIngredient(oversized)
+
+        assertTrue(result is IngredientMatchResult.Manual)
+        result as IngredientMatchResult.Manual
+        assertEquals(ManualMatchReason.INGREDIENT_TOO_LONG, result.reason)
+        assertEquals(RecipeGroceryMatcher.MAX_RECIPE_LINE_LENGTH, result.rawIngredient.length)
+    }
+
+    @Test
+    fun `bounds legacy oversized catalog names without auto-matching truncated fuzzy names`() = runBlocking {
+        val oversizedName = "BLOEM " + "x".repeat(MAX_GROCERY_NAME_LENGTH * 2)
+        groceryItemDao.insertGroceryItems(
+            listOf(entity("SKU1", "TAN1", oversizedName, "Droge voeding"))
+        )
+
+        val fuzzy = repository.matchIngredient("500g bloem")
+        assertTrue(fuzzy is IngredientMatchResult.Manual)
+        assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, (fuzzy as IngredientMatchResult.Manual).reason)
+        assertEquals(MAX_GROCERY_NAME_LENGTH, fuzzy.suggestions.single().nameShort.length)
+        assertTrue(fuzzy.suggestions.single().nameWasTruncated)
+
+        val tanMatch = repository.matchIngredient("500g bloem", technicalArticleNumber = "TAN1")
+        assertTrue(tanMatch is IngredientMatchResult.Matched)
+        assertEquals(MAX_GROCERY_NAME_LENGTH, (tanMatch as IngredientMatchResult.Matched).groceryItem.nameShort.length)
+    }
+
+    @Test
+    fun `explicit exact TAN is resolved even when bounded catalog omits it`() = runBlocking {
+        val dao = mockk<GroceryItemDao>()
+        val repository = RecipeGroceryMatcherRepositoryImpl(dao)
+        coEvery { dao.getGroceryItemsForMatching(GroceryCatalogLimits.MAX_ITEMS) } returns
+            listOf(entity("SKU1", "TAN1", "MELK", "Zuivel"))
+        coEvery { dao.getGroceryItemByTechnicalArticleNumberIgnoreCase("TAN2") } returns
+            entity("SKU2", "TAN2", "BLOEM", "Droge voeding")
+
+        val result = repository.matchIngredient("500g bloem", technicalArticleNumber = "TAN2")
+
+        assertTrue(result is IngredientMatchResult.Matched)
+        result as IngredientMatchResult.Matched
+        assertEquals(MatchMethod.EXACT_TAN, result.method)
+        assertEquals("SKU2", result.groceryItem.skuId)
+    }
+
+    @Test
+    fun `TAN identifiers in ingredient text are resolved outside the bounded catalog case-insensitively`() = runBlocking {
+        val dao = mockk<GroceryItemDao>()
+        val repository = RecipeGroceryMatcherRepositoryImpl(dao)
+        coEvery { dao.getGroceryItemsForMatching(GroceryCatalogLimits.MAX_ITEMS) } returns
+            listOf(entity("SKU1", "TAN1", "MELK", "Zuivel"))
+        coEvery { dao.getGroceryItemByTechnicalArticleNumberIgnoreCase("123456") } returns
+            entity("SKU2", "123456", "BLOEM", "Droge voeding")
+        coEvery {
+            dao.getGroceryItemByTechnicalArticleNumberIgnoreCase(match { it.equals("abc-1", ignoreCase = true) })
+        } returns entity("SKU3", "ABC-1", "SUIKER", "Droge voeding")
+
+        val tanMatch = repository.matchIngredient("500g bloem TAN: 123456")
+        assertTrue(tanMatch is IngredientMatchResult.Matched)
+        assertEquals("SKU2", (tanMatch as IngredientMatchResult.Matched).groceryItem.skuId)
+
+        val batchMatch = repository.matchIngredients(listOf("100g suiker TAN abc-1"))
+        assertTrue(batchMatch.single() is IngredientMatchResult.Matched)
+        assertEquals("SKU3", (batchMatch.single() as IngredientMatchResult.Matched).groceryItem.skuId)
+    }
+
+    @Test
+    fun `fallback TAN lookup trims stored values and stays case-insensitive`() = runBlocking {
+        groceryItemDao.insertGroceryItems(
+            listOf(
+                entity("SKU1", " 123456 ", "BLOEM", "Droge voeding"),
+                entity("SKU2", "\t654321\t", "SUIKER", "Droge voeding")
+            )
+        )
+
+        val stored = groceryItemDao.getGroceryItemByTechnicalArticleNumberIgnoreCase("123456")
+        assertEquals("SKU1", stored?.skuId)
+        val tabbed = groceryItemDao.getGroceryItemByTechnicalArticleNumberIgnoreCase("654321")
+        assertEquals("SKU2", tabbed?.skuId)
+
+        val nonAsciiSku = "é".repeat(65)
+        groceryItemDao.insertGroceryItems(
+            listOf(entity(nonAsciiSku, "TAN3", "EIEREN", "Zuivel"))
+        )
+        val byTan = groceryItemDao.getGroceryItemByTechnicalArticleNumberIgnoreCase("TAN3")
+        assertEquals(nonAsciiSku, byTan?.skuId)
+        assertTrue(
+            groceryItemDao.getGroceryItemsForMatching(GroceryCatalogLimits.MAX_ITEMS)
+                .any { it.skuId == nonAsciiSku }
+        )
+    }
+
+    @Test
+    fun `embedded NUL in legacy product name keeps the suffix`() = runBlocking {
+        groceryItemDao.insertGroceryItems(
+            listOf(entity("SKU4", "TAN4", "BOTER\u0000 GEZOUTEN", "Zuivel"))
+        )
+
+        val result = repository.matchIngredient("boter", technicalArticleNumber = "TAN4")
+
+        assertTrue(result is IngredientMatchResult.Matched)
+        result as IngredientMatchResult.Matched
+        assertTrue(result.groceryItem.nameShort.contains("GEZOUTEN"))
+        assertEquals("BOTER  GEZOUTEN", result.groceryItem.nameShort)
+    }
+
+    @Test
+    fun `fallback TAN lookup preserves unicode case-insensitive matching`() = runBlocking {
+        groceryItemDao.insertGroceryItems(
+            listOf(entity("SKU5", "\u212A1", "KAAS", "Zuivel"))
+        )
+
+        val stored = groceryItemDao.getGroceryItemsForTanFallback().use { cursor ->
+            cursor.moveToNext()
+            cursor.getString(cursor.getColumnIndexOrThrow("technicalArticleNumber"))
+        }
+        assertEquals("\u212A1", stored)
+        val viaMatcher = repository.matchIngredient("KAAS", technicalArticleNumber = "k1")
+        assertTrue(viaMatcher is IngredientMatchResult.Matched)
+        assertEquals("SKU5", (viaMatcher as IngredientMatchResult.Matched).groceryItem.skuId)
+    }
+
+    @Test
+    fun `rejects batches larger than configured maximum`() = runBlocking {
+        val batch = List(RecipeGroceryMatcher.MAX_BATCH_SIZE + 1) { "500g bloem" }
+
+        val error = runCatching { repository.matchIngredients(batch) }.exceptionOrNull()
+
+        assertTrue(error is IllegalArgumentException)
+    }
+
+    @Test
+    fun `batch reports oversized lines as manual matches and still matches normal lines`() = runBlocking {
+        groceryItemDao.insertGroceryItems(
+            listOf(entity("SKU1", "TAN1", "BLOEM", "Droge voeding"))
+        )
+        val oversized = "a".repeat(RecipeGroceryMatcher.MAX_RECIPE_LINE_LENGTH + 1)
+
+        val batch = repository.matchIngredients(listOf(oversized, "500g bloem"))
+
+        assertEquals(2, batch.size)
+        assertEquals(
+            ManualMatchReason.INGREDIENT_TOO_LONG,
+            (batch[0] as IngredientMatchResult.Manual).reason
+        )
+        assertTrue(batch[1] is IngredientMatchResult.Matched)
     }
 
     @Test

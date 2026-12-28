@@ -36,11 +36,26 @@ interface RecipeDao {
     @Query("SELECT * FROM recipes")
     fun getAllRecipes(): Flow<List<RecipeEntity>>
 
-    @Query("SELECT * FROM recipes GROUP BY title ORDER BY title ASC")
+    // Library listings keep only recipe metadata; ingredients stay on disk until a
+    // recipe is scheduled or matched so an unpaged startup read has bounded payloads.
+    // MealPlanRepositoryImpl.addRecipeToDate reloads the complete row by id before cloning.
+    @Query(
+        "SELECT id, url, title, imageUrl, sourceApp, '' AS ingredients " +
+            "FROM recipes GROUP BY title ORDER BY title ASC"
+    )
     fun getAllUniqueRecipes(): Flow<List<RecipeEntity>>
 
-    @Query("SELECT * FROM recipes WHERE title LIKE :searchQuery GROUP BY title ORDER BY title ASC")
+    @Query(
+        "SELECT id, url, title, imageUrl, sourceApp, '' AS ingredients " +
+            "FROM recipes WHERE title LIKE :searchQuery GROUP BY title ORDER BY title ASC"
+    )
     fun searchInLibrary(searchQuery: String): Flow<List<RecipeEntity>>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM recipes WHERE url = :url)")
+    suspend fun hasRecipeUrl(url: String): Boolean
+
+    @Query("SELECT * FROM recipes WHERE id IN (:ids)")
+    suspend fun getRecipesByIds(ids: List<Long>): List<RecipeEntity>
 
     @Query("DELETE FROM recipes WHERE id = :id")
     suspend fun deleteById(id: Long)

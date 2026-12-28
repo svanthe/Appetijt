@@ -36,11 +36,13 @@ data class NormalizedIngredient(
 
 enum class MatchMethod {
     EXACT_TAN,
-    CATEGORY_FILTERED_FUZZY
+    CATEGORY_FILTERED_FUZZY,
+    MANUAL
 }
 
 enum class ManualMatchReason {
     BLANK_INGREDIENT,
+    INGREDIENT_TOO_LONG,
     TAN_NOT_FOUND,
     NO_CONFIDENT_MATCH
 }

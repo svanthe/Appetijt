@@ -22,6 +22,10 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.svantheemsche.appetijt.data.local.AppetijtDatabase
+import com.svantheemsche.appetijt.domain.model.GroceryItem
+import com.svantheemsche.appetijt.domain.model.IngredientMatchResult
+import com.svantheemsche.appetijt.domain.model.ManualMatchReason
+import com.svantheemsche.appetijt.domain.model.MatchMethod
 import com.svantheemsche.appetijt.domain.model.SyncError
 import io.mockk.every
 import io.mockk.mockk
@@ -39,6 +43,7 @@ import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -127,6 +132,132 @@ class GrocerySyncRepositoryImplTest {
         val logs = database.purchaseLogDao().getAllPurchaseLogs().first()
         assertEquals(2, logs.size)
         assertTrue(logs.all { it.groceryIdFk == "SKU1" })
+    }
+
+    @Test
+    fun `importFromJson truncates oversized catalog fields and keeps subsequent updates working`() = runBlocking {
+        val oversizedPath = "Bereidingen/" + "A".repeat(MAX_RAW_CATEGORY_PATH_LENGTH * 3)
+        val json = """
+            {
+              "productsFound": 1,
+              "products": [
+                {
+                  "technicalArticleNumber": "TAN1",
+                  "commercialArticleNumber": "SKU1",
+                  "ShortName": "${"N".repeat(MAX_GROCERY_NAME_LENGTH * 2)}",
+                  "content": "100g",
+                  "OrderUnit": "P",
+                  "topCategoryName": "$oversizedPath"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val first = repository.importFromJson(json).getOrThrow()
+        assertEquals(1, first.inserted)
+
+        val stored = database.groceryItemDao().getGroceryItemByTechnicalArticleNumber("TAN1")!!
+        assertEquals(MAX_RAW_CATEGORY_PATH_LENGTH, stored.rawCategoryPath!!.length)
+        assertEquals(MAX_GROCERY_NAME_LENGTH, stored.nameShort.length)
+        assertEquals(MAX_GROCERY_CATEGORY_LENGTH, stored.mainCategory.length)
+
+        val updated = repository.importFromJson(
+            json.replace("N".repeat(MAX_GROCERY_NAME_LENGTH * 2), "Short name")
+        ).getOrThrow()
+        assertEquals(1, updated.updated)
+        assertEquals("Short name", database.groceryItemDao().getGroceryItemByTechnicalArticleNumber("TAN1")!!.nameShort)
+    }
+
+    @Test
+    fun `stored truncated catalog names do not become confident fuzzy matches`() = runBlocking {
+        val longName = "X".repeat(505) + " SUIKERVERVANGER"
+        repository.upsertAll(
+            listOf(
+                GroceryItem(
+                    skuId = "SKU1",
+                    technicalArticleNumber = "TAN1",
+                    nameShort = longName,
+                    mainCategory = "Droge voeding",
+                    unitOfMeasure = "STK",
+                    standardUnitSize = 1.0
+                )
+            )
+        )
+        val matcherRepository = RecipeGroceryMatcherRepositoryImpl(database.groceryItemDao())
+
+        val fuzzy = matcherRepository.matchIngredient("100g suiker")
+        assertTrue(fuzzy is IngredientMatchResult.Manual)
+        assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, (fuzzy as IngredientMatchResult.Manual).reason)
+        assertTrue(fuzzy.suggestions.single().nameWasTruncated)
+
+        val tanMatch = matcherRepository.matchIngredient("100g suiker", technicalArticleNumber = "TAN1")
+        assertTrue(tanMatch is IngredientMatchResult.Matched)
+        assertEquals(MatchMethod.EXACT_TAN, (tanMatch as IngredientMatchResult.Matched).method)
+    }
+
+    @Test
+    fun `matching catalog query is bounded and ordered`() = runBlocking {
+        repository.upsertAll(
+            listOf(
+                GroceryItem("SKU3", "TAN3", "Three", "Overig", "STK", 1.0),
+                GroceryItem("SKU1", "TAN1", "One", "Overig", "STK", 1.0),
+                GroceryItem("SKU2", "TAN2", "Two", "Overig", "STK", 1.0)
+            )
+        )
+
+        val limited = database.groceryItemDao().getGroceryItemsForMatching(2)
+
+        assertEquals(listOf("SKU1", "SKU2"), limited.map { it.skuId })
+    }
+
+    @Test
+    fun `importFromJson skips overlong identifiers instead of truncating them`() = runBlocking {
+        val overlong = "A".repeat(MAX_GROCERY_IDENTIFIER_LENGTH + 1)
+        val json = """
+            {
+              "productsFound": 2,
+              "products": [
+                {"technicalArticleNumber": "TAN1", "commercialArticleNumber": "SKU1", "ShortName": "One", "content": "100g", "OrderUnit": "P"},
+                {"technicalArticleNumber": "$overlong", "commercialArticleNumber": "SKU2", "ShortName": "Two", "content": "100g", "OrderUnit": "P"}
+              ]
+            }
+        """.trimIndent()
+
+        val result = repository.importFromJson(json).getOrThrow()
+
+        assertEquals(1, result.inserted)
+        assertEquals(1, result.skipped)
+        assertNull(database.groceryItemDao().getGroceryItemByTechnicalArticleNumber(overlong))
+        assertNull(database.groceryItemDao().getGroceryItemByTechnicalArticleNumber(overlong.take(MAX_GROCERY_IDENTIFIER_LENGTH)))
+    }
+
+    @Test
+    fun `upsertAll preserves surrogate pairs when truncating catalog fields`() = runBlocking {
+        val emoji = "\uD83C\uDF45"
+        val result = repository.upsertAll(
+            listOf(
+                GroceryItem(
+                    skuId = "SKU1",
+                    technicalArticleNumber = "TAN1",
+                    nameShort = "n".repeat(MAX_GROCERY_NAME_LENGTH - 1) + emoji,
+                    mainCategory = "c".repeat(MAX_GROCERY_CATEGORY_LENGTH - 1) + emoji,
+                    unitOfMeasure = "u".repeat(MAX_GROCERY_IDENTIFIER_LENGTH - 1) + emoji,
+                    standardUnitSize = 1.0,
+                    rawCategoryPath = "p".repeat(MAX_RAW_CATEGORY_PATH_LENGTH - 1) + emoji
+                )
+            )
+        )
+
+        assertEquals(1, result.inserted)
+        val stored = database.groceryItemDao().getGroceryItemByTechnicalArticleNumber("TAN1")!!
+        assertEquals(MAX_GROCERY_NAME_LENGTH - 1, stored.nameShort.length)
+        assertEquals(MAX_GROCERY_CATEGORY_LENGTH - 1, stored.mainCategory.length)
+        assertEquals(MAX_GROCERY_IDENTIFIER_LENGTH - 1, stored.unitOfMeasure.length)
+        assertEquals(MAX_RAW_CATEGORY_PATH_LENGTH - 1, stored.rawCategoryPath!!.length)
+        assertTrue(stored.nameShort.last() == 'n')
+        assertTrue(stored.mainCategory.last() == 'c')
+        assertTrue(stored.unitOfMeasure.last() == 'u')
+        assertTrue(stored.rawCategoryPath!!.last() == 'p')
     }
 
     @Test

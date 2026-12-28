@@ -4,8 +4,13 @@ import com.svantheemsche.appetijt.data.export.DatabaseExporter
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import com.svantheemsche.appetijt.domain.model.GroceryItem
+import com.svantheemsche.appetijt.domain.model.IngredientMatchResult
+import com.svantheemsche.appetijt.domain.model.MatchMethod
+import com.svantheemsche.appetijt.domain.model.NormalizedIngredient
 import com.svantheemsche.appetijt.domain.model.Recipe
 import com.svantheemsche.appetijt.domain.repository.MealPlanRepository
+import com.svantheemsche.appetijt.domain.repository.RecipeGroceryMatcherRepository
 import com.svantheemsche.appetijt.domain.usecase.GetRecipesForDateUseCase
 import com.svantheemsche.appetijt.domain.usecase.AddSharedRecipeUseCase
 import com.svantheemsche.appetijt.domain.usecase.GetLibraryRecipesUseCase
@@ -39,6 +44,7 @@ class WeekMenuScreenTest {
     private val mockGetLibraryUseCase: GetLibraryRecipesUseCase = mockk(relaxed = true)
     private val mockAddLibraryUseCase: AddLibraryRecipeToDateUseCase = mockk(relaxed = true)
     private val mockDatabaseExporter: DatabaseExporter = mockk()
+    private val mockMatcherRepository: RecipeGroceryMatcherRepository = mockk()
     
     private lateinit var viewModel: MainViewModel
 
@@ -54,7 +60,8 @@ class WeekMenuScreenTest {
             addSharedRecipeUseCase = mockAddSharedUseCase,
             getLibraryRecipesUseCase = mockGetLibraryUseCase,
             addLibraryRecipeToDateUseCase = mockAddLibraryUseCase,
-            databaseExporter = mockDatabaseExporter
+            databaseExporter = mockDatabaseExporter,
+            recipeGroceryMatcherRepository = mockMatcherRepository
         )
     }
 
@@ -99,6 +106,59 @@ class WeekMenuScreenTest {
         }
 
         composeTestRule.onNodeWithText("Recipe 1").assertIsDisplayed()
+    }
+
+    @Test
+    fun recipeCard_matchActionRunsMatcherAndShowsResults() {
+        val today = LocalDate.now()
+        val recipe = Recipe(
+            id = 1,
+            url = "u1",
+            title = "Pannenkoeken",
+            imageUrl = null,
+            sourceApp = "App",
+            ingredients = listOf("500 g bloem")
+        )
+        val flour = GroceryItem(
+            skuId = "SKU1",
+            technicalArticleNumber = "TAN1",
+            nameShort = "BLOEM",
+            mainCategory = "Droge voeding",
+            unitOfMeasure = "KG",
+            standardUnitSize = 1.0
+        )
+        coEvery { mockMatcherRepository.matchIngredients(listOf("500 g bloem")) } returns listOf(
+            IngredientMatchResult.Matched(
+                rawIngredient = "500 g bloem",
+                normalized = NormalizedIngredient(raw = "500 g bloem", quantity = 500.0, unit = "g", item = "bloem"),
+                groceryItem = flour,
+                method = MatchMethod.CATEGORY_FILTERED_FUZZY,
+                score = 0.85
+            )
+        )
+        every { mockGetRecipesUseCase(today) } returns flowOf(listOf(recipe))
+        viewModel.selectDay(today)
+
+        composeTestRule.setContent {
+            MaterialTheme {
+                WeekMenuScreen(
+                    viewModel = viewModel,
+                    onExport = {},
+                    onImport = {},
+                    onImportGrocery = {},
+                    onConnectCatalog = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("match_ingredients_1").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("ingredient_match_dialog_title").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("ingredient_match_result_0").assertIsDisplayed()
+        composeTestRule.onNodeWithText("BLOEM (Droge voeding, 85%)").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("ingredient_match_close_button").performClick()
+        composeTestRule.onNodeWithTag("ingredient_match_dialog_title").assertDoesNotExist()
     }
 
     @Test

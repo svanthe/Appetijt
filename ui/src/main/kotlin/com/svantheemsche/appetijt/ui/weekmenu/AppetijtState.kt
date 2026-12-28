@@ -18,6 +18,7 @@
 
 package com.svantheemsche.appetijt.ui.weekmenu
 
+import com.svantheemsche.appetijt.domain.model.IngredientMatchResult
 import com.svantheemsche.appetijt.domain.model.Recipe
 import com.svantheemsche.appetijt.domain.model.SyncResult
 import java.time.LocalDate
@@ -52,5 +53,13 @@ data class AppetijtState(
     /** Result of the most recent grocery sync, if any. */
     val lastSyncResult: SyncResult? = null,
     /** Error from the most recent grocery sync or import, cleared on the next attempt. */
-    val lastSyncError: String? = null
+    val lastSyncError: String? = null,
+    /** Recipe currently being matched to grocery products. */
+    val matchingIngredientRecipeId: Long? = null,
+    /** Grocery match results for the selected recipe's ingredients. */
+    val ingredientMatches: List<IngredientMatchResult> = emptyList(),
+    /** True while ingredient lines are being matched against the grocery catalog. */
+    val isMatchingIngredients: Boolean = false,
+    /** Error shown while matching a recipe's ingredients, if any. */
+    val ingredientMatchError: String? = null
 )

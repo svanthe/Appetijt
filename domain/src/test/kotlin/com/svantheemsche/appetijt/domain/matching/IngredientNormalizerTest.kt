@@ -21,6 +21,7 @@ package com.svantheemsche.appetijt.domain.matching
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IngredientNormalizerTest {
@@ -187,6 +188,123 @@ class IngredientNormalizerTest {
     }
 
     @Test
+    fun `keeps negation tokens alongside parenthetical qualifiers`() {
+        val negated = IngredientNormalizer.normalize("tijm (niet gedroogd, optioneel)")!!
+        assertTrue(negated.qualifiers.contains("niet gedroogd"))
+
+        val doubleNegated = IngredientNormalizer.normalize(
+            "pindakaas (niet gezouten, niet gezoet, optioneel)"
+        )!!
+        assertTrue(doubleNegated.qualifiers.contains("niet gezouten"))
+        assertTrue(doubleNegated.qualifiers.contains("niet gezoet"))
+
+        val inline = IngredientNormalizer.normalize("200 g niet gezouten boter")!!
+        assertEquals("boter", inline.item)
+        assertEquals(listOf("niet gezouten"), inline.qualifiers)
+
+        val serving = IngredientNormalizer.normalize("boter (serveren met gezouten crackers)")!!
+        assertEquals("boter", serving.item)
+        assertEquals(emptyList<String>(), serving.qualifiers)
+
+        val qualifierBeforeServing = IngredientNormalizer.normalize("boter (ongezouten, voor garnering)")!!
+        assertEquals("boter", qualifierBeforeServing.item)
+        assertEquals(listOf("ongezouten"), qualifierBeforeServing.qualifiers)
+
+        val garantirNote = IngredientNormalizer.normalize("boter (optioneel garneren met gezouten noten)")!!
+        assertEquals("boter", garantirNote.item)
+        assertEquals(emptyList<String>(), garantirNote.qualifiers)
+
+        val noNoteDoubleNegation = IngredientNormalizer.normalize("pindakaas (niet gezouten, niet gezoet)")!!
+        assertTrue(noNoteDoubleNegation.qualifiers.contains("niet gezouten"))
+        assertTrue(noNoteDoubleNegation.qualifiers.contains("niet gezoet"))
+
+        val optionalSalt = IngredientNormalizer.normalize("boter (gezouten, optioneel)")!!
+        assertEquals(listOf("gezouten"), optionalSalt.qualifiers)
+
+        val positive = IngredientNormalizer.normalize("tijm (gedroogd, optioneel)")!!
+        assertEquals(listOf("gedroogd"), positive.qualifiers)
+    }
+
+    @Test
+    fun `keeps recognized qualifiers when parenthetical mixes preparation notes`() {
+        val result = IngredientNormalizer.normalize("1 peper (rood, in ringen)")!!
+
+        assertEquals(1.0, result.quantity!!, 0.0)
+        assertEquals("peper", result.item)
+        assertEquals(listOf("rood"), result.qualifiers)
+
+        val servingNote = IngredientNormalizer.normalize("1 ei (voor garnering van de salade)")!!
+
+        assertEquals("ei", servingNote.item)
+        assertEquals(emptyList<String>(), servingNote.qualifiers)
+
+        val styleNote = IngredientNormalizer.normalize("1 ei (vers, naar smaak)")!!
+
+        assertEquals("ei", styleNote.item)
+        assertEquals(listOf("vers"), styleNote.qualifiers)
+    }
+
+    @Test
+    fun `strips trailing attached measurements from the item`() {
+        val result = IngredientNormalizer.normalize("1 blik tomaten 400g")!!
+
+        assertEquals(1.0, result.quantity!!, 0.0)
+        assertEquals("blik", result.unit)
+        assertEquals("tomaten", result.item)
+
+        val multipack = IngredientNormalizer.normalize("1 pak melk 2x1 l")!!
+
+        assertEquals(1.0, multipack.quantity!!, 0.0)
+        assertEquals("pak", multipack.unit)
+        assertEquals("melk", multipack.item)
+
+        val splitMultipack = IngredientNormalizer.normalize("2x 400g tomaten")!!
+
+        assertEquals(800.0, splitMultipack.quantity!!, 0.0)
+        assertEquals("g", splitMultipack.unit)
+        assertEquals("tomaten", splitMultipack.item)
+
+        val splitRange = IngredientNormalizer.normalize("2x 200-300g tomaten")!!
+
+        assertEquals(400.0, splitRange.quantity!!, 0.0)
+        assertEquals("g", splitRange.unit)
+        assertEquals("tomaten", splitRange.item)
+
+        val unicodeFraction = IngredientNormalizer.normalize("2x ½ l melk")!!
+
+        assertEquals(1.0, unicodeFraction.quantity!!, 0.0)
+        assertEquals("l", unicodeFraction.unit)
+        assertEquals("melk", unicodeFraction.item)
+
+        val productWithHyphen = IngredientNormalizer.normalize("2x 5-spice kruiden")!!
+
+        assertNull(productWithHyphen.quantity)
+        assertEquals("2x 5 spice kruiden", productWithHyphen.item)
+
+        val productWithMeasurement = IngredientNormalizer.normalize("1 3X 500ml")!!
+
+        assertEquals("3x", productWithMeasurement.item)
+        assertEquals(1.0, productWithMeasurement.quantity!!, 0.0)
+
+        val productWithQualifier = IngredientNormalizer.normalize("1 3X 500ml light")!!
+
+        assertEquals("3x", productWithQualifier.item)
+        assertEquals(listOf("light"), productWithQualifier.qualifiers)
+        assertEquals(1.0, productWithQualifier.quantity!!, 0.0)
+    }
+
+    @Test
+    fun `recognizes spaced count-only multipliers without consuming x-prefixed names`() {
+        val xylitol = IngredientNormalizer.normalize("2 xylitol")!!
+        assertEquals(2.0, xylitol.quantity!!, 0.0)
+        assertEquals("xylitol", xylitol.item)
+
+        val spaced = IngredientNormalizer.normalize("2 x melk")!!
+        assertEquals(2.0, spaced.quantity!!, 0.0)
+        assertEquals("melk", spaced.item)
+    }
+
+    @Test
     fun `normalizes case diacritics and preparation qualifiers`() {
         val creme = IngredientNormalizer.normalize("Crème fraîche")!!
         assertEquals("creme fraiche", creme.item)
@@ -249,6 +367,12 @@ class IngredientNormalizerTest {
         assertNull(pakChoi.unit)
         assertEquals("pak choi", pakChoi.item)
 
+        val spacedPakChoi = IngredientNormalizer.normalize("2 pak choi")!!
+
+        assertEquals(2.0, spacedPakChoi.quantity!!, 0.0)
+        assertNull(spacedPakChoi.unit)
+        assertEquals("pak choi", spacedPakChoi.item)
+
         val packet = IngredientNormalizer.normalize("2 pak rijst")!!
 
         assertEquals(2.0, packet.quantity!!, 0.0)
@@ -260,6 +384,16 @@ class IngredientNormalizerTest {
         assertNull(percentage.quantity)
         assertNull(percentage.unit)
         assertEquals("100 pindakaas", percentage.item)
+    }
+
+    @Test
+    fun `preserves digits in quantity-bearing alphanumeric ingredient names`() {
+        val result = IngredientNormalizer.normalize("2 7Up")!!
+
+        assertEquals(2.0, result.quantity!!, 0.0)
+        assertNull(result.unit)
+        assertEquals("7up", result.item)
+        assertEquals(emptyList<String>(), result.qualifiers)
     }
 
     @Test
