@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import androidx.room.RoomDatabase
 import com.svantheemsche.appetijt.data.local.AppetijtDatabase
+import com.svantheemsche.appetijt.data.local.converter.RecipeIngredientConverters
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -226,6 +227,9 @@ class DatabaseExporter(
                                 throw IllegalStateException("Database schema validation failed: recipes table missing required columns (need: $requiredRecipeColumns, found: $columns)")
                             }
                         }
+                        if (userVersion == AppetijtDatabase.DATABASE_VERSION) {
+                            validateRecipeIngredientBounds(db)
+                        }
 
                         // Check meal_plan table structure
                         db.rawQuery("PRAGMA table_info(meal_plan)", emptyArray<String>()).use { cursor ->
@@ -411,6 +415,36 @@ class DatabaseExporter(
                 "Legacy database migration preflight failed",
                 migrationFailure
             )
+        }
+    }
+
+    private fun validateRecipeIngredientBounds(db: SQLiteDatabase) {
+        val converter = RecipeIngredientConverters()
+        val maxChars = RecipeIngredientConverters.MAX_SERIALIZED_INGREDIENTS_LENGTH
+        val maxBytes = maxChars.toLong() * 4L + 4L
+        db.rawQuery(
+            "SELECT 1 FROM recipes WHERE LENGTH(CAST(ingredients AS BLOB)) > CAST(? AS INTEGER) " +
+                "OR INSTR(ingredients, CHAR(0)) > 0 LIMIT 1",
+            arrayOf(maxBytes.toString())
+        ).use { cursor ->
+            if (cursor.moveToFirst()) {
+                throw IllegalStateException(
+                    "Database schema validation failed: recipe ingredients exceed bounds"
+                )
+            }
+        }
+        db.rawQuery(
+            "SELECT substr(ingredients, 1, ?) FROM recipes",
+            arrayOf((maxChars + 1).toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val raw = if (cursor.isNull(0)) null else cursor.getString(0)
+                if (!converter.isWithinBounds(raw)) {
+                    throw IllegalStateException(
+                        "Database schema validation failed: recipe ingredients exceed bounds"
+                    )
+                }
+            }
         }
     }
 

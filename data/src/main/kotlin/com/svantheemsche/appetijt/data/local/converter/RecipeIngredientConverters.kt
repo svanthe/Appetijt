@@ -39,6 +39,19 @@ class RecipeIngredientConverters {
     fun toIngredients(ingredients: List<String>?): String =
         gson.toJson(sanitizeIngredientLines(ingredients.orEmpty()))
 
+    /**
+     * Validates a stored ingredient column before a backup can replace the live
+     * database, so readers never encounter payloads outside the converter bounds.
+     */
+    internal fun isWithinBounds(value: String?): Boolean {
+        if (value == null || value.isEmpty()) return true
+        if (value.length > MAX_SERIALIZED_INGREDIENTS_LENGTH) return false
+        if (value.isBlank()) return true
+        val parsed = parse(value) ?: return false
+        return parsed.size <= MAX_INGREDIENTS &&
+            parsed.all { line -> line != null && line.length <= MAX_INGREDIENT_LINE_LENGTH }
+    }
+
     private fun parse(value: String): List<String?>? =
         try {
             gson.fromJson<List<String?>>(value, listType)

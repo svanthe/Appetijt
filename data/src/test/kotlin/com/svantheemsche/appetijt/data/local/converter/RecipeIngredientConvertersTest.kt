@@ -19,6 +19,7 @@
 package com.svantheemsche.appetijt.data.local.converter
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -56,6 +57,21 @@ class RecipeIngredientConvertersTest {
         assertEquals(RecipeIngredientConverters.MAX_INGREDIENTS, decoded.size)
         assertEquals(RecipeIngredientConverters.MAX_INGREDIENT_LINE_LENGTH, decoded.first().length)
         assertTrue(decoded.first().endsWith("…"))
+    }
+
+    @Test
+    fun `validates restore bounds without accepting invalid payloads`() {
+        val oversizedLine = "\"" + "a".repeat(RecipeIngredientConverters.MAX_INGREDIENT_LINE_LENGTH + 1) + "\""
+        val oversizedBatch = List(RecipeIngredientConverters.MAX_INGREDIENTS + 1) { "\"line\"" }
+            .joinToString(prefix = "[", postfix = "]")
+
+        assertTrue(converters.isWithinBounds(""))
+        assertTrue(converters.isWithinBounds("[]"))
+        assertTrue(converters.isWithinBounds("""["500 g bloem"]"""))
+        assertFalse(converters.isWithinBounds("""[null, "500 g bloem"]"""))
+        assertFalse(converters.isWithinBounds("[$oversizedLine]"))
+        assertFalse(converters.isWithinBounds(oversizedBatch))
+        assertFalse(converters.isWithinBounds("not json"))
     }
 
     @Test
