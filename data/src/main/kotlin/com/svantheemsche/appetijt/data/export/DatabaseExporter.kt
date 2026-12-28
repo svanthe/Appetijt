@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import androidx.room.RoomDatabase
 import com.svantheemsche.appetijt.data.local.AppetijtDatabase
+import com.svantheemsche.appetijt.data.local.converter.RecipeIngredientConverters
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -94,6 +95,7 @@ class DatabaseExporter(
     companion object {
         private const val LEGACY_VERSION_V1 = 1
         private const val LEGACY_VERSION_V2 = 2
+        private const val LEGACY_VERSION_V3 = 3
 
         // Activity recreation can create another exporter while a previous call is unwinding.
         private val exportMutex = Mutex()
@@ -176,7 +178,7 @@ class DatabaseExporter(
                         }
 
                         // Validate Room compatibility - accept the current version and the
-                        // legacy v1/v2 schemas (Room applies migrations after restore).
+                        // legacy v1/v2/v3 schemas (Room applies migrations after restore).
                         val userVersion = db.rawQuery("PRAGMA user_version", emptyArray<String>()).use { cursor ->
                             if (cursor.moveToFirst()) {
                                 cursor.getInt(0)
@@ -185,12 +187,13 @@ class DatabaseExporter(
                             }
                         }
                         if (userVersion != AppetijtDatabase.DATABASE_VERSION &&
+                            userVersion != LEGACY_VERSION_V3 &&
                             userVersion != LEGACY_VERSION_V2 &&
                             userVersion != LEGACY_VERSION_V1
                         ) {
                             throw IllegalStateException(
                                 "Database version mismatch: expected version ${AppetijtDatabase.DATABASE_VERSION} " +
-                                    "(or legacy v1/v2), found $userVersion"
+                                    "(or legacy v1/v2/v3), found $userVersion"
                             )
                         }
                         needsLegacyMigration = userVersion != AppetijtDatabase.DATABASE_VERSION
@@ -215,10 +218,17 @@ class DatabaseExporter(
                             while (cursor.moveToNext()) {
                                 columns.add(cursor.getString(1)) // column name
                             }
-                            val requiredRecipeColumns = setOf("id", "url", "title", "imageUrl", "sourceApp")
+                            val requiredRecipeColumns = if (userVersion == AppetijtDatabase.DATABASE_VERSION) {
+                                setOf("id", "url", "title", "imageUrl", "sourceApp", "ingredients")
+                            } else {
+                                setOf("id", "url", "title", "imageUrl", "sourceApp")
+                            }
                             if (!columns.containsAll(requiredRecipeColumns)) {
                                 throw IllegalStateException("Database schema validation failed: recipes table missing required columns (need: $requiredRecipeColumns, found: $columns)")
                             }
+                        }
+                        if (userVersion == AppetijtDatabase.DATABASE_VERSION) {
+                            validateRecipeIngredientBounds(db)
                         }
 
                         // Check meal_plan table structure
@@ -234,19 +244,21 @@ class DatabaseExporter(
                         }
 
                         // Current backups must include the complete current grocery tables.
-                        // v2 backups have the grocery tables without rawCategoryPath; v1
-                        // backups omit them and are upgraded by Room migrations.
+                        // v3 backups have the complete grocery schema; v2 backups omit
+                        // rawCategoryPath and v1 backups omit the grocery tables entirely.
                         when (userVersion) {
                             LEGACY_VERSION_V2 -> validateGrocerySchema(db, includeRawCategoryPath = false)
+                            LEGACY_VERSION_V3,
                             AppetijtDatabase.DATABASE_VERSION -> validateGrocerySchema(db, includeRawCategoryPath = true)
                         }
 
                         // Validate Room schema compatibility by checking room_master_table identity_hash.
-                        // Legacy backups must match the known v1/v2 schema hashes so Room can
+                        // Legacy backups must match the known v1/v2/v3 schema hashes so Room can
                         // safely apply migrations on open.
                         val expectedIdentityHash = when (userVersion) {
                             LEGACY_VERSION_V1 -> AppetijtDatabase.V1_IDENTITY_HASH
                             LEGACY_VERSION_V2 -> AppetijtDatabase.V2_IDENTITY_HASH
+                            LEGACY_VERSION_V3 -> AppetijtDatabase.V3_IDENTITY_HASH
                             else -> getExpectedIdentityHash()
                         }
                         db.rawQuery("SELECT identity_hash FROM room_master_table WHERE id = 42", emptyArray<String>()).use { cursor ->
@@ -403,6 +415,36 @@ class DatabaseExporter(
                 "Legacy database migration preflight failed",
                 migrationFailure
             )
+        }
+    }
+
+    private fun validateRecipeIngredientBounds(db: SQLiteDatabase) {
+        val converter = RecipeIngredientConverters()
+        val maxChars = RecipeIngredientConverters.MAX_SERIALIZED_INGREDIENTS_LENGTH
+        val maxBytes = maxChars.toLong() * 4L + 4L
+        db.rawQuery(
+            "SELECT 1 FROM recipes WHERE LENGTH(CAST(ingredients AS BLOB)) > CAST(? AS INTEGER) " +
+                "OR INSTR(ingredients, CHAR(0)) > 0 LIMIT 1",
+            arrayOf(maxBytes.toString())
+        ).use { cursor ->
+            if (cursor.moveToFirst()) {
+                throw IllegalStateException(
+                    "Database schema validation failed: recipe ingredients exceed bounds"
+                )
+            }
+        }
+        db.rawQuery(
+            "SELECT substr(ingredients, 1, ?) FROM recipes",
+            arrayOf((maxChars + 1).toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val raw = if (cursor.isNull(0)) null else cursor.getString(0)
+                if (!converter.isWithinBounds(raw)) {
+                    throw IllegalStateException(
+                        "Database schema validation failed: recipe ingredients exceed bounds"
+                    )
+                }
+            }
         }
     }
 

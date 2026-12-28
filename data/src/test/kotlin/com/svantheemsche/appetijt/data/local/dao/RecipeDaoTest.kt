@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.svantheemsche.appetijt.data.local.AppetijtDatabase
 import com.svantheemsche.appetijt.data.local.entity.RecipeEntity
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -51,6 +52,31 @@ class RecipeDaoTest {
 
         // Then
         assertEquals(recipe, loaded)
+    }
+
+    @Test
+    fun recipeDao_ingredientsRoundTrip_returnsPersistedList() = runBlocking {
+        val recipe = RecipeEntity(
+            id = 2L,
+            url = "https://example.com/ingredients",
+            title = "Ingredients Recipe",
+            imageUrl = null,
+            sourceApp = null,
+            ingredients = listOf("500 g bloem", "2 eieren")
+        )
+
+        recipeDao.insertRecipe(recipe)
+        val loaded = recipeDao.getRecipeById(2L)
+
+        assertEquals(recipe, loaded)
+        assertEquals(
+            listOf("500 g bloem", "2 eieren"),
+            recipeDao.getAllUniqueRecipes().first().single { it.id == 2L }.ingredients
+        )
+        assertEquals(
+            listOf("500 g bloem", "2 eieren"),
+            recipeDao.searchInLibrary("%Ingredients%").first().single { it.id == 2L }.ingredients
+        )
     }
 
     @Test
