@@ -217,7 +217,11 @@ class DatabaseExporter(
                             while (cursor.moveToNext()) {
                                 columns.add(cursor.getString(1)) // column name
                             }
-                            val requiredRecipeColumns = setOf("id", "url", "title", "imageUrl", "sourceApp")
+                            val requiredRecipeColumns = if (userVersion == AppetijtDatabase.DATABASE_VERSION) {
+                                setOf("id", "url", "title", "imageUrl", "sourceApp", "ingredients")
+                            } else {
+                                setOf("id", "url", "title", "imageUrl", "sourceApp")
+                            }
                             if (!columns.containsAll(requiredRecipeColumns)) {
                                 throw IllegalStateException("Database schema validation failed: recipes table missing required columns (need: $requiredRecipeColumns, found: $columns)")
                             }
