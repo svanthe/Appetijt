@@ -1415,6 +1415,56 @@ class DatabaseExporterTest {
         )
     }
 
+    @Test
+    @Config(sdk = [29, 33])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `importFromUri rejects current v4 database whose recipes primary key is not a rowid alias`() = runTest {
+        assertV4RestoreRejectedAndLiveDatabaseKept(
+            fixtureName = "v4_recipes_non_rowid_pk.db",
+            schema = V4Schema(
+                recipesTableSql = "CREATE TABLE recipes (id INTEGER PRIMARY KEY DESC NOT NULL, url TEXT NOT NULL, title TEXT NOT NULL, imageUrl TEXT, sourceApp TEXT, ingredients TEXT NOT NULL DEFAULT '')"
+            )
+        )
+    }
+
+    @Test
+    @Config(sdk = [29, 33])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `importFromUri rejects current v4 database whose meal_plan primary key is not a rowid alias`() = runTest {
+        assertV4RestoreRejectedAndLiveDatabaseKept(
+            fixtureName = "v4_meal_plan_non_rowid_pk.db",
+            schema = V4Schema(
+                mealPlanTableSql = "CREATE TABLE meal_plan (id INTEGER PRIMARY KEY DESC NOT NULL, date TEXT NOT NULL, recipeId INTEGER NOT NULL, FOREIGN KEY(recipeId) REFERENCES recipes(id) ON UPDATE NO ACTION ON DELETE CASCADE)"
+            )
+        )
+    }
+
+    @Test
+    @Config(sdk = [29, 33])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `importFromUri rejects current v4 database with extra recipes index`() = runTest {
+        assertV4RestoreRejectedAndLiveDatabaseKept(
+            fixtureName = "v4_extra_recipes_index.db",
+            schema = V4Schema(
+                recipesIndexSql = listOf(
+                    "CREATE INDEX extra_recipes_title ON recipes (title)"
+                )
+            )
+        )
+    }
+
+    @Test
+    @Config(sdk = [29, 33])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `importFromUri rejects current v4 database whose meal_plan foreign key has wrong on update action`() = runTest {
+        assertV4RestoreRejectedAndLiveDatabaseKept(
+            fixtureName = "v4_meal_plan_fk_on_update.db",
+            schema = V4Schema(
+                mealPlanTableSql = "CREATE TABLE meal_plan (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, date TEXT NOT NULL, recipeId INTEGER NOT NULL, FOREIGN KEY(recipeId) REFERENCES recipes(id) ON UPDATE CASCADE ON DELETE CASCADE)"
+            )
+        )
+    }
+
     private suspend fun assertV4RestoreRejectedAndLiveDatabaseKept(
         fixtureName: String,
         schema: V4Schema = V4Schema()
@@ -1455,6 +1505,7 @@ class DatabaseExporterTest {
 
     private data class V4Schema(
         val recipesTableSql: String = "CREATE TABLE recipes (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, url TEXT NOT NULL, title TEXT NOT NULL, imageUrl TEXT, sourceApp TEXT, ingredients TEXT NOT NULL DEFAULT '')",
+        val recipesIndexSql: List<String> = emptyList(),
         val mealPlanTableSql: String = "CREATE TABLE meal_plan (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, date TEXT NOT NULL, recipeId INTEGER NOT NULL, FOREIGN KEY(recipeId) REFERENCES recipes(id) ON UPDATE NO ACTION ON DELETE CASCADE)",
         val mealPlanIndexSql: List<String> = listOf(
             "CREATE INDEX index_meal_plan_date ON meal_plan (date)",
@@ -1479,6 +1530,7 @@ class DatabaseExporterTest {
     ) {
         SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.CREATE_IF_NECESSARY).use { db ->
             db.execSQL(schema.recipesTableSql)
+            schema.recipesIndexSql.forEach(db::execSQL)
             db.execSQL(schema.mealPlanTableSql)
             schema.mealPlanIndexSql.forEach(db::execSQL)
             db.execSQL(schema.groceryItemsTableSql)

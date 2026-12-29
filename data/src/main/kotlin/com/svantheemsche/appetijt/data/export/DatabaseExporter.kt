@@ -489,11 +489,12 @@ class DatabaseExporter(
                     parentTable = "recipes",
                     fromColumn = "recipeId",
                     toColumn = "id",
-                    onDelete = "CASCADE"
+                    onDelete = "CASCADE",
+                    onUpdate = "NO ACTION"
                 )
             )
         )
-        validateIndexes(db, "recipes", expected = emptyList())
+        validateIndexes(db, "recipes", expected = emptyList(), strict = true)
         validateIndexes(
             db,
             "meal_plan",
@@ -508,7 +509,8 @@ class DatabaseExporter(
                     unique = true,
                     columns = listOf("date", "recipeId")
                 )
-            )
+            ),
+            strict = true
         )
         validateGrocerySchema(db, includeRawCategoryPath = true, checkDefaults = true)
         validateRecipeIngredientBounds(db)
@@ -657,7 +659,8 @@ class DatabaseExporter(
         val parentTable: String,
         val fromColumn: String,
         val toColumn: String,
-        val onDelete: String
+        val onDelete: String,
+        val onUpdate: String? = null
     )
 
     private fun validateForeignKeys(
@@ -672,12 +675,28 @@ class DatabaseExporter(
                     parentTable = cursor.getString(2),
                     fromColumn = cursor.getString(3),
                     toColumn = cursor.getString(4),
-                    onDelete = cursor.getString(6).uppercase()
+                    onDelete = cursor.getString(6).uppercase(),
+                    onUpdate = cursor.getString(5).uppercase()
                 )
             }
         }
-        val normalizedExpected = expected.map { it.copy(onDelete = it.onDelete.uppercase()) }
-        if (foundKeys.size != normalizedExpected.size || foundKeys.toSet() != normalizedExpected.toSet()) {
+        val normalizedExpected = expected.map {
+            it.copy(
+                onDelete = it.onDelete.uppercase(),
+                onUpdate = it.onUpdate?.uppercase()
+            )
+        }
+        val matches = foundKeys.size == normalizedExpected.size &&
+            normalizedExpected.all { exp ->
+                foundKeys.any { found ->
+                    found.parentTable == exp.parentTable &&
+                        found.fromColumn == exp.fromColumn &&
+                        found.toColumn == exp.toColumn &&
+                        found.onDelete == exp.onDelete &&
+                        (exp.onUpdate == null || found.onUpdate == exp.onUpdate)
+                }
+            }
+        if (!matches) {
             throw IllegalStateException(
                 "Database schema validation failed: $table foreign key mismatch " +
                     "(expected: $normalizedExpected, found: $foundKeys)"
@@ -688,7 +707,8 @@ class DatabaseExporter(
     private fun validateIndexes(
         db: SQLiteDatabase,
         table: String,
-        expected: List<IndexSpec>
+        expected: List<IndexSpec>,
+        strict: Boolean = false
     ) {
         data class FoundIndex(
             val unique: Boolean,
@@ -714,6 +734,12 @@ class DatabaseExporter(
         }
         val expectedNames = expected.map { it.name }.toSet()
         for ((name, found) in actual) {
+            if (name !in expectedNames && strict) {
+                throw IllegalStateException(
+                    "Database schema validation failed: $table has unexpected index/constraint $name " +
+                        "(origin=${found.origin}, unique=${found.unique})"
+                )
+            }
             if (name !in expectedNames && found.unique && found.origin != "pk") {
                 throw IllegalStateException(
                     "Database schema validation failed: $table has unexpected unique constraint/index $name"
