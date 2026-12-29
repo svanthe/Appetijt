@@ -211,45 +211,39 @@ class DatabaseExporter(
                             }
                         }
 
-                        // Validate complete Room schema - check column structure for required tables
-                        // Check recipes table structure
-                        db.rawQuery("PRAGMA table_info(recipes)", emptyArray<String>()).use { cursor ->
-                            val columns = mutableSetOf<String>()
-                            while (cursor.moveToNext()) {
-                                columns.add(cursor.getString(1)) // column name
+                        // Legacy backups only get loose column-presence checks here; current
+                        // v4 backups are validated fully against the current schema below.
+                        if (userVersion != AppetijtDatabase.DATABASE_VERSION) {
+                            db.rawQuery("PRAGMA table_info(recipes)", emptyArray<String>()).use { cursor ->
+                                val columns = mutableSetOf<String>()
+                                while (cursor.moveToNext()) {
+                                    columns.add(cursor.getString(1)) // column name
+                                }
+                                val requiredRecipeColumns = setOf("id", "url", "title", "imageUrl", "sourceApp")
+                                if (!columns.containsAll(requiredRecipeColumns)) {
+                                    throw IllegalStateException("Database schema validation failed: recipes table missing required columns (need: $requiredRecipeColumns, found: $columns)")
+                                }
                             }
-                            val requiredRecipeColumns = if (userVersion == AppetijtDatabase.DATABASE_VERSION) {
-                                setOf("id", "url", "title", "imageUrl", "sourceApp", "ingredients")
-                            } else {
-                                setOf("id", "url", "title", "imageUrl", "sourceApp")
-                            }
-                            if (!columns.containsAll(requiredRecipeColumns)) {
-                                throw IllegalStateException("Database schema validation failed: recipes table missing required columns (need: $requiredRecipeColumns, found: $columns)")
-                            }
-                        }
-                        if (userVersion == AppetijtDatabase.DATABASE_VERSION) {
-                            validateRecipeIngredientBounds(db)
-                        }
 
-                        // Check meal_plan table structure
-                        db.rawQuery("PRAGMA table_info(meal_plan)", emptyArray<String>()).use { cursor ->
-                            val columns = mutableSetOf<String>()
-                            while (cursor.moveToNext()) {
-                                columns.add(cursor.getString(1)) // column name
-                            }
-                            val requiredMealPlanColumns = setOf("id", "date", "recipeId")
-                            if (!columns.containsAll(requiredMealPlanColumns)) {
-                                throw IllegalStateException("Database schema validation failed: meal_plan table missing required columns (need: $requiredMealPlanColumns, found: $columns)")
+                            db.rawQuery("PRAGMA table_info(meal_plan)", emptyArray<String>()).use { cursor ->
+                                val columns = mutableSetOf<String>()
+                                while (cursor.moveToNext()) {
+                                    columns.add(cursor.getString(1)) // column name
+                                }
+                                val requiredMealPlanColumns = setOf("id", "date", "recipeId")
+                                if (!columns.containsAll(requiredMealPlanColumns)) {
+                                    throw IllegalStateException("Database schema validation failed: meal_plan table missing required columns (need: $requiredMealPlanColumns, found: $columns)")
+                                }
                             }
                         }
 
-                        // Current backups must include the complete current grocery tables.
+                        // Current backups must match the complete current schema.
                         // v3 backups have the complete grocery schema; v2 backups omit
                         // rawCategoryPath and v1 backups omit the grocery tables entirely.
                         when (userVersion) {
                             LEGACY_VERSION_V2 -> validateGrocerySchema(db, includeRawCategoryPath = false)
-                            LEGACY_VERSION_V3,
-                            AppetijtDatabase.DATABASE_VERSION -> validateGrocerySchema(db, includeRawCategoryPath = true)
+                            LEGACY_VERSION_V3 -> validateGrocerySchema(db, includeRawCategoryPath = true)
+                            AppetijtDatabase.DATABASE_VERSION -> validateCurrentV4Schema(db)
                         }
 
                         // Validate Room schema compatibility by checking room_master_table identity_hash.
@@ -452,8 +446,73 @@ class DatabaseExporter(
         val name: String,
         val type: String,
         val notNull: Boolean,
-        val primaryKey: Boolean
+        val primaryKey: Boolean,
+        val defaultValue: String? = null
     )
+
+    private fun validateCurrentV4Schema(db: SQLiteDatabase) {
+        validateTableColumns(
+            db,
+            "recipes",
+            listOf(
+                ColumnSpec("id", "INTEGER", notNull = true, primaryKey = true),
+                ColumnSpec("url", "TEXT", notNull = true, primaryKey = false),
+                ColumnSpec("title", "TEXT", notNull = true, primaryKey = false),
+                ColumnSpec("imageUrl", "TEXT", notNull = false, primaryKey = false),
+                ColumnSpec("sourceApp", "TEXT", notNull = false, primaryKey = false),
+                ColumnSpec(
+                    "ingredients",
+                    "TEXT",
+                    notNull = true,
+                    primaryKey = false,
+                    defaultValue = "''"
+                )
+            ),
+            checkDefaults = true
+        )
+        validateTableColumns(
+            db,
+            "meal_plan",
+            listOf(
+                ColumnSpec("id", "INTEGER", notNull = true, primaryKey = true),
+                ColumnSpec("date", "TEXT", notNull = true, primaryKey = false),
+                ColumnSpec("recipeId", "INTEGER", notNull = true, primaryKey = false)
+            ),
+            checkDefaults = true
+        )
+        validateForeignKeys(db, "recipes", expected = emptyList())
+        validateForeignKeys(
+            db,
+            "meal_plan",
+            expected = listOf(
+                ForeignKeySpec(
+                    parentTable = "recipes",
+                    fromColumn = "recipeId",
+                    toColumn = "id",
+                    onDelete = "CASCADE"
+                )
+            )
+        )
+        validateIndexes(db, "recipes", expected = emptyList())
+        validateIndexes(
+            db,
+            "meal_plan",
+            expected = listOf(
+                IndexSpec(
+                    name = "index_meal_plan_date",
+                    unique = false,
+                    columns = listOf("date")
+                ),
+                IndexSpec(
+                    name = "index_meal_plan_date_recipeId",
+                    unique = true,
+                    columns = listOf("date", "recipeId")
+                )
+            )
+        )
+        validateGrocerySchema(db, includeRawCategoryPath = true, checkDefaults = true)
+        validateRecipeIngredientBounds(db)
+    }
 
     private data class IndexSpec(
         val name: String,
@@ -461,7 +520,11 @@ class DatabaseExporter(
         val columns: List<String>
     )
 
-    private fun validateGrocerySchema(db: SQLiteDatabase, includeRawCategoryPath: Boolean) {
+    private fun validateGrocerySchema(
+        db: SQLiteDatabase,
+        includeRawCategoryPath: Boolean,
+        checkDefaults: Boolean = false
+    ) {
         val groceryColumns = buildList {
             add(ColumnSpec("skuId", "TEXT", notNull = true, primaryKey = true))
             add(ColumnSpec("technicalArticleNumber", "TEXT", notNull = true, primaryKey = false))
@@ -477,7 +540,8 @@ class DatabaseExporter(
         validateTableColumns(
             db,
             "grocery_items",
-            groceryColumns
+            groceryColumns,
+            checkDefaults = checkDefaults
         )
         validateTableColumns(
             db,
@@ -487,7 +551,8 @@ class DatabaseExporter(
                 ColumnSpec("groceryIdFk", "TEXT", notNull = true, primaryKey = false),
                 ColumnSpec("quantityPurchased", "REAL", notNull = true, primaryKey = false),
                 ColumnSpec("effectivePricePerUom", "REAL", notNull = true, primaryKey = false)
-            )
+            ),
+            checkDefaults = checkDefaults
         )
         validateForeignKeys(db, "grocery_items", expected = emptyList())
         validateForeignKeys(
@@ -534,7 +599,8 @@ class DatabaseExporter(
     private fun validateTableColumns(
         db: SQLiteDatabase,
         table: String,
-        expected: List<ColumnSpec>
+        expected: List<ColumnSpec>,
+        checkDefaults: Boolean = false
     ) {
         val actual = linkedMapOf<String, ColumnSpec>()
         db.rawQuery("PRAGMA table_info($table)", emptyArray<String>()).use { cursor ->
@@ -544,7 +610,8 @@ class DatabaseExporter(
                     name = name,
                     type = cursor.getString(2).uppercase(),
                     notNull = cursor.getInt(3) != 0,
-                    primaryKey = cursor.getInt(5) != 0
+                    primaryKey = cursor.getInt(5) != 0,
+                    defaultValue = if (cursor.isNull(4)) null else cursor.getString(4)
                 )
             }
         }
@@ -569,14 +636,18 @@ class DatabaseExporter(
         }
         for (spec in expected) {
             val found = actual.getValue(spec.name)
+            val defaultValueMismatch = checkDefaults && found.defaultValue != spec.defaultValue
             if (!found.type.equals(spec.type, ignoreCase = true) ||
                 found.notNull != spec.notNull ||
-                found.primaryKey != spec.primaryKey
+                found.primaryKey != spec.primaryKey ||
+                defaultValueMismatch
             ) {
                 throw IllegalStateException(
                     "Database schema validation failed: $table column ${spec.name} has incompatible definition " +
-                        "(expected type=${spec.type}, notNull=${spec.notNull}, primaryKey=${spec.primaryKey}; " +
-                        "found type=${found.type}, notNull=${found.notNull}, primaryKey=${found.primaryKey})"
+                        "(expected type=${spec.type}, notNull=${spec.notNull}, primaryKey=${spec.primaryKey}" +
+                        "${if (checkDefaults) ", defaultValue=${spec.defaultValue}" else ""}; " +
+                        "found type=${found.type}, notNull=${found.notNull}, primaryKey=${found.primaryKey}" +
+                        "${if (checkDefaults) ", defaultValue=${found.defaultValue}" else ""})"
                 )
             }
         }
