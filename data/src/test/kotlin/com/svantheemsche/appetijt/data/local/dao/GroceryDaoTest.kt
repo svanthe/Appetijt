@@ -28,8 +28,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -147,5 +149,110 @@ class GroceryDaoTest {
         groceryItemDao.deleteGroceryItemBySku("SKU1")
 
         assertEquals(0, purchaseLogDao.getAllPurchaseLogs().first().size)
+    }
+
+    @Test
+    fun `upsertAllAndCount enforces the item cap while allowing updates`() = runBlocking {
+        val first = groceryItemDao.upsertAllAndCount(
+            listOf(item("SKU1", "TAN1", "One"), item("SKU2", "TAN2", "Two")),
+            maxItems = 2
+        )
+        assertEquals(2, first.inserted)
+
+        val second = groceryItemDao.upsertAllAndCount(
+            listOf(item("SKU1", "TAN1", "One renamed"), item("SKU3", "TAN3", "Three")),
+            maxItems = 2
+        )
+
+        assertEquals(0, second.inserted)
+        assertEquals(1, second.updated)
+        assertEquals(1, second.conflicts)
+        assertEquals(2, groceryItemDao.countGroceryItems())
+        assertEquals("One renamed", groceryItemDao.getGroceryItemBySku("SKU1")?.nameShort)
+        assertNull(groceryItemDao.getGroceryItemByTechnicalArticleNumber("TAN3"))
+    }
+
+    @Test
+    fun `matching queries bound oversized legacy fields and exclude oversized identifiers`() = runBlocking {
+        groceryItemDao.insertGroceryItems(
+            listOf(
+                GroceryItemEntity(
+                    skuId = "SKU_LEGACY",
+                    technicalArticleNumber = "TAN_LEGACY",
+                    nameShort = "A".repeat(3000),
+                    mainCategory = "C".repeat(1000),
+                    unitOfMeasure = "D".repeat(1000),
+                    standardUnitSize = 1.0,
+                    providerProductId = "P".repeat(1000),
+                    rawCategoryPath = "R".repeat(5000)
+                ),
+                GroceryItemEntity(
+                    skuId = "SKU_" + "S".repeat(600),
+                    technicalArticleNumber = "TAN_HUGE_ID",
+                    nameShort = "Huge",
+                    mainCategory = "Overig",
+                    unitOfMeasure = "G",
+                    standardUnitSize = 1.0
+                )
+            )
+        )
+
+        val matching = groceryItemDao.getGroceryItemsForMatching(10)
+
+        assertEquals(1, matching.size)
+        val legacy = matching.single()
+        assertEquals("SKU_LEGACY", legacy.skuId)
+        assertEquals(2048, legacy.nameShort.length)
+        assertEquals(512, legacy.mainCategory.length)
+        assertEquals(512, legacy.unitOfMeasure.length)
+        assertEquals(512, legacy.providerProductId?.length)
+        assertEquals(2048, legacy.rawCategoryPath?.length)
+
+        groceryItemDao.getGroceryItemsForTanFallback().use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("SKU_LEGACY", cursor.getString(cursor.getColumnIndexOrThrow("skuId")))
+            assertEquals(2048, cursor.getString(cursor.getColumnIndexOrThrow("nameShort")).length)
+            assertFalse(cursor.moveToNext())
+        }
+    }
+
+    @Test
+    fun `ignore case TAN lookup trims ASCII whitespace`() = runBlocking {
+        groceryItemDao.insertGroceryItems(listOf(item("SKU1", "  ABC-12  ", "One")))
+
+        val found = groceryItemDao.getGroceryItemByTechnicalArticleNumberIgnoreCase("abc-12")
+
+        assertNotNull(found)
+        assertEquals("SKU1", found!!.skuId)
+        assertNull(groceryItemDao.getGroceryItemByTechnicalArticleNumberIgnoreCase("missing"))
+    }
+
+    @Test
+    fun `matching projection preserves text after embedded NUL characters`() = runBlocking {
+        groceryItemDao.insertGroceryItems(
+            listOf(
+                GroceryItemEntity(
+                    skuId = "SKU_NUL",
+                    technicalArticleNumber = "TAN_NUL",
+                    nameShort = "\u0000MELK",
+                    mainCategory = "\u0000Zuivel",
+                    unitOfMeasure = "STK",
+                    standardUnitSize = 1.0,
+                    rawCategoryPath = "\u0000Path"
+                )
+            )
+        )
+
+        val matching = groceryItemDao.getGroceryItemsForMatching(10)
+
+        assertEquals(1, matching.size)
+        assertEquals("\u0000MELK", matching.single().nameShort)
+        assertEquals("\u0000Zuivel", matching.single().mainCategory)
+        assertEquals("\u0000Path", matching.single().rawCategoryPath)
+        groceryItemDao.getGroceryItemsForTanFallback().use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            val nameIndex = cursor.getColumnIndexOrThrow("nameShort")
+            assertEquals("\u0000MELK", cursor.getString(nameIndex))
+        }
     }
 }

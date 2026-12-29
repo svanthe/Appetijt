@@ -42,7 +42,8 @@ enum class MatchMethod {
 enum class ManualMatchReason {
     BLANK_INGREDIENT,
     TAN_NOT_FOUND,
-    NO_CONFIDENT_MATCH
+    NO_CONFIDENT_MATCH,
+    INGREDIENT_TOO_LONG
 }
 
 sealed class IngredientMatchResult {

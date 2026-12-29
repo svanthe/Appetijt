@@ -4,6 +4,7 @@ import com.svantheemsche.appetijt.data.export.DatabaseExporter
 
 import androidx.lifecycle.viewModelScope
 import com.svantheemsche.appetijt.domain.model.GroceryItem
+import com.svantheemsche.appetijt.domain.matching.IngredientLimits
 import com.svantheemsche.appetijt.domain.model.IngredientMatchResult
 import com.svantheemsche.appetijt.domain.model.ManualMatchReason
 import com.svantheemsche.appetijt.domain.model.MatchMethod
@@ -549,6 +550,45 @@ class MainViewModelTest {
         assertEquals("Failed to match ingredients", state.ingredientMatchError)
         assertFalse(state.isMatchingIngredients)
         assertTrue(state.ingredientMatches.isEmpty())
+    }
+
+    @Test
+    fun matchIngredientsForRecipe_recoversFromOversizedBatchAndAllowsRetry() = runTest {
+        val oversizedIngredients = List(IngredientLimits.MAX_BATCH_SIZE + 1) { "1 ui" }
+        val oversizedRecipe = Recipe(
+            id = 9,
+            url = "u",
+            title = "Pasta",
+            imageUrl = null,
+            sourceApp = "S",
+            ingredients = oversizedIngredients
+        )
+        coEvery { mockMatcherRepository.matchIngredients(oversizedIngredients) } throws
+            IllegalArgumentException("Ingredient batch exceeds maximum of 100 lines")
+
+        viewModel.matchIngredientsForRecipe(oversizedRecipe)
+        advanceUntilIdle()
+
+        val failedState = viewModel.state.value
+        assertEquals("Failed to match ingredients", failedState.ingredientMatchError)
+        assertFalse(failedState.isMatchingIngredients)
+        assertTrue(failedState.ingredientMatches.isEmpty())
+
+        val retryResult = IngredientMatchResult.Manual(
+            rawIngredient = "1 ui",
+            normalized = null,
+            reason = ManualMatchReason.NO_CONFIDENT_MATCH
+        )
+        coEvery { mockMatcherRepository.matchIngredients(listOf("1 ui")) } returns listOf(retryResult)
+        val retryRecipe = oversizedRecipe.copy(id = 10, ingredients = listOf("1 ui"))
+
+        viewModel.matchIngredientsForRecipe(retryRecipe)
+        advanceUntilIdle()
+
+        val retryState = viewModel.state.value
+        assertNull(retryState.ingredientMatchError)
+        assertFalse(retryState.isMatchingIngredients)
+        assertEquals(listOf(retryResult), retryState.ingredientMatches)
     }
 
     @Test

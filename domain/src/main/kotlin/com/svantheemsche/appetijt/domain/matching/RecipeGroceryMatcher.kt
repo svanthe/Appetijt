@@ -33,6 +33,7 @@ import com.svantheemsche.appetijt.domain.model.NormalizedIngredient
 object RecipeGroceryMatcher {
     const val MIN_AUTO_MATCH_SCORE = 0.75
     const val MAX_MANUAL_SUGGESTIONS = 5
+    const val MAX_RECIPE_LINE_LENGTH = IngredientLimits.MAX_RECIPE_LINE_LENGTH
 
     private const val ITEM_WEIGHT = 0.85
     private const val QUALIFIER_WEIGHT = 0.15
@@ -45,6 +46,7 @@ object RecipeGroceryMatcher {
         catalog: List<GroceryItem>,
         technicalArticleNumber: String? = null
     ): IngredientMatchResult {
+        if (isTooLong(rawIngredient)) return ingredientTooLong(rawIngredient)
         val trimmedTan = technicalArticleNumber?.trim()?.takeIf { it.isNotEmpty() }
         val normalized = IngredientNormalizer.normalize(rawIngredient)
         if (normalized == null) {
@@ -66,6 +68,7 @@ object RecipeGroceryMatcher {
         catalog: List<GroceryItem>,
         technicalArticleNumber: String? = null
     ): IngredientMatchResult {
+        if (isTooLong(ingredient.raw)) return ingredientTooLong(ingredient.raw)
         val explicitTan = technicalArticleNumber?.trim()?.takeIf { it.isNotEmpty() }
         val effectiveIngredient = if (explicitTan != null) {
             ingredient.copy(technicalArticleNumber = explicitTan)
@@ -169,6 +172,17 @@ object RecipeGroceryMatcher {
         rawIngredients: List<String>,
         catalog: List<GroceryItem>
     ): List<IngredientMatchResult> = rawIngredients.map { match(it, catalog) }
+
+    private fun isTooLong(raw: String): Boolean =
+        raw.length > MAX_RECIPE_LINE_LENGTH || IngredientLimits.isTruncatedLine(raw)
+
+    private fun ingredientTooLong(raw: String): IngredientMatchResult.Manual =
+        IngredientMatchResult.Manual(
+            rawIngredient = IngredientLimits.truncateLine(raw),
+            normalized = null,
+            suggestions = emptyList(),
+            reason = ManualMatchReason.INGREDIENT_TOO_LONG
+        )
 
     private fun findImplicitTan(ingredient: NormalizedIngredient, explicitTan: String?): ImplicitTan? {
         if (explicitTan != null) return null

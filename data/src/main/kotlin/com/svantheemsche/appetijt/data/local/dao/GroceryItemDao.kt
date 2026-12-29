@@ -18,6 +18,7 @@
 
 package com.svantheemsche.appetijt.data.local.dao
 
+import android.database.Cursor
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -25,6 +26,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import com.svantheemsche.appetijt.data.local.entity.GroceryItemEntity
+import com.svantheemsche.appetijt.domain.model.GroceryCatalogLimits
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -35,11 +37,65 @@ interface GroceryItemDao {
     @Query("SELECT * FROM grocery_items WHERE technicalArticleNumber = :technicalArticleNumber")
     suspend fun getGroceryItemByTechnicalArticleNumber(technicalArticleNumber: String): GroceryItemEntity?
 
+    @Query(
+        "SELECT skuId, technicalArticleNumber, " +
+            "CAST(substr(CAST(nameShort AS BLOB), 1, 2048) AS TEXT) AS nameShort, " +
+            "CAST(substr(CAST(mainCategory AS BLOB), 1, 512) AS TEXT) AS mainCategory, " +
+            "CAST(substr(CAST(unitOfMeasure AS BLOB), 1, 512) AS TEXT) AS unitOfMeasure, standardUnitSize, " +
+            "CAST(substr(CAST(providerProductId AS BLOB), 1, 512) AS TEXT) AS providerProductId, " +
+            "CAST(substr(CAST(rawCategoryPath AS BLOB), 1, 2048) AS TEXT) AS rawCategoryPath " +
+            "FROM grocery_items " +
+            "WHERE LENGTH(CAST(skuId AS BLOB)) <= 512 " +
+            "AND LENGTH(CAST(technicalArticleNumber AS BLOB)) <= 512 " +
+            "AND TRIM(technicalArticleNumber, ' ' || CHAR(9) || CHAR(10) || CHAR(11) || " +
+            "CHAR(12) || CHAR(13)) = :technicalArticleNumber COLLATE NOCASE " +
+            "ORDER BY skuId ASC, nameShort ASC LIMIT 1"
+    )
+    suspend fun getGroceryItemByTechnicalArticleNumberIgnoreCase(
+        technicalArticleNumber: String
+    ): GroceryItemEntity?
+
     @Query("SELECT * FROM grocery_items")
     fun getAllGroceryItems(): Flow<List<GroceryItemEntity>>
 
     @Query("SELECT * FROM grocery_items")
     suspend fun getAllGroceryItemsList(): List<GroceryItemEntity>
+
+    // Bounded column projection keeps restored/legacy oversized text values from
+    // being materialized on the Match path before the repository can truncate them.
+    // BLOB substr preserves text after embedded NUL characters before CAST AS TEXT.
+    // Identifier byte caps equal GroceryCatalogLimits.MAX_IDENTIFIER_LENGTH (128)
+    // characters of at most 4 UTF-8 bytes each; text byte caps use 4 bytes per char.
+    @Query(
+        "SELECT skuId, technicalArticleNumber, " +
+            "CAST(substr(CAST(nameShort AS BLOB), 1, 2048) AS TEXT) AS nameShort, " +
+            "CAST(substr(CAST(mainCategory AS BLOB), 1, 512) AS TEXT) AS mainCategory, " +
+            "CAST(substr(CAST(unitOfMeasure AS BLOB), 1, 512) AS TEXT) AS unitOfMeasure, standardUnitSize, " +
+            "CAST(substr(CAST(providerProductId AS BLOB), 1, 512) AS TEXT) AS providerProductId, " +
+            "CAST(substr(CAST(rawCategoryPath AS BLOB), 1, 2048) AS TEXT) AS rawCategoryPath " +
+            "FROM grocery_items " +
+            "WHERE LENGTH(CAST(skuId AS BLOB)) <= 512 " +
+            "AND LENGTH(CAST(technicalArticleNumber AS BLOB)) <= 512 " +
+            "ORDER BY skuId ASC LIMIT :limit"
+    )
+    suspend fun getGroceryItemsForMatching(limit: Int): List<GroceryItemEntity>
+
+    @Query(
+        "SELECT skuId, technicalArticleNumber, " +
+            "CAST(substr(CAST(nameShort AS BLOB), 1, 2048) AS TEXT) AS nameShort, " +
+            "CAST(substr(CAST(mainCategory AS BLOB), 1, 512) AS TEXT) AS mainCategory, " +
+            "CAST(substr(CAST(unitOfMeasure AS BLOB), 1, 512) AS TEXT) AS unitOfMeasure, standardUnitSize, " +
+            "CAST(substr(CAST(providerProductId AS BLOB), 1, 512) AS TEXT) AS providerProductId, " +
+            "CAST(substr(CAST(rawCategoryPath AS BLOB), 1, 2048) AS TEXT) AS rawCategoryPath " +
+            "FROM grocery_items " +
+            "WHERE LENGTH(CAST(skuId AS BLOB)) <= 512 " +
+            "AND LENGTH(CAST(technicalArticleNumber AS BLOB)) <= 512 " +
+            "ORDER BY skuId ASC, nameShort ASC"
+    )
+    fun getGroceryItemsForTanFallback(): Cursor
+
+    @Query("SELECT COUNT(*) FROM grocery_items")
+    suspend fun countGroceryItems(): Int
 
     @Query("SELECT * FROM grocery_items WHERE mainCategory = :category")
     fun getGroceryItemsByCategory(category: String): Flow<List<GroceryItemEntity>>
@@ -71,11 +127,15 @@ interface GroceryItemDao {
      * Preserves the existing primary key so purchase log foreign keys remain valid.
      */
     @Transaction
-    suspend fun upsertAllAndCount(items: List<GroceryItemEntity>): UpsertResult {
+    suspend fun upsertAllAndCount(
+        items: List<GroceryItemEntity>,
+        maxItems: Int = GroceryCatalogLimits.MAX_ITEMS
+    ): UpsertResult {
         var inserted = 0
         var updated = 0
         var unchanged = 0
         var conflicts = 0
+        var catalogSize = countGroceryItems()
 
         for (item in items) {
             if (item.skuId.isBlank() || item.technicalArticleNumber.isBlank()) {
@@ -97,12 +157,15 @@ interface GroceryItemDao {
                 if (existingBySku != null) {
                     // Incoming SKU already belongs to a different technical article number.
                     conflicts++
+                } else if (catalogSize >= maxItems) {
+                    conflicts++
                 } else {
                     val rowId = insertGroceryItem(item)
                     if (rowId == -1L) {
                         conflicts++
                     } else {
                         inserted++
+                        catalogSize++
                     }
                 }
             }

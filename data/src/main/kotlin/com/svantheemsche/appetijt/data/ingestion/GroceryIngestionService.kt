@@ -20,6 +20,7 @@ package com.svantheemsche.appetijt.data.ingestion
 
 import com.svantheemsche.appetijt.data.BuildConfig
 import com.svantheemsche.appetijt.data.auth.GroceryAuthManager
+import com.svantheemsche.appetijt.domain.model.GroceryCatalogLimits
 import com.svantheemsche.appetijt.domain.model.GroceryItem
 import com.svantheemsche.appetijt.domain.model.SyncError
 import com.svantheemsche.appetijt.domain.model.SyncResult
@@ -77,7 +78,8 @@ class GroceryIngestionServiceImpl(
     private val maxAttempts: Int = 3,
     private val initialBackoffMillis: Long = 1000L,
     private val searchUrl: String = SEARCH_URL,
-    private val maxPages: Int = MAX_PAGES
+    private val maxPages: Int = MAX_PAGES,
+    private val maxCatalogItems: Int = GroceryCatalogLimits.MAX_ITEMS
 ) : GroceryIngestionService {
 
     override suspend fun ingestAll(placeId: String): Result<SyncResult> {
@@ -96,6 +98,21 @@ class GroceryIngestionServiceImpl(
                 return Result.failure(pageResult.exceptionOrNull() ?: SyncError.UnknownError("Failed to fetch page"))
             }
             val page = pageResult.getOrThrow()
+            if (page.totalFound > maxCatalogItems) {
+                return Result.failure(
+                    SyncError.IoError(
+                        "Grocery catalog reports ${page.totalFound} products, " +
+                            "exceeding maximum of $maxCatalogItems"
+                    )
+                )
+            }
+            if (skip > maxCatalogItems || page.productsReturned > maxCatalogItems - skip) {
+                return Result.failure(
+                    SyncError.IoError(
+                        "Grocery catalog exceeds maximum of $maxCatalogItems products"
+                    )
+                )
+            }
             if (page.productsReturned == 0) {
                 if (skip < page.totalFound) {
                     return Result.failure(
@@ -121,6 +138,7 @@ class GroceryIngestionServiceImpl(
                 updated += syncResult.updated
                 unchanged += syncResult.unchanged
                 conflicts += syncResult.conflicts
+                skipped += syncResult.skipped
             }
             skipped += page.skipped
             Timber.d(

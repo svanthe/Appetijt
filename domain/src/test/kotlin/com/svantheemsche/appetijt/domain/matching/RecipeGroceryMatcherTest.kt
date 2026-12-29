@@ -388,4 +388,32 @@ class RecipeGroceryMatcherTest {
         assertMatched(results[0])
         assertEquals(ManualMatchReason.BLANK_INGREDIENT, assertManual(results[1]).reason)
     }
+
+    @Test
+    fun `rejects recipe lines longer than the limit`() {
+        val longLine = "500g bloem " + "x".repeat(IngredientLimits.MAX_RECIPE_LINE_LENGTH)
+
+        val result = assertManual(
+            RecipeGroceryMatcher.match(longLine, listOf(item("TAN1", "BLOEM", "Droge voeding")))
+        )
+
+        assertEquals(ManualMatchReason.INGREDIENT_TOO_LONG, result.reason)
+        assertNull(result.normalized)
+        assertEquals(emptyList<GroceryItem>(), result.suggestions)
+        assertEquals(IngredientLimits.MAX_RECIPE_LINE_LENGTH, result.rawIngredient.length)
+    }
+
+    @Test
+    fun `rejects lines marked as truncated without matching`() {
+        val result = assertManual(
+            RecipeGroceryMatcher.match(
+                "500g bloem…",
+                listOf(item("TAN1", "BLOEM", "Droge voeding"))
+            )
+        )
+
+        assertEquals(ManualMatchReason.INGREDIENT_TOO_LONG, result.reason)
+        assertNull(result.normalized)
+        assertEquals(emptyList<GroceryItem>(), result.suggestions)
+    }
 }

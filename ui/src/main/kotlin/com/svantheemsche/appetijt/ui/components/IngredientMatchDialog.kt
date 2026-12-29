@@ -180,4 +180,5 @@ private fun manualReasonLabel(reason: ManualMatchReason): String = when (reason)
     ManualMatchReason.BLANK_INGREDIENT -> "blank ingredient line"
     ManualMatchReason.TAN_NOT_FOUND -> "article number not in catalog"
     ManualMatchReason.NO_CONFIDENT_MATCH -> "no confident catalog match"
+    ManualMatchReason.INGREDIENT_TOO_LONG -> "ingredient line too long"
 }

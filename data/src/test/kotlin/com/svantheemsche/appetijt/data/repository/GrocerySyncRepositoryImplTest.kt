@@ -22,6 +22,8 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.svantheemsche.appetijt.data.local.AppetijtDatabase
+import com.svantheemsche.appetijt.domain.model.GroceryCatalogLimits
+import com.svantheemsche.appetijt.domain.model.GroceryItem
 import com.svantheemsche.appetijt.domain.model.SyncError
 import io.mockk.every
 import io.mockk.mockk
@@ -135,6 +137,125 @@ class GrocerySyncRepositoryImplTest {
 
         assertTrue(result.isFailure)
         assertTrue(result.exceptionOrNull() is SyncError.ParseError)
+    }
+
+    @Test
+    fun `importFromJson rejects catalogs over the configured item limit`() = runBlocking {
+        val limited = GrocerySyncRepositoryImpl(
+            database.groceryItemDao(),
+            context.contentResolver,
+            maxCatalogItems = 2
+        )
+        val json = """
+            {
+              "productsFound": 3,
+              "products": [
+                {"technicalArticleNumber": "TAN1", "commercialArticleNumber": "SKU1", "ShortName": "One"},
+                {"technicalArticleNumber": "TAN2", "commercialArticleNumber": "SKU2", "ShortName": "Two"},
+                {"technicalArticleNumber": "TAN3", "commercialArticleNumber": "SKU3", "ShortName": "Three"}
+              ]
+            }
+        """.trimIndent()
+
+        val result = limited.importFromJson(json)
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull() is SyncError.ParseError)
+        assertEquals(0, database.groceryItemDao().countGroceryItems())
+    }
+
+    @Test
+    fun `upsertAll truncates oversized retained fields and stays updatable`() = runBlocking {
+        val inserted = repository.upsertAll(
+            listOf(
+                GroceryItem(
+                    skuId = "SKU1",
+                    technicalArticleNumber = "TAN1",
+                    nameShort = "N".repeat(1000),
+                    mainCategory = "C".repeat(400),
+                    unitOfMeasure = "U".repeat(400),
+                    standardUnitSize = 1.0,
+                    rawCategoryPath = "R".repeat(2000)
+                )
+            )
+        )
+
+        assertEquals(1, inserted.inserted)
+        val stored = database.groceryItemDao().getGroceryItemBySku("SKU1")!!
+        assertEquals(GroceryCatalogLimits.MAX_NAME_LENGTH, stored.nameShort.length)
+        assertEquals(GroceryCatalogLimits.MAX_CATEGORY_LENGTH, stored.mainCategory.length)
+        assertEquals(GroceryCatalogLimits.MAX_IDENTIFIER_LENGTH, stored.unitOfMeasure.length)
+        assertEquals(
+            GroceryCatalogLimits.MAX_RAW_CATEGORY_PATH_LENGTH,
+            stored.rawCategoryPath?.length
+        )
+
+        val updated = repository.upsertAll(
+            listOf(
+                GroceryItem(
+                    skuId = "SKU1",
+                    technicalArticleNumber = "TAN1",
+                    nameShort = "Updated",
+                    mainCategory = "Overig",
+                    unitOfMeasure = "G",
+                    standardUnitSize = 1.0
+                )
+            )
+        )
+
+        assertEquals(1, updated.updated)
+        assertEquals("Updated", database.groceryItemDao().getGroceryItemBySku("SKU1")?.nameShort)
+    }
+
+    @Test
+    fun `upsertAll skips rows with oversized identifiers and reports skipped count`() = runBlocking {
+        val result = repository.upsertAll(
+            listOf(
+                GroceryItem("S".repeat(129), "TAN1", "Huge sku", "Overig", "G", 1.0),
+                GroceryItem("SKU2", "T".repeat(129), "Huge tan", "Overig", "G", 1.0),
+                GroceryItem(
+                    skuId = "SKU3",
+                    technicalArticleNumber = "TAN3",
+                    nameShort = "Huge provider",
+                    mainCategory = "Overig",
+                    unitOfMeasure = "G",
+                    standardUnitSize = 1.0,
+                    providerProductId = "P".repeat(129)
+                ),
+                GroceryItem("SKU_OK", "TAN_OK", "Valid", "Overig", "G", 1.0)
+            )
+        )
+
+        assertEquals(1, result.inserted)
+        assertEquals(3, result.skipped)
+        assertEquals(1, database.groceryItemDao().countGroceryItems())
+    }
+
+    @Test
+    fun `upsertAll enforces the item cap on new rows while updating existing rows`() = runBlocking {
+        val limited = GrocerySyncRepositoryImpl(
+            database.groceryItemDao(),
+            context.contentResolver,
+            maxCatalogItems = 2
+        )
+        limited.upsertAll(
+            listOf(
+                GroceryItem("SKU1", "TAN1", "One", "Overig", "G", 1.0),
+                GroceryItem("SKU2", "TAN2", "Two", "Overig", "G", 1.0)
+            )
+        )
+
+        val result = limited.upsertAll(
+            listOf(
+                GroceryItem("SKU1", "TAN1", "One updated", "Overig", "G", 1.0),
+                GroceryItem("SKU3", "TAN3", "Three", "Overig", "G", 1.0)
+            )
+        )
+
+        assertEquals(0, result.inserted)
+        assertEquals(1, result.updated)
+        assertEquals(1, result.conflicts)
+        assertEquals(2, database.groceryItemDao().countGroceryItems())
     }
 
     @Test
