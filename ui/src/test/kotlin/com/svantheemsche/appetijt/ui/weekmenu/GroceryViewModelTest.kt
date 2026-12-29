@@ -92,7 +92,8 @@ class GroceryViewModelTest {
             databaseExporter = mockDatabaseExporter,
             grocerySyncRepository = mockGrocerySyncRepository,
             groceryIngestionService = mockIngestionService,
-            authManager = mockAuthManager
+            authManager = mockAuthManager,
+            recipeGroceryMatcherRepository = null
         )
     }
 
@@ -357,7 +358,8 @@ class GroceryViewModelTest {
             databaseExporter = mockDatabaseExporter,
             grocerySyncRepository = null,
             groceryIngestionService = null,
-            authManager = null
+            authManager = null,
+            recipeGroceryMatcherRepository = null
         )
         viewModel.importGroceryData(uri)
         advanceUntilIdle()

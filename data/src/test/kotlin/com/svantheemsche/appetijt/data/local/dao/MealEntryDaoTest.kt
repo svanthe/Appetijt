@@ -86,8 +86,8 @@ class MealEntryDaoTest {
         mealEntryDao.getRecipesForDate(date).test {
             val recipes = awaitItem()
             assertEquals(2, recipes.size)
-            assertTrue(recipes.any { it.title == "Title 1" && it.ingredients == listOf("2 eieren") })
-            assertTrue(recipes.any { it.title == "Title 2" })
+            assertTrue(recipes.any { it.title == "Title 1" && it.hasIngredients })
+            assertTrue(recipes.any { it.title == "Title 2" && !it.hasIngredients })
         }
     }
 

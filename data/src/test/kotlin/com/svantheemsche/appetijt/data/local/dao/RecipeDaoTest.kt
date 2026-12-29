@@ -69,14 +69,59 @@ class RecipeDaoTest {
         val loaded = recipeDao.getRecipeById(2L)
 
         assertEquals(recipe, loaded)
-        assertEquals(
-            listOf("500 g bloem", "2 eieren"),
-            recipeDao.getAllUniqueRecipes().first().single { it.id == 2L }.ingredients
+        val libraryRow = recipeDao.getAllUniqueRecipes().first().single { it.id == 2L }
+        assertEquals("Ingredients Recipe", libraryRow.title)
+        assertEquals(true, libraryRow.hasIngredients)
+        val searchRow = recipeDao.searchInLibrary("%Ingredients%").first().single { it.id == 2L }
+        assertEquals("Ingredients Recipe", searchRow.title)
+        assertEquals(true, searchRow.hasIngredients)
+    }
+
+    @Test
+    fun recipeDao_libraryMetadataFlagsRecipesWithoutIngredients() = runBlocking {
+        recipeDao.insertRecipe(
+            RecipeEntity(
+                id = 3L,
+                url = "https://example.com/empty",
+                title = "Empty Recipe",
+                imageUrl = null,
+                sourceApp = null,
+                ingredients = emptyList()
+            )
         )
-        assertEquals(
-            listOf("500 g bloem", "2 eieren"),
-            recipeDao.searchInLibrary("%Ingredients%").first().single { it.id == 2L }.ingredients
+
+        val row = recipeDao.getAllUniqueRecipes().first().single { it.id == 3L }
+        assertEquals(false, row.hasIngredients)
+    }
+
+    @Test
+    fun recipeDao_getRecipesByIds_returnsFullRowsWithIngredients() = runBlocking {
+        recipeDao.insertRecipe(
+            RecipeEntity(
+                id = 4L,
+                url = "https://example.com/four",
+                title = "Four",
+                imageUrl = null,
+                sourceApp = null,
+                ingredients = listOf("1 ui", "2 tomaten")
+            )
         )
+        recipeDao.insertRecipe(
+            RecipeEntity(
+                id = 5L,
+                url = "https://example.com/five",
+                title = "Five",
+                imageUrl = null,
+                sourceApp = null,
+                ingredients = emptyList()
+            )
+        )
+
+        val loaded = recipeDao.getRecipesByIds(listOf(4L, 5L, 999L)).associateBy { it.id }
+
+        assertEquals(setOf(4L, 5L), loaded.keys)
+        assertEquals(listOf("1 ui", "2 tomaten"), loaded[4L]?.ingredients)
+        assertEquals(emptyList<String>(), loaded[5L]?.ingredients)
     }
 
     @Test

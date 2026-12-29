@@ -54,7 +54,8 @@ class WeekMenuScreenTest {
             addSharedRecipeUseCase = mockAddSharedUseCase,
             getLibraryRecipesUseCase = mockGetLibraryUseCase,
             addLibraryRecipeToDateUseCase = mockAddLibraryUseCase,
-            databaseExporter = mockDatabaseExporter
+            databaseExporter = mockDatabaseExporter,
+            recipeGroceryMatcherRepository = null
         )
     }
 

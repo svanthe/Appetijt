@@ -21,6 +21,64 @@ class RecipeTest {
         assertEquals("https://example.com/img.jpg", recipe.imageUrl)
         assertEquals("App", recipe.sourceApp)
         assertEquals(emptyList<String>(), recipe.ingredients)
+        assertEquals(false, recipe.hasIngredients)
+    }
+
+    @Test
+    fun `Recipe derives hasIngredients from supplied ingredients`() {
+        val recipe = Recipe(
+            id = 1L,
+            url = "u",
+            title = "T",
+            imageUrl = null,
+            sourceApp = "S",
+            ingredients = listOf("500 g bloem")
+        )
+
+        assertEquals(true, recipe.hasIngredients)
+    }
+
+    @Test
+    fun `Recipe supports metadata-only rows with ingredients reported as available`() {
+        val recipe = Recipe(
+            id = 1L,
+            url = "u",
+            title = "T",
+            imageUrl = null,
+            sourceApp = "S",
+            hasIngredients = true
+        )
+
+        assertEquals(emptyList<String>(), recipe.ingredients)
+        assertEquals(true, recipe.hasIngredients)
+        assertEquals(true, recipe.needsIngredientHydration)
+    }
+
+    @Test
+    fun `Recipe with loaded ingredients does not need hydration`() {
+        val recipe = Recipe(
+            id = 1L,
+            url = "u",
+            title = "T",
+            imageUrl = null,
+            sourceApp = "S",
+            ingredients = listOf("500 g bloem")
+        )
+
+        assertEquals(false, recipe.needsIngredientHydration)
+    }
+
+    @Test
+    fun `Recipe without ingredients does not need hydration`() {
+        val recipe = Recipe(
+            id = 1L,
+            url = "u",
+            title = "T",
+            imageUrl = null,
+            sourceApp = "S"
+        )
+
+        assertEquals(false, recipe.needsIngredientHydration)
     }
 
     @Test

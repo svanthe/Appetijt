@@ -32,6 +32,9 @@ interface MealPlanRepository {
     suspend fun updateRecipeDate(recipeId: Long, fromDate: LocalDate, toDate: LocalDate): WorkResult<Unit>
     fun hasRecipesForDate(date: LocalDate): Flow<Boolean>
 
+    /** Loads the complete stored recipe, including its ingredient lines, on demand. */
+    suspend fun getRecipeById(recipeId: Long): Recipe?
+
     // Library
     fun getAllUniqueRecipes(): Flow<List<Recipe>>
     fun searchInLibrary(query: String): Flow<List<Recipe>>
