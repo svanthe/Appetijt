@@ -116,6 +116,30 @@ class IngredientMatchDialogTest {
     }
 
     @Test
+    fun displaysTooLongIngredientReason() {
+        val tooLong = IngredientMatchResult.Manual(
+            rawIngredient = "very long ingredient line",
+            normalized = null,
+            suggestions = emptyList(),
+            reason = ManualMatchReason.INGREDIENT_TOO_LONG
+        )
+        composeTestRule.setContent {
+            MaterialTheme {
+                IngredientMatchDialog(
+                    recipeTitle = "Soep",
+                    isMatching = false,
+                    results = listOf(tooLong),
+                    errorMessage = null,
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Manual match needed: ingredient line too long")
+            .assertIsDisplayed()
+    }
+
+    @Test
     fun displaysEmptyStateWhenNoResultsAndNoError() {
         composeTestRule.setContent {
             MaterialTheme {

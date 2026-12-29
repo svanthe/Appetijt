@@ -19,6 +19,7 @@
 package com.svantheemsche.appetijt.data.ingestion
 
 import com.svantheemsche.appetijt.data.auth.GroceryAuthManager
+import com.svantheemsche.appetijt.domain.model.GroceryCatalogLimits
 import com.svantheemsche.appetijt.domain.model.GroceryItem
 import com.svantheemsche.appetijt.domain.model.SyncError
 import com.svantheemsche.appetijt.domain.model.SyncResult
@@ -204,6 +205,65 @@ class GroceryIngestionServiceTest {
         server.takeRequest()
         val secondRequest = server.takeRequest()
         assertEquals("2", secondRequest.requestUrl?.queryParameter("skip"))
+    }
+
+    @Test
+    fun `ingestAll fails fast when productsFound exceeds the catalog limit`() = runTest {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """
+                {
+                  "productsFound": ${GroceryCatalogLimits.MAX_ITEMS + 1},
+                  "products": [
+                    {"technicalArticleNumber": "1", "commercialArticleNumber": "SKU1", "ShortName": "One"}
+                  ]
+                }
+                """.trimIndent()
+            )
+        )
+
+        val result = createService().ingestAll()
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull() is SyncError.IoError)
+        assertEquals(1, server.requestCount)
+        assertTrue(fakeRepository.upsertCalls.isEmpty())
+    }
+
+    @Test
+    fun `ingestAll fails before upserting when a page exceeds the configured catalog limit`() = runTest {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """
+                {
+                  "productsFound": 2,
+                  "products": [
+                    {"technicalArticleNumber": "1", "commercialArticleNumber": "SKU1", "ShortName": "One"},
+                    {"technicalArticleNumber": "2", "commercialArticleNumber": "SKU2", "ShortName": "Two"},
+                    {"technicalArticleNumber": "3", "commercialArticleNumber": "SKU3", "ShortName": "Three"}
+                  ]
+                }
+                """.trimIndent()
+            )
+        )
+
+        val result = createService(maxCatalogItems = 2).ingestAll()
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull() is SyncError.IoError)
+        assertEquals(1, server.requestCount)
+        assertTrue(fakeRepository.upsertCalls.isEmpty())
+    }
+
+    @Test
+    fun `ingestAll includes repository skipped counts`() = runTest {
+        server.enqueue(jsonResponse(pageTwoProducts = false))
+        server.enqueue(jsonResponse(pageTwoProducts = true))
+        fakeRepository.skippedPerUpsert = 2
+
+        val result = createService().ingestAll().getOrThrow()
+
+        assertEquals(4, result.skipped)
     }
 
     @Test
@@ -396,6 +456,7 @@ class GroceryIngestionServiceTest {
         initialBackoffMillis: Long = 1L,
         readTimeoutSeconds: Long = 5,
         maxPages: Int = 10_000,
+        maxCatalogItems: Int = GroceryCatalogLimits.MAX_ITEMS,
         interceptor: Interceptor? = null
     ): GroceryIngestionServiceImpl {
         val builder = OkHttpClient.Builder()
@@ -415,7 +476,8 @@ class GroceryIngestionServiceTest {
             maxAttempts = maxAttempts,
             initialBackoffMillis = initialBackoffMillis,
             searchUrl = server.url("/search").toString(),
-            maxPages = maxPages
+            maxPages = maxPages,
+            maxCatalogItems = maxCatalogItems
         )
     }
 
@@ -445,6 +507,7 @@ class GroceryIngestionServiceTest {
 
     private class FakeGrocerySyncRepository : GrocerySyncRepository {
         val upsertCalls = mutableListOf<List<GroceryItem>>()
+        var skippedPerUpsert = 0
 
         override suspend fun importFromJson(json: String): Result<SyncResult> =
             Result.success(upsertAll(emptyList()))
@@ -454,7 +517,12 @@ class GroceryIngestionServiceTest {
 
         override suspend fun upsertAll(items: List<GroceryItem>): SyncResult {
             upsertCalls += items
-            return SyncResult(inserted = items.size, updated = 0, unchanged = 0)
+            return SyncResult(
+                inserted = items.size,
+                updated = 0,
+                unchanged = 0,
+                skipped = skippedPerUpsert
+            )
         }
     }
 
