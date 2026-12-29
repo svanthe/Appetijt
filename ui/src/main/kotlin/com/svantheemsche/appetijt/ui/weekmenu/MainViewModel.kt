@@ -219,7 +219,7 @@ class MainViewModel(
         matchIngredientsJob = null
         val generation = ++ingredientMatchGeneration
         val repository = recipeGroceryMatcherRepository
-        val needsStoredIngredients = recipe.needsIngredientHydration && recipe.id > 0
+        val needsStoredIngredients = recipe.needsIngredientHydration
         val hasIngredientsToMatch = recipe.ingredients.isNotEmpty() || needsStoredIngredients
         val error = when {
             repository == null -> "Grocery matching is not available"

@@ -181,7 +181,7 @@ class MealPlanRepositoryImpl(
         return try {
             // Library listings omit ingredients, so reload by id only when the stored
             // row still matches the submitted recipe metadata.
-            val requiresStoredIngredients = recipe.needsIngredientHydration && recipe.id > 0
+            val requiresStoredIngredients = recipe.needsIngredientHydration
             val stored = if (requiresStoredIngredients) {
                 recipeDao.getRecipeById(recipe.id)
             } else {
