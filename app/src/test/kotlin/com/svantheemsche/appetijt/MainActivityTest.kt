@@ -5,9 +5,11 @@ import com.svantheemsche.appetijt.data.export.DatabaseExporter
 import com.svantheemsche.appetijt.domain.model.ErrorCodes
 import com.svantheemsche.appetijt.domain.model.WorkResult
 import com.svantheemsche.appetijt.domain.repository.MealPlanRepository
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -155,11 +157,28 @@ class MainActivityTest {
         method.invoke(freshActivity)
         
         assertNotNull(freshActivity.repository)
+        assertNotNull(freshActivity.recipeGroceryMatcherRepository)
     }
 
     @Test
     fun `onCreate should initialize dependencies`() {
         assertNotNull(activity.repository)
+        assertNotNull(activity.recipeGroceryMatcherRepository)
+    }
+
+    @Test
+    fun `reinitializeAfterImport recreates matcher repository`() {
+        every { mockRepository.getRecipesForDate(any()) } returns flowOf(emptyList())
+        every { mockRepository.getAllUniqueRecipes() } returns flowOf(emptyList())
+        every { mockRepository.searchInLibrary(any()) } returns flowOf(emptyList())
+        every { mockRepository.hasRecipesForDate(any()) } returns flowOf(false)
+        val originalMatcher = activity.recipeGroceryMatcherRepository
+
+        activity.reinitializeAfterImport()
+
+        val newMatcher = activity.recipeGroceryMatcherRepository
+        assertNotNull(newMatcher)
+        assertNotSame(originalMatcher, newMatcher)
     }
 
     @Test

@@ -22,6 +22,7 @@ import com.svantheemsche.appetijt.data.local.dao.MealEntryDao
 import com.svantheemsche.appetijt.data.local.dao.RecipeDao
 import com.svantheemsche.appetijt.data.local.entity.MealEntryEntity
 import com.svantheemsche.appetijt.data.local.entity.RecipeEntity
+import com.svantheemsche.appetijt.data.local.entity.RecipeMetadataEntity
 import com.svantheemsche.appetijt.data.scraper.RecipeScraper
 import com.svantheemsche.appetijt.data.share.SharedTextUrlExtractor
 import com.svantheemsche.appetijt.data.security.SourceExtractor
@@ -111,19 +112,23 @@ class MealPlanRepositoryImpl(
     }
 
     override fun getRecipesForDate(date: LocalDate): Flow<List<Recipe>> {
-        return mealEntryDao.getRecipesForDate(date).map { entities ->
-            entities.map { entity ->
-                Recipe(
-                    id = entity.id,
-                    url = entity.url,
-                    title = entity.title,
-                    imageUrl = entity.imageUrl,
-                    sourceApp = entity.sourceApp,
-                    ingredients = entity.ingredients
-                )
+        return mealEntryDao.getRecipesForDate(date).map { rows ->
+            val hydrateIds = rows.asSequence()
+                .filter { it.hasIngredients }
+                .map { it.id }
+                .take(MAX_HYDRATED_DAY_RECIPES)
+                .toList()
+            val fullById = if (hydrateIds.isEmpty()) {
+                emptyMap()
+            } else {
+                recipeDao.getRecipesByIds(hydrateIds).associateBy { it.id }
             }
+            rows.map { row -> row.toDomain(fullById[row.id]) }
         }
     }
+
+    override suspend fun getRecipeById(recipeId: Long): Recipe? =
+        recipeDao.getRecipeById(recipeId)?.toDomain()
 
     override suspend fun deleteMealEntry(date: LocalDate, recipeId: Long): WorkResult<Unit> {
         return try {
@@ -161,19 +166,36 @@ class MealPlanRepositoryImpl(
     }
 
     override fun getAllUniqueRecipes(): Flow<List<Recipe>> {
-        return recipeDao.getAllUniqueRecipes().map { entities ->
-            entities.map { it.toDomain() }
+        return recipeDao.getAllUniqueRecipes().map { rows ->
+            rows.map { it.toDomain() }
         }
     }
 
     override fun searchInLibrary(query: String): Flow<List<Recipe>> {
-        return recipeDao.searchInLibrary("%$query%").map { entities ->
-            entities.map { it.toDomain() }
+        return recipeDao.searchInLibrary("%$query%").map { rows ->
+            rows.map { it.toDomain() }
         }
     }
 
     override suspend fun addRecipeToDate(recipe: Recipe, date: LocalDate): WorkResult<Unit> {
         return try {
+            // Library listings omit ingredients, so reload by id only when the stored
+            // row still matches the submitted recipe metadata.
+            val requiresStoredIngredients = recipe.needsIngredientHydration && recipe.id > 0
+            val stored = if (requiresStoredIngredients) {
+                recipeDao.getRecipeById(recipe.id)
+            } else {
+                null
+            }
+            val staleSelection = requiresStoredIngredients &&
+                (stored == null || stored.url != recipe.url || stored.title != recipe.title)
+            if (staleSelection) {
+                return WorkResult.Failure(
+                    ErrorCodes.DATABASE_ERROR,
+                    "Recipe is no longer available"
+                )
+            }
+            val ingredients = stored?.ingredients ?: recipe.ingredients
             // We create a new recipe entry (cloning) as per instructions
             val recipeId = recipeDao.insertRecipe(
                 RecipeEntity(
@@ -181,7 +203,7 @@ class MealPlanRepositoryImpl(
                     title = recipe.title,
                     imageUrl = recipe.imageUrl,
                     sourceApp = recipe.sourceApp,
-                    ingredients = recipe.ingredients
+                    ingredients = ingredients
                 )
             )
             mealEntryDao.insertMealEntry(
@@ -204,4 +226,18 @@ class MealPlanRepositoryImpl(
         sourceApp = sourceApp,
         ingredients = ingredients
     )
+
+    private fun RecipeMetadataEntity.toDomain(full: RecipeEntity? = null): Recipe = Recipe(
+        id = id,
+        url = url,
+        title = title,
+        imageUrl = imageUrl,
+        sourceApp = sourceApp,
+        ingredients = full?.ingredients ?: emptyList(),
+        hasIngredients = hasIngredients
+    )
+
+    private companion object {
+        const val MAX_HYDRATED_DAY_RECIPES = 50
+    }
 }

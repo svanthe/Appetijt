@@ -24,5 +24,13 @@ data class Recipe(
     val title: String,
     val imageUrl: String?,
     val sourceApp: String?,
-    val ingredients: List<String> = emptyList()
-)
+    val ingredients: List<String> = emptyList(),
+    val hasIngredients: Boolean = ingredients.isNotEmpty()
+) {
+    /**
+     * True when stored ingredients exist but were omitted from a metadata-only
+     * read. Callers must load the full recipe before matching its ingredients.
+     */
+    val needsIngredientHydration: Boolean
+        get() = hasIngredients && ingredients.isEmpty()
+}

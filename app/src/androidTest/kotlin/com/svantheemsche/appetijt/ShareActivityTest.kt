@@ -52,7 +52,8 @@ class ShareActivityTest {
             databaseExporter = activity.databaseExporter,
             grocerySyncRepository = null,
             groceryIngestionService = null,
-            authManager = null
+            authManager = null,
+            recipeGroceryMatcherRepository = null
         )
     }
 

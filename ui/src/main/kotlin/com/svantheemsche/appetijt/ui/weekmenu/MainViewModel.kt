@@ -28,6 +28,7 @@ import com.svantheemsche.appetijt.domain.model.Recipe
 import com.svantheemsche.appetijt.domain.model.SyncError
 import com.svantheemsche.appetijt.domain.model.WorkResult
 import com.svantheemsche.appetijt.domain.repository.MealPlanRepository
+import com.svantheemsche.appetijt.domain.repository.RecipeGroceryMatcherRepository
 import com.svantheemsche.appetijt.domain.sync.GrocerySyncRepository
 import com.svantheemsche.appetijt.domain.usecase.AddSharedRecipeUseCase
 import com.svantheemsche.appetijt.domain.usecase.GetRecipesForDateUseCase
@@ -62,7 +63,8 @@ class MainViewModel(
     private var databaseExporter: DatabaseExporter,
     private var grocerySyncRepository: GrocerySyncRepository? = null,
     private var groceryIngestionService: GroceryIngestionService? = null,
-    private var authManager: GroceryAuthManager? = null
+    private var authManager: GroceryAuthManager? = null,
+    private var recipeGroceryMatcherRepository: RecipeGroceryMatcherRepository?
 ) : ViewModel() {
 
     // Callback to be invoked after successful database import
@@ -80,6 +82,8 @@ class MainViewModel(
     private var selectedDayJob: Job? = null
     private var libraryJob: Job? = null
     private var groceryJob: Job? = null
+    private var matchIngredientsJob: Job? = null
+    private var ingredientMatchGeneration: Long = 0L
     private var isDisconnectingCatalog: Boolean = false
     private var isDatabaseImporting: Boolean = false
     private var catalogRefreshGeneration: Long = 0L
@@ -197,6 +201,101 @@ class MainViewModel(
                 }
             } else if (result is WorkResult.Failure) {
                 _state.update { it.copy(errorMessage = result.message) }
+            }
+        }
+    }
+
+    /**
+     * Matches a recipe's ingredient lines against the local grocery catalog and
+     * exposes the per-line results for the ingredient match dialog. Metadata-only
+     * recipes are hydrated on demand; stale or superseded selections are ignored.
+     */
+    fun matchIngredientsForRecipe(recipe: Recipe) {
+        if (isDatabaseImporting) {
+            _state.update { it.withSnackbar("Database import in progress") }
+            return
+        }
+        matchIngredientsJob?.cancel()
+        matchIngredientsJob = null
+        val generation = ++ingredientMatchGeneration
+        val repository = recipeGroceryMatcherRepository
+        val needsStoredIngredients = recipe.needsIngredientHydration && recipe.id > 0
+        val hasIngredientsToMatch = recipe.ingredients.isNotEmpty() || needsStoredIngredients
+        val error = when {
+            repository == null -> "Grocery matching is not available"
+            !hasIngredientsToMatch -> "No ingredients found for this recipe"
+            else -> null
+        }
+        _state.update {
+            it.copy(
+                matchingIngredientRecipeId = recipe.id,
+                ingredientMatches = emptyList(),
+                isMatchingIngredients = repository != null && error == null,
+                ingredientMatchError = error
+            )
+        }
+        if (repository == null || error != null) return
+
+        matchIngredientsJob = viewModelScope.launch {
+            try {
+                val ingredients = if (needsStoredIngredients) {
+                    val stored = mealPlanRepository.getRecipeById(recipe.id)
+                    if (stored == null || stored.url != recipe.url || stored.title != recipe.title) {
+                        updateIngredientMatchError(generation, "Recipe is no longer available")
+                        return@launch
+                    }
+                    stored.ingredients
+                } else {
+                    recipe.ingredients
+                }
+                if (ingredients.isEmpty()) {
+                    updateIngredientMatchError(generation, "No ingredients found for this recipe")
+                    return@launch
+                }
+                val matches = repository.matchIngredients(ingredients)
+                _state.update { current ->
+                    if (generation != ingredientMatchGeneration) {
+                        current
+                    } else {
+                        current.copy(
+                            ingredientMatches = matches,
+                            isMatchingIngredients = false,
+                            ingredientMatchError = null
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to match ingredients for recipe ${recipe.id}")
+                updateIngredientMatchError(generation, "Failed to match ingredients")
+            }
+        }
+    }
+
+    fun dismissIngredientMatches() {
+        matchIngredientsJob?.cancel()
+        matchIngredientsJob = null
+        ingredientMatchGeneration++
+        _state.update {
+            it.copy(
+                matchingIngredientRecipeId = null,
+                ingredientMatches = emptyList(),
+                isMatchingIngredients = false,
+                ingredientMatchError = null
+            )
+        }
+    }
+
+    private fun updateIngredientMatchError(generation: Long, message: String) {
+        _state.update { current ->
+            if (generation != ingredientMatchGeneration) {
+                current
+            } else {
+                current.copy(
+                    isMatchingIngredients = false,
+                    ingredientMatchError = message
+                )
             }
         }
     }
@@ -477,6 +576,9 @@ class MainViewModel(
         libraryJob = null
         groceryJob?.cancelAndJoin()
         groceryJob = null
+        matchIngredientsJob?.cancelAndJoin()
+        matchIngredientsJob = null
+        dismissIngredientMatches()
         // A cancelled grocery job may have cleared the stored session before it stopped
         // updating state. Refresh from this still-active coroutine so the UI reflects it
         // even when the database import later fails validation.
@@ -494,7 +596,8 @@ class MainViewModel(
         databaseExporter: DatabaseExporter,
         grocerySyncRepository: GrocerySyncRepository?,
         groceryIngestionService: GroceryIngestionService?,
-        authManager: GroceryAuthManager?
+        authManager: GroceryAuthManager?,
+        recipeGroceryMatcherRepository: RecipeGroceryMatcherRepository?
     ) {
         // This method is called after database import to update the repository and exporter.
         // Grocery dependencies are required arguments (nullable for tests that intentionally
@@ -505,6 +608,8 @@ class MainViewModel(
         this.grocerySyncRepository = grocerySyncRepository
         this.groceryIngestionService = groceryIngestionService
         this.authManager = authManager
+        this.recipeGroceryMatcherRepository = recipeGroceryMatcherRepository
+        dismissIngredientMatches()
         refreshCatalogConnection()
         // Recreate use cases that depend on the repository
         this.getRecipesForDateUseCase = GetRecipesForDateUseCase(repository)

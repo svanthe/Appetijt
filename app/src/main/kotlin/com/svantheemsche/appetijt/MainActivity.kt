@@ -52,11 +52,13 @@ import com.svantheemsche.appetijt.data.ingestion.GroceryIngestionServiceImpl
 import com.svantheemsche.appetijt.data.local.AppetijtDatabase
 import com.svantheemsche.appetijt.data.repository.GrocerySyncRepositoryImpl
 import com.svantheemsche.appetijt.data.repository.MealPlanRepositoryImpl
+import com.svantheemsche.appetijt.data.repository.RecipeGroceryMatcherRepositoryImpl
 import com.svantheemsche.appetijt.data.scraper.RecipeScraper
 import com.svantheemsche.appetijt.data.share.SharedTextUrlExtractor
 import com.svantheemsche.appetijt.domain.model.ErrorCodes
 import com.svantheemsche.appetijt.domain.model.WorkResult
 import com.svantheemsche.appetijt.domain.repository.MealPlanRepository
+import com.svantheemsche.appetijt.domain.repository.RecipeGroceryMatcherRepository
 import com.svantheemsche.appetijt.domain.sync.GrocerySyncRepository
 import com.svantheemsche.appetijt.domain.usecase.AddSharedRecipeUseCase
 import com.svantheemsche.appetijt.domain.usecase.GetRecipesForDateUseCase
@@ -78,6 +80,7 @@ class MainActivity : ComponentActivity() {
     internal lateinit var grocerySyncRepository: GrocerySyncRepository
     internal lateinit var groceryIngestionService: GroceryIngestionService
     internal lateinit var authManager: GroceryAuthManager
+    internal lateinit var recipeGroceryMatcherRepository: RecipeGroceryMatcherRepository
 
     private val groceryLoginLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -139,7 +142,8 @@ class MainActivity : ComponentActivity() {
                     databaseExporter = databaseExporter,
                     grocerySyncRepository = grocerySyncRepository,
                     groceryIngestionService = groceryIngestionService,
-                    authManager = authManager
+                    authManager = authManager,
+                    recipeGroceryMatcherRepository = recipeGroceryMatcherRepository
                 ) as T
             }
         })[MainViewModel::class.java]
@@ -288,6 +292,11 @@ class MainActivity : ComponentActivity() {
                 authManager = authManager
             )
         }
+        if (!::recipeGroceryMatcherRepository.isInitialized) {
+            recipeGroceryMatcherRepository = RecipeGroceryMatcherRepositoryImpl(
+                groceryItemDao = database.groceryItemDao()
+            )
+        }
         if (!::databaseExporter.isInitialized) {
             databaseExporter = DatabaseExporter(database, applicationContext)
         }
@@ -314,6 +323,9 @@ class MainActivity : ComponentActivity() {
             grocerySyncRepository = grocerySyncRepository,
             authManager = authManager
         )
+        recipeGroceryMatcherRepository = RecipeGroceryMatcherRepositoryImpl(
+            groceryItemDao = database.groceryItemDao()
+        )
         databaseExporter = DatabaseExporter(database, applicationContext)
 
         // Update ViewModel with new repository and exporter
@@ -322,7 +334,8 @@ class MainActivity : ComponentActivity() {
             databaseExporter = databaseExporter,
             grocerySyncRepository = grocerySyncRepository,
             groceryIngestionService = groceryIngestionService,
-            authManager = authManager
+            authManager = authManager,
+            recipeGroceryMatcherRepository = recipeGroceryMatcherRepository
         )
         Timber.d("Reinitialized database dependencies after import")
     }
