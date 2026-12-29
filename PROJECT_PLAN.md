@@ -12,7 +12,11 @@
   - Local fresh CodeRabbit review: 0 findings.
   - Live device smoke test passed 2026-12-24: WebView login with 2FA, encrypted session persistence across relaunch, initial catalog sync (231 products), and repeat sync (231 unchanged).
 - **Phase 2.5: Category Normalizer** — Merged via PR #32 (`feature/phase2.5-category-normalizer`)
-- **Phase 2.6: Recipe→Grocery Matcher** — Merged via PR #34 (`feature/phase2.6-recipe-grocery-matcher`); end-to-end testing deferred until UI wiring exists
+- **Phase 2.6: Recipe→Grocery Matcher** — Merged via PR #34 (`feature/phase2.6-recipe-grocery-matcher`); UI wiring merged via PRs #50/#51, manual end-to-end verification pending
+- **Phase 3.1a: Recipe ingredient storage** — Merged via PR #43 (`feature/phase3.1a-recipe-ingredients`); Room v4 schema, ingredient converter/bounds, and `MIGRATION_3_4`
+- **Phase 3.2a: JSON-LD ingredient extraction** — Merged via PR #47 (`feature/phase3.2a-jsonld-ingredients`); extract ingredient lines from URL-matched JSON-LD `Recipe` nodes
+- **Phase 3.3a: Metadata-only reads + hydration** — Merged via PR #50 (`feature/phase3.3a-metadata-reads`); metadata-only library/day reads, bounded hydration, on-demand `getRecipeById`, stale-selection guards, and Match state/hydration in `MainViewModel`
+- **Phase 3.3b: Match UI wiring** — Merged via PR #51 (`feature/phase3.3b-match-ui`); Match action and ingredient count on `RecipeCard`, `IngredientMatchDialog`, `WeekMenuScreen` dialog hosting, and Compose coverage
 
 ### ✅ Phase 1.2: Import/Restore — **COMPLETED**
 **Implemented** — `DatabaseExporter.importFromUri(uri)`:
@@ -113,7 +117,7 @@ Implications for Appetijt: the WebView flow is the right approach for SMS 2FA; k
 
 - Ingredient normalization (`500g volkoren bloem` → qty=500, unit=g, item=bloem), curated category mapping, and matcher strategy (exact TAN → category-filtered fuzzy → manual fallback).
 - Room-backed `RecipeGroceryMatcherRepositoryImpl` with domain and Robolectric tests; `./gradlew test assembleDebug` passing.
-- End-to-end/manual testing deferred until UI wiring is implemented.
+- Match UI wiring merged via PRs #50/#51; manual end-to-end verification still pending.
 - CodeRabbit remarks from PR #34 logged as follow-up issues #35–#41.
 
 ---
@@ -133,21 +137,20 @@ PR #42 (`feature/phase3-matcher-ui`) grew beyond "match UI wiring" and accumulat
 | Phase | Scope | Suggested split | Is a further split worthwhile? |
 |-------|-------|-----------------|---------------------------------|
 | **3.1 Recipe ingredient storage** | Add `Recipe.ingredients` in Room v4, converter/bounds, `MIGRATION_3_4`, DAO/repository mapping | **3.1a** schema/entity/converter/migration + tests (done, PR #43); **3.1b** backup/export v3-compat (#45) + full v4 import validation (#44)/round-trip tests | **3.1a: one PR** (small, cohesive). **3.1b: separate PR** because export compatibility and restore validation cause most review churn. |
-| **3.2 Scraper ingredient extraction** | Extract recipe ingredient lines from JSON-LD and persist them through the existing scrape/save flow | **3.2a** JSON-LD object collection + ingredient extraction + simple requested-URL match + basic script/size/depth/ingredient bounds; **3.2b** multi-recipe URL selection hardening (final URL, canonical, relative/base, query tracking, duplicate nodes, precedence); **3.2c** URL normalization/timeout/truncation-marker hardening (Unicode, percent escapes, IDN, ports, dot segments, call timeout, reference budgets) | **Yes for 3.2b/3.2c.** 3.2a can ship with basic matching; URL edge cases are independent and should not block the first extraction PR. 3.2c can be deferred until after the UI flow works. |
-| **3.3 Matcher UI wiring** | Wire existing Phase 2.6 matcher into week menu: Match button, dialog, ViewModel state, ingredient counts | **3.3a** metadata-only library/day reads (#46) + bounded hydration + on-demand `getRecipeById` and stale-selection guards; **3.3b** Match action + `IngredientMatchDialog` + ViewModel state/tests; **3.3c** card count/text/error UX polish | **3.3a (read path) may be separate only if needed for restore memory safety**; otherwise keep 3.3a+3.3b together for a minimal vertical slice. 3.3c is optional polish. |
-| **3.4 Catalog matching hardening** | Make production Match safe against large/legacy catalogs | **3.4a** bounded catalog reads + ingestion/import cardinality limits + Unicode/trimmed TAN fallback; **3.4b** matcher quality (negation alternatives, category overrides, truncation safeguards, descriptor handling) | **Yes: 3.4a is security/availability** and should land before/with 3.3b if catalogs are untrusted; **3.4b is quality** and can be a follow-up. |
+| **3.2 Scraper ingredient extraction** | Extract recipe ingredient lines from JSON-LD and persist them through the existing scrape/save flow | **3.2a** JSON-LD object collection + ingredient extraction + simple requested-URL match + basic script/size/depth/ingredient bounds (done, PR #47); **3.2b** multi-recipe URL selection hardening (final URL, canonical, relative/base, query tracking, duplicate nodes, precedence; #48, #49); **3.2c** URL normalization/timeout/truncation-marker hardening (Unicode, percent escapes, IDN, ports, dot segments, call timeout, reference budgets) | **Yes for 3.2b/3.2c.** 3.2a shipped with basic matching; URL edge cases are independent follow-ups. 3.2c can be deferred. |
+| **3.3 Matcher UI wiring** | Wire existing Phase 2.6 matcher into week menu: Match button, dialog, ViewModel state, ingredient counts | **3.3a** metadata-only library/day reads (#46) + bounded hydration + on-demand `getRecipeById`, stale-selection guards, and Match state/hydration in `MainViewModel` (done, PR #50); **3.3b** Match action + `IngredientMatchDialog` + `WeekMenuScreen` host + card count/error UX + tests (done, PR #51); **3.3c** optional remaining UX polish | **3.3a/3.3b landed as two focused PRs**; follow-up #52 covers negative-ID metadata hydration. 3.3c is optional polish after manual verification. |
+| **3.4 Catalog matching hardening** | Make production Match safe against large/legacy catalogs | **3.4a** bounded catalog reads + ingestion/import cardinality limits + Unicode/trimmed TAN fallback; **3.4b** matcher quality (negation alternatives, category overrides, truncation safeguards, descriptor handling) | **Yes: 3.4a is security/availability** and remains required before making Match broadly available; **3.4b is quality** and can be a follow-up. |
 | **3.5 Backup/restore hardening** | Strengthen current-version restore validation without changing product scope | **3.5a** current-v4 schema/default/column validation (#44); **3.5b** import normalization + legacy preflight ordering + NUL/bounds checks | **Yes if findings are unrelated.** Prefer 3.5a with 3.1b; move remaining restore hardening to a dedicated phase after Phase 3 UI is merged. |
 | **3.6 Deferred share queue (optional, not in Phase 3)** | Persist share intents during restore, atomic completion, restore handoff | Split only if required: queue storage, request-ID completion table, restore reconciliation | **Recommend dropping entirely for now.** If later required, treat as its own multi-PR epic; do not mix with matcher UI. |
 | **4 Grocery List Bridge** | Playwright bridge | Unchanged | Later. |
 
-### Recommended immediate order
-1. **3.1a** Recipe ingredient storage (Room v4).
-2. **3.2a** Basic JSON-LD ingredient extraction.
-3. **3.3a + 3.3b** Minimal Match UI wiring using existing Phase 2.6 matcher; include metadata-only reads (#46).
-4. **3.1b / 3.5a** Backup compatibility (#45) and current-v4 restore validation (#44) before any release.
-5. **3.4a** Bounded catalog/TAN reads before making Match broadly available.
-6. **3.2b/3.2c, 3.4b, 3.5b** Hardening/quality follow-ups.
-7. **3.6** Deferred queue only if a real requirement emerges.
+### Remaining order after 3.1a, 3.2a, 3.3a, and 3.3b merged
+1. **3.3a follow-up** (#52): Hydrate metadata-only recipes with negative IDs.
+2. **3.1b / 3.5a** Backup compatibility (#45) and current-v4 restore validation (#44) before any release.
+3. **3.4a** Bounded catalog/TAN reads before making Match broadly available.
+4. **3.2b/3.2c, 3.4b, 3.5b** Hardening/quality follow-ups (#48, #49, etc.).
+5. **3.3c** Optional Match UI polish after manual end-to-end verification.
+6. **3.6** Deferred queue only if a real requirement emerges.
 
 ---
 
@@ -155,11 +158,11 @@ PR #42 (`feature/phase3-matcher-ui`) grew beyond "match UI wiring" and accumulat
 
 | Phase | Task | Status |
 |-------|------|--------|
-| 2.6 | Recipe→Grocery Matcher | ✅ Done (PR #34; UI testing deferred) |
+| 2.6 | Recipe→Grocery Matcher | ✅ Done (PR #34; Match UI wired via #50/#51; manual verification pending) |
 | 3.1 | Recipe ingredient storage + backup compatibility | 3.1a done (PR #43); 3.1b planned (#44, #45) |
-| 3.2 | Scraper ingredient extraction | Planned |
-| 3.3 | Matcher UI wiring | Planned |
-| 3.4 | Catalog/matcher hardening | Planned |
+| 3.2 | Scraper ingredient extraction | 3.2a done (PR #47); 3.2b (#48, #49) and 3.2c planned |
+| 3.3 | Matcher UI wiring | 3.3a done (PR #50); 3.3b done (PR #51); #52 follow-up; optional 3.3c polish; manual verification pending |
+| 3.4 | Catalog/matcher hardening | Planned (3.4a before broad Match availability) |
 | 3.5 | Backup/restore hardening | Planned |
 | 3.6 | Deferred share queue | Optional / not planned |
 | 4 | Grocery List Bridge (Playwright) | Not Started |
@@ -178,8 +181,12 @@ PR #42 (`feature/phase3-matcher-ui`) grew beyond "match UI wiring" and accumulat
 | `domain/sync/CategoryNormalizer.kt` | Curated provider category mapping + noisy-tail handling |
 | `domain/model/GroceryItem.kt` | GroceryItem, SyncResult, SyncError |
 | `data/repository/GrocerySyncRepositoryImpl.kt` | Upsert logic |
-| `ui/weekmenu/WeekMenuScreen.kt` | SettingsDialog with grocery account + import UI |
-| `ui/weekmenu/MainViewModel.kt` | importGroceryData(), syncCatalog(), connection state |
+| `data/scraper/RecipeScraper.kt` | JSON-LD recipe ingredient extraction |
+| `data/repository/MealPlanRepositoryImpl.kt` | Metadata-only recipe reads, bounded hydration, stale-selection guards |
+| `ui/weekmenu/WeekMenuScreen.kt` | Week menu, Match dialog host, and SettingsDialog with grocery account + import UI |
+| `ui/weekmenu/MainViewModel.kt` | importGroceryData(), syncCatalog(), connection state, Match state/hydration |
+| `ui/components/RecipeCard.kt` | Recipe card, Match action, ingredient count |
+| `ui/components/IngredientMatchDialog.kt` | Match progress, results, manual-match entries, and errors |
 | `data/src/test/.../GroceryIngestionServiceTest.kt` | MockWebServer tests for pagination/auth/backoff |
 | `domain/src/test/.../GroceryJsonParserTest.kt` | Parser unit tests |
 | `domain/src/test/.../CategoryNormalizerTest.kt` | Category mapping unit tests |
@@ -198,4 +205,4 @@ cd "/Volumes/Data 1/app-designs/mealplanner"
 ./gradlew test assembleDebug
 ```
 
-Phase 2.6 is merged to master (PR #34); end-to-end testing is deferred until UI wiring exists. PR #42 is kept only as salvage reference and will not be merged. Phase 3.1a Recipe ingredient storage is merged (PR #43); next up is **3.2a Basic JSON-LD ingredient extraction**, followed by 3.3 Match UI wiring. Tracked hardening follow-ups: #44 (3.5a full current-v4 restore validation), #45 (3.1b v3-readable export/rollback), and #46 (3.3a metadata-only reads).
+Phase 2.6 (PR #34), 3.1a (PR #43), 3.2a (PR #47), and 3.3a/3.3b (PRs #50/#51) are merged to master. PR #42 remains salvage-only and will not be merged. Issue #46 (3.3a metadata-only reads) is complete. Manual end-to-end verification of the Match flow is still pending. Next up: #52 (negative-ID hydration follow-up), then 3.1b/3.5a (#44, #45) before any release and 3.4a before broad Match availability. Tracked follow-ups: #44, #45, #48, #49, #52.
