@@ -411,6 +411,34 @@ class MainViewModelTest {
     }
 
     @Test
+    fun matchIngredientsForRecipe_hydratesStoredIngredientsForMetadataRecipeWithNegativeId() = runTest {
+        val recipe = Recipe(
+            id = -7,
+            url = "u",
+            title = "Soep",
+            imageUrl = null,
+            sourceApp = "S",
+            hasIngredients = true
+        )
+        val stored = recipe.copy(ingredients = listOf("1 ui"))
+        val result = IngredientMatchResult.Manual(
+            rawIngredient = "1 ui",
+            normalized = null,
+            reason = ManualMatchReason.NO_CONFIDENT_MATCH
+        )
+        coEvery { mockRepository.getRecipeById(-7L) } returns stored
+        coEvery { mockMatcherRepository.matchIngredients(listOf("1 ui")) } returns listOf(result)
+
+        viewModel.matchIngredientsForRecipe(recipe)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { mockRepository.getRecipeById(-7L) }
+        coVerify(exactly = 1) { mockMatcherRepository.matchIngredients(listOf("1 ui")) }
+        assertEquals(listOf(result), viewModel.state.value.ingredientMatches)
+        assertNull(viewModel.state.value.ingredientMatchError)
+    }
+
+    @Test
     fun matchIngredientsForRecipe_rejectsStaleMetadataWhenStoredRecipeChanged() = runTest {
         val recipe = Recipe(
             id = 7,

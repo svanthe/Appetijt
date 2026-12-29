@@ -466,6 +466,41 @@ class MealPlanRepositoryImplTest {
     }
 
     @Test
+    fun `addRecipeToDate hydrates ingredients from stored row for metadata-only recipe with negative id`() = runBlocking {
+        val recipe = Recipe(
+            id = -5L,
+            url = "https://example.com/pasta",
+            title = "Pasta",
+            imageUrl = null,
+            sourceApp = "S",
+            hasIngredients = true
+        )
+        val date = LocalDate.now()
+        coEvery { recipeDao.getRecipeById(-5L) } returns RecipeEntity(
+            id = -5L,
+            url = "https://example.com/pasta",
+            title = "Pasta",
+            imageUrl = null,
+            sourceApp = "S",
+            ingredients = listOf("500 g bloem", "2 eieren")
+        )
+        coEvery { recipeDao.insertRecipe(any()) } returns 10L
+        coEvery { mealEntryDao.insertMealEntry(any()) } returns Unit
+
+        val result = repository.addRecipeToDate(recipe, date)
+
+        assertTrue(result is WorkResult.Success)
+        coVerify {
+            recipeDao.insertRecipe(
+                match {
+                    it.ingredients == listOf("500 g bloem", "2 eieren") &&
+                        it.url == "https://example.com/pasta"
+                }
+            )
+        }
+    }
+
+    @Test
     fun `addRecipeToDate rejects stale metadata when stored row changed`() = runBlocking {
         val recipe = Recipe(
             id = 5L,
