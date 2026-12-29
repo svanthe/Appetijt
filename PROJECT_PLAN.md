@@ -167,6 +167,8 @@ PR #42 (`feature/phase3-matcher-ui`) grew beyond "match UI wiring" and accumulat
 | 3.6 | Deferred share queue | Optional / not planned |
 | 4 | Grocery List Bridge (Playwright) | Not Started |
 
+Deferred to Phase 4 backlog: **#56** — align `hasIngredients` metadata with converter empty-list handling so whitespace-only imported ingredients skip hydration reads (low-value performance cleanup, not a release gate).
+
 ---
 
 ## 📁 KEY FILES
