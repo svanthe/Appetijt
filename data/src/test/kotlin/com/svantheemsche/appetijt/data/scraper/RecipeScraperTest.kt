@@ -1,5 +1,6 @@
 package com.svantheemsche.appetijt.data.scraper
 
+import com.svantheemsche.appetijt.data.local.converter.RecipeIngredientConverters
 import com.svantheemsche.appetijt.domain.model.ErrorCodes
 import com.svantheemsche.appetijt.domain.model.WorkResult
 import kotlinx.coroutines.runBlocking
@@ -118,6 +119,295 @@ class RecipeScraperTest {
         val doc = Jsoup.parse("<html><title>Page Not Found</title></html>")
         val result = scraper.parseDocument("https://mijnxtra.be/recept", doc)
         assertEquals("Xtra Recept", result.title)
+    }
+
+    @Test
+    fun `parseDocument extracts recipe ingredients from JSON-LD graph`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@context": "https://schema.org",
+                  "@graph": [
+                    {"@type": "WebPage", "name": "Pasta"},
+                    {
+                      "@type": "Recipe",
+                      "name": "Pasta",
+                      "url": "https://example.com/recipe-1",
+                      "recipeIngredient": [
+                        "500 g <b>spaghetti</b>",
+                        "  2   eieren ",
+                        "1 blik tomaten (400 g)",
+                        "1 blik tomaten (400 g)",
+                        "   "
+                      ]
+                    }
+                  ]
+                }
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(testUrl, Jsoup.parse(html))
+
+        assertEquals(
+            listOf(
+                "500 g spaghetti",
+                "2 eieren",
+                "1 blik tomaten (400 g)",
+                "1 blik tomaten (400 g)"
+            ),
+            result.ingredients
+        )
+    }
+
+    @Test
+    fun `parseDocument matches requested recipe url with simple relative resolution`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "/other/recipe-1",
+                    "recipeIngredient": ["1 krop sla"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "/recipe-1",
+                    "recipeIngredient": ["200 g pasta", "2 eieren"]
+                  }
+                ]
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(testUrl, Jsoup.parse(html))
+
+        assertEquals(listOf("200 g pasta", "2 eieren"), result.ingredients)
+
+        val idHtml = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": ["Recipe", "NewsArticle"],
+                  "@id": "https://example.com/recipe-1#recipe",
+                  "recipeIngredient": ["1 teen knoflook"]
+                }
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val idResult = scraper.parseDocument(testUrl, Jsoup.parse(idHtml))
+
+        assertEquals(listOf("1 teen knoflook"), idResult.ingredients)
+    }
+
+    @Test
+    fun `parseDocument requires a requested-url match for ingredients`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "recipeIngredient": ["1 krop sla"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/other-recipe",
+                    "recipeIngredient": ["200 g pasta"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/recipe-1?utm_source=share",
+                    "recipeIngredient": ["2 eieren"]
+                  }
+                ]
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(testUrl, Jsoup.parse(html))
+
+        assertTrue(result.ingredients.isEmpty())
+    }
+
+    @Test
+    fun `parseDocument prefers a matching recipe that has ingredients`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/recipe-1"
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/recipe-1",
+                    "recipeIngredient": ["2 eieren"]
+                  }
+                ]
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(testUrl, Jsoup.parse(html))
+
+        assertEquals(listOf("2 eieren"), result.ingredients)
+    }
+
+    @Test
+    fun `parseDocument supports legacy ingredients and ignores structured entries`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": "https://example.com/recipe-1",
+                  "recipeIngredient": null,
+                  "ingredients": [
+                    " 200 g   bloem ",
+                    {"text": "2 eieren"},
+                    "1 zakje gist"
+                  ]
+                }
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(testUrl, Jsoup.parse(html))
+
+        assertEquals(listOf("200 g bloem", "1 zakje gist"), result.ingredients)
+    }
+
+    @Test
+    fun `parseDocument accepts a single recipeIngredient string`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": "https://example.com/recipe-1",
+                  "recipeIngredient": " 1  eetlepel olie "
+                }
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(testUrl, Jsoup.parse(html))
+
+        assertEquals(listOf("1 eetlepel olie"), result.ingredients)
+    }
+
+    @Test
+    fun `parseDocument skips malformed and oversized JSON-LD scripts`() {
+        val oversized = """
+            {
+              "@type": "Recipe",
+              "url": "https://example.com/recipe-1",
+              "recipeIngredient": ["oversized"],
+              "description": "${"a".repeat(512 * 1024)}"
+            }
+        """.trimIndent()
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">$oversized</script>
+              <script type="application/ld+json">{not valid json</script>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": "https://example.com/recipe-1",
+                  "recipeIngredient": ["200 g pasta"]
+                }
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(testUrl, Jsoup.parse(html))
+
+        assertEquals(listOf("200 g pasta"), result.ingredients)
+    }
+
+    @Test
+    fun `parseDocument stops at recipe depth script and ingredient bounds`() {
+        val longLine = "a".repeat(RecipeIngredientConverters.MAX_INGREDIENT_LINE_LENGTH * 2)
+        val ingredients = (0 until RecipeIngredientConverters.MAX_INGREDIENTS + 10)
+            .joinToString(",") { index ->
+                if (index == 0) "\"$longLine\"" else "\"ingredient $index\""
+            }
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": "https://example.com/recipe-1",
+                  "recipeIngredient": [$ingredients]
+                }
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(testUrl, Jsoup.parse(html))
+
+        assertEquals(RecipeIngredientConverters.MAX_INGREDIENTS, result.ingredients.size)
+        assertEquals(
+            RecipeIngredientConverters.MAX_INGREDIENT_LINE_LENGTH,
+            result.ingredients.first().length
+        )
+        assertEquals("ingredient 1", result.ingredients[1])
+
+        val deeplyNested = buildString {
+            repeat(14) { append("{\"child\":") }
+            append(
+                """
+                {"@type":"Recipe","url":"https://example.com/recipe-1","recipeIngredient":["too deep"]}
+                """.trimIndent()
+            )
+            repeat(14) { append("}") }
+        }
+        val deepHtml = """
+            <html><head><script type="application/ld+json">$deeplyNested</script></head></html>
+        """.trimIndent()
+        assertTrue(scraper.parseDocument(testUrl, Jsoup.parse(deepHtml)).ingredients.isEmpty())
+
+        val scripts = (0 until 20).joinToString("") {
+            """<script type="application/ld+json">{"@type":"WebPage"}</script>"""
+        } + """
+            <script type="application/ld+json">
+              {"@type":"Recipe","url":"https://example.com/recipe-1","recipeIngredient":["too many scripts"]}
+            </script>
+        """
+        val scriptLimitHtml = "<html><head>$scripts</head></html>"
+        assertTrue(scraper.parseDocument(testUrl, Jsoup.parse(scriptLimitHtml)).ingredients.isEmpty())
     }
 
     @Test
