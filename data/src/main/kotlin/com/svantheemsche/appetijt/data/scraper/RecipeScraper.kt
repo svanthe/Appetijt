@@ -18,7 +18,12 @@
 
 package com.svantheemsche.appetijt.data.scraper
 
+import com.google.gson.JsonArray
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import com.svantheemsche.appetijt.data.BuildConfig
+import com.svantheemsche.appetijt.data.local.converter.RecipeIngredientConverters
 import com.svantheemsche.appetijt.data.security.SourceExtractor
 import com.svantheemsche.appetijt.data.utils.HtmlSanitizer
 import com.svantheemsche.appetijt.domain.model.ErrorCodes
@@ -39,6 +44,7 @@ import okhttp3.logging.HttpLoggingInterceptor
 import org.jsoup.Jsoup
 import timber.log.Timber
 import java.io.IOException
+import java.net.URI
 import java.net.URL
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
@@ -223,7 +229,180 @@ class RecipeScraper(
             url = url,
             title = HtmlSanitizer.sanitize(title),
             imageUrl = imageUrl,
-            sourceApp = sourceApp
+            sourceApp = sourceApp,
+            ingredients = extractIngredients(doc, url)
         )
+    }
+
+    private fun extractIngredients(doc: org.jsoup.nodes.Document, pageUrl: String): List<String> {
+        val recipes = mutableListOf<JsonObject>()
+        val scripts = doc.select("script[type=application/ld+json]")
+        for (script in scripts.take(MAX_JSON_LD_SCRIPTS)) {
+            if (recipes.size >= MAX_JSON_LD_RECIPES) break
+            val rawJson = script.data()
+            if (rawJson.isBlank() || rawJson.length > MAX_JSON_LD_CHARS) continue
+            val parsed = try {
+                JsonParser.parseString(rawJson)
+            } catch (e: Exception) {
+                Timber.d(e, "Ignoring invalid recipe JSON-LD")
+                continue
+            }
+            collectRecipeObjects(parsed, 0, recipes)
+        }
+        val recipe = selectRecipe(recipes, pageUrl) ?: return emptyList()
+        return ingredientLines(recipe)
+    }
+
+    private fun ingredientLines(recipe: JsonObject): List<String> {
+        val lines = mutableListOf<String>()
+        ingredientElement(recipe)?.let { value ->
+            collectIngredientStrings(value, lines)
+        }
+        return lines
+    }
+
+    private fun ingredientElement(recipe: JsonObject): JsonElement? =
+        recipe.get("recipeIngredient")?.takeUnless { it.isJsonNull }
+            ?: recipe.get("ingredients")?.takeUnless { it.isJsonNull }
+
+    private fun collectRecipeObjects(
+        element: JsonElement?,
+        depth: Int,
+        out: MutableList<JsonObject>
+    ) {
+        if (element == null || depth > MAX_JSON_LD_DEPTH || out.size >= MAX_JSON_LD_RECIPES) return
+        when (element) {
+            is JsonArray -> {
+                for (child in element) collectRecipeObjects(child, depth + 1, out)
+            }
+            is JsonObject -> {
+                if (isRecipeObject(element)) {
+                    out += element
+                } else {
+                    for ((_, value) in element.entrySet()) {
+                        collectRecipeObjects(value, depth + 1, out)
+                    }
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    private fun selectRecipe(recipes: List<JsonObject>, pageUrl: String): JsonObject? {
+        if (recipes.isEmpty()) return null
+        val target = try {
+            URI(pageUrl.trim())
+        } catch (e: Exception) {
+            return null
+        }
+        val matching = recipes.filter { recipe ->
+            recipeUrls(recipe).any { candidateUrl ->
+                val candidate = resolveUrl(candidateUrl, target) ?: return@any false
+                sameUrl(candidate, target)
+            }
+        }
+        return matching.firstOrNull { ingredientLines(it).isNotEmpty() } ?: matching.firstOrNull()
+    }
+
+    private fun recipeUrls(recipe: JsonObject): List<String> {
+        val urls = mutableListOf<String>()
+        for (key in listOf("url", "@id")) {
+            val value = recipe.get(key) ?: continue
+            if (value.isJsonPrimitive && value.asJsonPrimitive.isString) {
+                urls += value.asString
+            } else if (value.isJsonArray) {
+                for (entry in value.asJsonArray) {
+                    if (entry.isJsonPrimitive && entry.asJsonPrimitive.isString) {
+                        urls += entry.asString
+                    }
+                }
+            }
+        }
+        return urls
+    }
+
+    private fun resolveUrl(rawUrl: String, baseUrl: URI): URI? =
+        try {
+            val trimmed = rawUrl.trim()
+            if (trimmed.isEmpty()) null else baseUrl.resolve(trimmed)
+        } catch (e: Exception) {
+            null
+        }
+
+    private fun sameUrl(candidate: URI, target: URI): Boolean {
+        val candidateHost = candidate.host ?: return false
+        val targetHost = target.host ?: return false
+        return candidate.scheme.equals(target.scheme, ignoreCase = true) &&
+            candidateHost.equals(targetHost, ignoreCase = true) &&
+            normalizedPort(candidate) == normalizedPort(target) &&
+            candidate.rawPath == target.rawPath &&
+            candidate.rawQuery == target.rawQuery
+    }
+
+    private fun normalizedPort(uri: URI): Int {
+        if (uri.port != -1) return uri.port
+        return when (uri.scheme?.lowercase()) {
+            "http" -> 80
+            "https" -> 443
+            else -> -1
+        }
+    }
+
+    private fun isRecipeObject(obj: JsonObject): Boolean {
+        val type = obj.get("@type")
+        if (type == null) {
+            return obj.has("recipeIngredient") || obj.has("ingredients")
+        }
+        return when {
+            type.isJsonPrimitive && type.asJsonPrimitive.isString -> isRecipeType(type.asString)
+            type.isJsonArray -> type.asJsonArray.any { entry ->
+                entry.isJsonPrimitive && entry.asJsonPrimitive.isString &&
+                    isRecipeType(entry.asString)
+            }
+            else -> false
+        }
+    }
+
+    private fun isRecipeType(value: String): Boolean =
+        value.equals("Recipe", ignoreCase = true) ||
+            value.endsWith("/Recipe", ignoreCase = true) ||
+            value.endsWith("#Recipe", ignoreCase = true)
+
+    private fun collectIngredientStrings(element: JsonElement, out: MutableList<String>) {
+        if (out.size >= RecipeIngredientConverters.MAX_INGREDIENTS) return
+        when {
+            element.isJsonArray -> {
+                for (entry in element.asJsonArray) {
+                    if (out.size >= RecipeIngredientConverters.MAX_INGREDIENTS) break
+                    if (entry.isJsonPrimitive && entry.asJsonPrimitive.isString) {
+                        addIngredient(entry.asString, out)
+                    }
+                }
+            }
+            element.isJsonPrimitive && element.asJsonPrimitive.isString -> {
+                addIngredient(element.asString, out)
+            }
+        }
+    }
+
+    private fun addIngredient(rawLine: String, out: MutableList<String>) {
+        if (out.size >= RecipeIngredientConverters.MAX_INGREDIENTS) return
+        val maxLength = RecipeIngredientConverters.MAX_INGREDIENT_LINE_LENGTH
+        val boundedRaw = rawLine.take(maxLength * 4)
+        var sanitized = HtmlSanitizer.sanitize(boundedRaw)
+        if (sanitized.length > maxLength) {
+            sanitized = sanitized.take(maxLength)
+            if (sanitized.isNotEmpty() && sanitized.last().isHighSurrogate()) {
+                sanitized = sanitized.dropLast(1)
+            }
+        }
+        if (sanitized.isNotBlank()) out += sanitized
+    }
+
+    private companion object {
+        const val MAX_JSON_LD_SCRIPTS = 20
+        const val MAX_JSON_LD_CHARS = 512 * 1024
+        const val MAX_JSON_LD_DEPTH = 12
+        const val MAX_JSON_LD_RECIPES = 10
     }
 }
