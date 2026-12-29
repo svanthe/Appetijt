@@ -1465,6 +1465,18 @@ class DatabaseExporterTest {
         )
     }
 
+    @Test
+    @Config(sdk = [29, 33])
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `importFromUri rejects current v4 database whose purchase_log foreign key has wrong on update action`() = runTest {
+        assertV4RestoreRejectedAndLiveDatabaseKept(
+            fixtureName = "v4_purchase_fk_on_update.db",
+            schema = V4Schema(
+                purchaseLogTableSql = "CREATE TABLE purchase_log (transactionId INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, groceryIdFk TEXT NOT NULL, quantityPurchased REAL NOT NULL, effectivePricePerUom REAL NOT NULL, FOREIGN KEY(groceryIdFk) REFERENCES grocery_items(skuId) ON UPDATE CASCADE ON DELETE CASCADE)"
+            )
+        )
+    }
+
     private suspend fun assertV4RestoreRejectedAndLiveDatabaseKept(
         fixtureName: String,
         schema: V4Schema = V4Schema()

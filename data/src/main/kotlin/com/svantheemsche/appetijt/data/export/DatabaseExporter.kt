@@ -512,7 +512,12 @@ class DatabaseExporter(
             ),
             strict = true
         )
-        validateGrocerySchema(db, includeRawCategoryPath = true, checkDefaults = true)
+        validateGrocerySchema(
+            db,
+            includeRawCategoryPath = true,
+            checkDefaults = true,
+            strictForeignKeys = true
+        )
         validateRecipeIngredientBounds(db)
     }
 
@@ -525,7 +530,8 @@ class DatabaseExporter(
     private fun validateGrocerySchema(
         db: SQLiteDatabase,
         includeRawCategoryPath: Boolean,
-        checkDefaults: Boolean = false
+        checkDefaults: Boolean = false,
+        strictForeignKeys: Boolean = false
     ) {
         val groceryColumns = buildList {
             add(ColumnSpec("skuId", "TEXT", notNull = true, primaryKey = true))
@@ -565,7 +571,8 @@ class DatabaseExporter(
                     parentTable = "grocery_items",
                     fromColumn = "groceryIdFk",
                     toColumn = "skuId",
-                    onDelete = "CASCADE"
+                    onDelete = "CASCADE",
+                    onUpdate = if (strictForeignKeys) "NO ACTION" else null
                 )
             )
         )
