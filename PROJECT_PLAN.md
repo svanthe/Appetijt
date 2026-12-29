@@ -1,4 +1,4 @@
-# Appetijt — Project Plan (Revised 2026-12-26)
+# Appetijt — Project Plan (Revised 2026-12-29)
 
 ## Current State Summary
 
@@ -16,14 +16,18 @@
 - **Phase 3.1a: Recipe ingredient storage** — Merged via PR #43 (`feature/phase3.1a-recipe-ingredients`); Room v4 schema, ingredient converter/bounds, and `MIGRATION_3_4`
 - **Phase 3.2a: JSON-LD ingredient extraction** — Merged via PR #47 (`feature/phase3.2a-jsonld-ingredients`); extract ingredient lines from URL-matched JSON-LD `Recipe` nodes
 - **Phase 3.3a: Metadata-only reads + hydration** — Merged via PR #50 (`feature/phase3.3a-metadata-reads`); metadata-only library/day reads, bounded hydration, on-demand `getRecipeById`, stale-selection guards, and Match state/hydration in `MainViewModel`
+- **Phase 3.3a follow-up: negative-ID hydration** — Merged via PR #54 (`fix/issue-52-negative-id-hydration`); metadata-only recipes hydrate stored ingredients for date addition and matching regardless of ID sign, and unset `id == 0` rows fail via the stale-selection guard instead of silently dropping ingredients
 - **Phase 3.3b: Match UI wiring** — Merged via PR #51 (`feature/phase3.3b-match-ui`); Match action and ingredient count on `RecipeCard`, `IngredientMatchDialog`, `WeekMenuScreen` dialog hosting, and Compose coverage
+- **Phase 3.5a / 3.1b: Current-v4 restore validation** — Merged via PR #55 (`feature/phase3.5a-v4-restore-validation`); `DatabaseExporter.importFromUri` validates all current-v4 table columns/defaults, FKs (including `ON UPDATE`), strict indexes/PK autoindexes, and ingredient bounds before replacing the live database; regression tests assert rejection leaves the live DB readable. Follow-up review fixes landed in `24f6771` and `0e337ea`.
+- **Rollback compatibility decision (#45)** — Closed as documented constraint via PR #58: backups are forward-only, restore of legacy v1/v2/v3 backups remains supported, and users should export before upgrading to enable rollback.
+- **Phase 3.3c tracking (#59) and #56 deferral** — Merged via PRs #57/#60: #56 moved to Phase 4 backlog; #59 (top-bar declutter / remove redundant hamburger) linked under optional 3.3c.
 
 ### ✅ Phase 1.2: Import/Restore — **COMPLETED**
 **Implemented** — `DatabaseExporter.importFromUri(uri)`:
 - Validates database integrity (PRAGMA integrity_check)
 - Validates Appetijt schema (recipes, meal_plan tables)
-- Validates Room compatibility (current schema v3, plus legacy v1/v2 backups via `V1_IDENTITY_HASH`/`V2_IDENTITY_HASH` + migrations)
-- Validates complete column structure (recipes, meal_plan tables)
+- Validates Room compatibility (current schema v4, plus legacy v1/v2/v3 backups via `V1_IDENTITY_HASH`/`V2_IDENTITY_HASH`/`V3_IDENTITY_HASH` + migrations)
+- Validates complete current-v4 column/default/FK/index structure and ingredient bounds (legacy backups keep permissive column checks and migrate on open)
 - All validation happens BEFORE closing original database
 - Atomic file replacement with proper recovery on failure
 - Temp file cleanup in finally block
@@ -136,21 +140,22 @@ PR #42 (`feature/phase3-matcher-ui`) grew beyond "match UI wiring" and accumulat
 
 | Phase | Scope | Suggested split | Is a further split worthwhile? |
 |-------|-------|-----------------|---------------------------------|
-| **3.1 Recipe ingredient storage** | Add `Recipe.ingredients` in Room v4, converter/bounds, `MIGRATION_3_4`, DAO/repository mapping | **3.1a** schema/entity/converter/migration + tests (done, PR #43); **3.1b** full v4 restore validation (#44, PR #55) + rollback compatibility decision (#45 closed as documented constraint: forward-only restore, export before upgrade) | **3.1a: one PR** (small, cohesive). **3.1b: separate PR** because restore validation caused most review churn; v3-readable export rejected as not worth the complexity for a local-only app. |
+| **3.1 Recipe ingredient storage** | Add `Recipe.ingredients` in Room v4, converter/bounds, `MIGRATION_3_4`, DAO/repository mapping | **3.1a** schema/entity/converter/migration + tests (done, PR #43); **3.1b** full v4 restore validation (#44, done PR #55) + rollback compatibility decision (#45 closed as documented constraint: forward-only restore, export before upgrade) | **3.1a: one PR** (small, cohesive). **3.1b: separate PR** because restore validation caused most review churn; v3-readable export rejected as not worth the complexity for a local-only app. |
 | **3.2 Scraper ingredient extraction** | Extract recipe ingredient lines from JSON-LD and persist them through the existing scrape/save flow | **3.2a** JSON-LD object collection + ingredient extraction + simple requested-URL match + basic script/size/depth/ingredient bounds (done, PR #47); **3.2b** multi-recipe URL selection hardening (final URL, canonical, relative/base, query tracking, duplicate nodes, precedence; #48, #49); **3.2c** URL normalization/timeout/truncation-marker hardening (Unicode, percent escapes, IDN, ports, dot segments, call timeout, reference budgets) | **Yes for 3.2b/3.2c.** 3.2a shipped with basic matching; URL edge cases are independent follow-ups. 3.2c can be deferred. |
-| **3.3 Matcher UI wiring** | Wire existing Phase 2.6 matcher into week menu: Match button, dialog, ViewModel state, ingredient counts | **3.3a** metadata-only library/day reads (#46) + bounded hydration + on-demand `getRecipeById`, stale-selection guards, and Match state/hydration in `MainViewModel` (done, PR #50); **3.3b** Match action + `IngredientMatchDialog` + `WeekMenuScreen` host + card count/error UX + tests (done, PR #51); **3.3c** optional remaining UX polish (#59 week-menu top-bar declutter / remove redundant hamburger menu) | **3.3a/3.3b landed as two focused PRs**; follow-up #52 covers negative-ID metadata hydration. 3.3c is optional polish after manual verification. |
+| **3.3 Matcher UI wiring** | Wire existing Phase 2.6 matcher into week menu: Match button, dialog, ViewModel state, ingredient counts | **3.3a** metadata-only library/day reads (#46) + bounded hydration + on-demand `getRecipeById`, stale-selection guards, and Match state/hydration in `MainViewModel` (done, PR #50); **3.3a follow-up #52** negative-ID metadata hydration (done, PR #54); **3.3b** Match action + `IngredientMatchDialog` + `WeekMenuScreen` host + card count/error UX + tests (done, PR #51); **3.3c** optional remaining UX polish (#59 week-menu top-bar declutter / remove redundant hamburger menu) | **3.3a/3.3b landed as focused PRs** (plus #52 follow-up PR #54). 3.3c is optional polish after manual verification. |
 | **3.4 Catalog matching hardening** | Make production Match safe against large/legacy catalogs | **3.4a** bounded catalog reads + ingestion/import cardinality limits + Unicode/trimmed TAN fallback; **3.4b** matcher quality (negation alternatives, category overrides, truncation safeguards, descriptor handling) | **Yes: 3.4a is security/availability** and remains required before making Match broadly available; **3.4b is quality** and can be a follow-up. |
-| **3.5 Backup/restore hardening** | Strengthen current-version restore validation without changing product scope | **3.5a** current-v4 schema/default/column validation (#44); **3.5b** import normalization + legacy preflight ordering + NUL/bounds checks | **Yes if findings are unrelated.** Prefer 3.5a with 3.1b; move remaining restore hardening to a dedicated phase after Phase 3 UI is merged. |
+| **3.5 Backup/restore hardening** | Strengthen current-version restore validation without changing product scope | **3.5a** current-v4 schema/default/column/FK/index validation (#44, done PR #55); **3.5b** import normalization + legacy preflight ordering + NUL/bounds checks | **Yes if findings are unrelated.** 3.5a landed with 3.1b; remaining legacy restore hardening stays in 3.5b after Phase 3 UI is merged. |
 | **3.6 Deferred share queue (optional, not in Phase 3)** | Persist share intents during restore, atomic completion, restore handoff | Split only if required: queue storage, request-ID completion table, restore reconciliation | **Recommend dropping entirely for now.** If later required, treat as its own multi-PR epic; do not mix with matcher UI. |
 | **4 Grocery List Bridge** | Playwright bridge | Unchanged | Later. |
 
-### Remaining order after 3.1a, 3.2a, 3.3a, and 3.3b merged
-1. **3.3a follow-up** (#52): Hydrate metadata-only recipes with negative IDs.
-2. **3.5a** Current-v4 restore validation (#44) before any release. #45 is closed as a documented rollback constraint: restore is forward-only, so export before upgrading if rollback may be needed.
-3. **3.4a** Bounded catalog/TAN reads before making Match broadly available.
-4. **3.2b/3.2c, 3.4b, 3.5b** Hardening/quality follow-ups (#48, #49, etc.).
-5. **3.3c** Optional UI polish after manual end-to-end verification: top-bar declutter and redundant hamburger menu removal (#59).
-6. **3.6** Deferred queue only if a real requirement emerges.
+### Remaining order after 3.1a, 3.2a, 3.3a/3.3b, #52, and #44 merged
+1. **3.4a** Bounded catalog/TAN reads before making Match broadly available.
+2. **3.2b/3.2c, 3.4b, 3.5b** Hardening/quality follow-ups (#48, #49, #33, #35–#41, etc.).
+3. **3.3c** Optional UI polish after manual end-to-end verification: top-bar declutter and redundant hamburger menu removal (#59).
+4. **3.6** Deferred queue only if a real requirement emerges.
+5. **4** Grocery List Bridge (Playwright); deferred metadata cleanup #56 lives in the Phase 4 backlog.
+
+Previously completed: #52 (PR #54), #44 (PR #55), #45 closed as documented rollback constraint (PR #58), #56 deferred to Phase 4 (PR #57), #59 linked under 3.3c (PR #60).
 
 ---
 
@@ -159,11 +164,11 @@ PR #42 (`feature/phase3-matcher-ui`) grew beyond "match UI wiring" and accumulat
 | Phase | Task | Status |
 |-------|------|--------|
 | 2.6 | Recipe→Grocery Matcher | ✅ Done (PR #34; Match UI wired via #50/#51; manual verification pending) |
-| 3.1 | Recipe ingredient storage + backup compatibility | 3.1a done (PR #43); 3.1b: #44 in review (PR #55); #45 closed as documented rollback constraint (forward-only restore) |
+| 3.1 | Recipe ingredient storage + backup compatibility | 3.1a done (PR #43); 3.1b done (#44, PR #55); #45 closed as documented rollback constraint (PR #58, forward-only restore) |
 | 3.2 | Scraper ingredient extraction | 3.2a done (PR #47); 3.2b (#48, #49) and 3.2c planned |
-| 3.3 | Matcher UI wiring | 3.3a done (PR #50); 3.3b done (PR #51); #52 follow-up; optional 3.3c polish (#59); manual verification pending |
+| 3.3 | Matcher UI wiring | 3.3a done (PR #50); 3.3b done (PR #51); #52 done (PR #54); optional 3.3c polish (#59); manual verification pending |
 | 3.4 | Catalog/matcher hardening | Planned (3.4a before broad Match availability) |
-| 3.5 | Backup/restore hardening | Planned |
+| 3.5 | Backup/restore hardening | 3.5a done (#44, PR #55); 3.5b planned |
 | 3.6 | Deferred share queue | Optional / not planned |
 | 4 | Grocery List Bridge (Playwright) | Not Started |
 
@@ -207,4 +212,4 @@ cd "/Volumes/Data 1/app-designs/mealplanner"
 ./gradlew test assembleDebug
 ```
 
-Phase 2.6 (PR #34), 3.1a (PR #43), 3.2a (PR #47), and 3.3a/3.3b (PRs #50/#51) are merged to master. PR #42 remains salvage-only and will not be merged. Issue #46 (3.3a metadata-only reads) is complete. Manual end-to-end verification of the Match flow is still pending. Next up: #52 (negative-ID hydration follow-up, PR #54) and #44 (current-v4 restore validation, PR #55) before any release, then 3.4a before broad Match availability. #45 is closed as a documented rollback constraint (forward-only restore; export before upgrading). Tracked follow-ups: #44, #48, #49, #52, #56 (deferred to Phase 4).
+Phase 2.6 (PR #34), 3.1a (PR #43), 3.2a (PR #47), 3.3a/3.3b (PRs #50/#51), #46, #52 (PR #54), #44 (PR #55), #45 docs (PR #58), #56 deferral (PR #57), and #59 tracking (PR #60) are merged/closed on master. PR #42 remains salvage-only and will not be merged. Manual end-to-end verification of the Match flow is still pending. Next up: **3.4a** bounded catalog/TAN reads before broad Match availability, then #48/#49 (3.2b), 3.2c/3.4b/3.5b hardening, and optional 3.3c polish (#59). Tracked follow-ups: #48, #49, #33, #35–#41, #59, #56 (deferred to Phase 4).
