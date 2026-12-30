@@ -10,12 +10,14 @@ import okhttp3.mockwebserver.MockWebServer
 import org.jsoup.Jsoup
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 class RecipeScraperTest {
@@ -1398,7 +1400,335 @@ class RecipeScraperTest {
         assertTrue(result is WorkResult.Failure)
         assertEquals(ErrorCodes.INVALID_URL, (result as WorkResult.Failure).code)
     }
-    
+
+    @Test
+    fun `scrape rejects malformed or non-http urls as invalid`() = runBlocking {
+        listOf(
+            "httpx://example.com/recipe",
+            "http://",
+            "https://",
+            "https://exa mple.com/recipe",
+            "https://example.com:99999/recipe"
+        ).forEach { badUrl ->
+            val result = scraper.scrape(badUrl)
+            assertTrue("Expected failure for $badUrl", result is WorkResult.Failure)
+            assertEquals(
+                "Wrong error code for $badUrl",
+                ErrorCodes.INVALID_URL,
+                (result as WorkResult.Failure).code
+            )
+        }
+    }
+
+    @Test
+    fun `scrape trims unicode whitespace before building the request`() = runBlocking {
+        val html = "<html><head><meta property=\"og:title\" content=\"Pasta\"></head><body></body></html>"
+        mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody(html))
+
+        val url = "\u2003${mockWebServer.url("/trimmed")}"
+        val result = scraper.scrape(url)
+
+        assertTrue(result is WorkResult.Success)
+        assertEquals("Pasta", (result as WorkResult.Success).data.title)
+    }
+
+    @Test
+    fun `isScrapableUrl accepts unicode IDN hosts`() {
+        assertTrue(RecipeScraper.isScrapableUrl("https://münchen.example/recipe-1"))
+        assertTrue(RecipeScraper.isScrapableUrl("https://xn--mnchen-3ya.example/recipe-1"))
+        assertFalse(RecipeScraper.isScrapableUrl("httpx://example.com/recipe"))
+        assertFalse(RecipeScraper.isScrapableUrl("https://"))
+    }
+
+    @Test
+    fun `scrape fails with timeout when response body stalls past call timeout`() = runBlocking {
+        val shortTimeoutScraper = RecipeScraper(
+            customConnectionSpecs = listOf(ConnectionSpec.MODERN_TLS, ConnectionSpec.CLEARTEXT),
+            callTimeoutMs = 250
+        )
+        mockWebServer.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("<html><head><title>Slow</title></head><body></body></html>")
+                .setBodyDelay(2, TimeUnit.SECONDS)
+        )
+
+        val result = shortTimeoutScraper.scrape(mockWebServer.url("/slow").toString())
+
+        assertTrue(result is WorkResult.Failure)
+        val failure = result as WorkResult.Failure
+        assertEquals(ErrorCodes.NETWORK_ERROR, failure.code)
+        assertTrue("Expected timeout message, got: ${failure.message}", failure.message.contains("too long"))
+    }
+
+    @Test
+    fun `parseDocument matches IDN and punycode hosts`() {
+        val punycodeHtml = recipeWithUrl("https://xn--mnchen-3ya.example/recipe-1")
+        assertEquals(
+            listOf("1 krop sla"),
+            scraper.parseDocument("https://münchen.example/recipe-1", Jsoup.parse(punycodeHtml)).ingredients
+        )
+
+        val unicodeHtml = recipeWithUrl("https://münchen.example/recipe-1")
+        assertEquals(
+            listOf("1 krop sla"),
+            scraper.parseDocument("https://xn--mnchen-3ya.example/recipe-1", Jsoup.parse(unicodeHtml)).ingredients
+        )
+    }
+
+    @Test
+    fun `parseDocument normalizes dot segments and percent-encoded dots in urls`() {
+        listOf(
+            "https://example.com/recipes/./../recipe-1",
+            "https://example.com/recipes/%2E%2E/recipe-1",
+            "https://example.com/./recipe-1"
+        ).forEach { candidateUrl ->
+            assertEquals(
+                "candidate $candidateUrl",
+                listOf("1 krop sla"),
+                scraper.parseDocument(testUrl, Jsoup.parse(recipeWithUrl(candidateUrl))).ingredients
+            )
+        }
+        assertEquals(
+            listOf("1 krop sla"),
+            scraper.parseDocument(
+                "https://example.com/recipes/../recipe-1",
+                Jsoup.parse(recipeWithUrl(testUrl))
+            ).ingredients
+        )
+    }
+
+    @Test
+    fun `parseDocument matches equivalent percent-encoded and unicode paths`() {
+        val unicodeDoc = "https://example.com/recette-été"
+        val encodedHtml = recipeWithUrl("https://example.com/recette-%C3%A9t%C3%A9")
+        assertEquals(
+            listOf("1 krop sla"),
+            scraper.parseDocument(unicodeDoc, Jsoup.parse(encodedHtml)).ingredients
+        )
+        assertEquals(
+            listOf("1 krop sla"),
+            scraper.parseDocument("https://example.com/recette-e\u0301te\u0301", Jsoup.parse(encodedHtml)).ingredients
+        )
+
+        val lowercaseHexDoc = "https://example.com/recette-%c3%a9t%c3%a9"
+        assertEquals(
+            listOf("1 krop sla"),
+            scraper.parseDocument(lowercaseHexDoc, Jsoup.parse(recipeWithUrl(unicodeDoc))).ingredients
+        )
+
+        val encodedTildeHtml = recipeWithUrl("https://example.com/%7euser/recipe-1")
+        assertEquals(
+            listOf("1 krop sla"),
+            scraper.parseDocument("https://example.com/~user/recipe-1", Jsoup.parse(encodedTildeHtml)).ingredients
+        )
+    }
+
+    @Test
+    fun `parseDocument preserves empty path segments before terminal dot segments`() {
+        val terminalDotHtml = recipeWithUrl("https://example.com/a//.")
+        assertTrue(scraper.parseDocument("https://example.com/a/", Jsoup.parse(terminalDotHtml)).ingredients.isEmpty())
+        assertEquals(
+            listOf("1 krop sla"),
+            scraper.parseDocument("https://example.com/a//", Jsoup.parse(terminalDotHtml)).ingredients
+        )
+
+        val terminalParentHtml = recipeWithUrl("https://example.com/a//b/..")
+        assertTrue(scraper.parseDocument("https://example.com/a/", Jsoup.parse(terminalParentHtml)).ingredients.isEmpty())
+        assertEquals(
+            listOf("1 krop sla"),
+            scraper.parseDocument("https://example.com/a//", Jsoup.parse(terminalParentHtml)).ingredients
+        )
+    }
+
+    @Test
+    fun `parseDocument keeps encoded slashes distinct from path separators`() {
+        val html = recipeWithUrl("https://example.com/a%2Fb")
+        assertTrue(scraper.parseDocument("https://example.com/a/b", Jsoup.parse(html)).ingredients.isEmpty())
+    }
+
+    @Test
+    fun `parseDocument matches default ports and keeps scheme significant`() {
+        val explicitPortHtml = recipeWithUrl("https://example.com:443/recipe-1")
+        assertEquals(
+            listOf("1 krop sla"),
+            scraper.parseDocument(testUrl, Jsoup.parse(explicitPortHtml)).ingredients
+        )
+
+        val uppercaseHtml = recipeWithUrl("HTTPS://EXAMPLE.COM/recipe-1")
+        assertEquals(
+            listOf("1 krop sla"),
+            scraper.parseDocument(testUrl, Jsoup.parse(uppercaseHtml)).ingredients
+        )
+
+        val otherPortHtml = recipeWithUrl("https://example.com:8443/recipe-1")
+        assertTrue(scraper.parseDocument(testUrl, Jsoup.parse(otherPortHtml)).ingredients.isEmpty())
+
+        val httpHtml = recipeWithUrl("http://example.com/recipe-1")
+        assertTrue(scraper.parseDocument(testUrl, Jsoup.parse(httpHtml)).ingredients.isEmpty())
+
+        val trailingSlashHtml = recipeWithUrl("https://example.com/recipe-1/")
+        assertTrue(scraper.parseDocument(testUrl, Jsoup.parse(trailingSlashHtml)).ingredients.isEmpty())
+    }
+
+    @Test
+    fun `parseDocument normalizes query encoding but keeps query order significant`() {
+        val encodedQueryHtml = recipeWithUrl("https://example.com/recipe-1?q=%c3%a9")
+        assertEquals(
+            listOf("1 krop sla"),
+            scraper.parseDocument("https://example.com/recipe-1?q=é", Jsoup.parse(encodedQueryHtml)).ingredients
+        )
+
+        val reorderedHtml = recipeWithUrl("https://example.com/recipe-1?b=2&a=1")
+        assertTrue(
+            scraper.parseDocument("https://example.com/recipe-1?a=1&b=2", Jsoup.parse(reorderedHtml)).ingredients.isEmpty()
+        )
+    }
+
+    @Test
+    fun `parseDocument disables url-less fallback when reference depth budget truncates`() {
+        val deeplyNested = buildString {
+            repeat(RecipeScraper.MAX_JSON_LD_DEPTH + 2) { append("[") }
+            append("\"value\"")
+            repeat(RecipeScraper.MAX_JSON_LD_DEPTH + 2) { append("]") }
+        }
+        val html = """
+            <html>
+            <head>
+              <title>Recipe</title>
+              <script type="application/ld+json">
+                {"@type":"Recipe","@id":$deeplyNested,"recipeIngredient":["single recipe"]}
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        assertTrue(scraper.parseDocument(testUrl, Jsoup.parse(html)).ingredients.isEmpty())
+    }
+
+    @Test
+    fun `parseDocument still matches later explicit recipe after over-depth reference on earlier recipe`() {
+        val deeplyNestedUrl = buildString {
+            repeat(RecipeScraper.MAX_JSON_LD_DEPTH + 2) { append("[") }
+            append("\"https://example.com/other-recipe\"")
+            repeat(RecipeScraper.MAX_JSON_LD_DEPTH + 2) { append("]") }
+        }
+        val html = """
+            <html>
+            <head>
+              <title>Recipe</title>
+              <script type="application/ld+json">
+                [
+                  {"@type":"Recipe","url":$deeplyNestedUrl,"recipeIngredient":["wrong recipe"]},
+                  {"@type":"Recipe","url":"$testUrl","recipeIngredient":["right recipe"]}
+                ]
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        assertEquals(
+            listOf("right recipe"),
+            scraper.parseDocument(testUrl, Jsoup.parse(html)).ingredients
+        )
+    }
+
+    @Test
+    fun `parseDocument stops collecting references after the reference string budget is exhausted`() {
+        val nonMatching = (0 until RecipeScraper.MAX_REFERENCE_STRINGS)
+            .joinToString(",") { "\"https://example.com/other-$it\"" }
+        val html = """
+            <html>
+            <head>
+              <title>Recipe</title>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": [$nonMatching, "$testUrl"],
+                  "recipeIngredient": ["late recipe"]
+                }
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        assertTrue(scraper.parseDocument(testUrl, Jsoup.parse(html)).ingredients.isEmpty())
+    }
+
+    @Test
+    fun `parseDocument keeps partial explicit references when reference string budget is exceeded`() {
+        val extraReferences = (0 until RecipeScraper.MAX_REFERENCE_STRINGS + 5)
+            .joinToString(",") { "\"https://example.com/other-$it\"" }
+        val html = """
+            <html>
+            <head>
+              <title>Recipe</title>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": ["$testUrl", $extraReferences],
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        assertEquals(
+            listOf("1 krop sla"),
+            scraper.parseDocument(testUrl, Jsoup.parse(html)).ingredients
+        )
+    }
+
+    @Test
+    fun `parseDocument stops collecting references after the reference character budget is exhausted`() {
+        val oversizedUrl = "https://example.com/" + "a".repeat(RecipeScraper.MAX_REFERENCE_CHARS)
+        val html = """
+            <html>
+            <head>
+              <title>Recipe</title>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": ["$oversizedUrl", "$testUrl"],
+                  "recipeIngredient": ["late recipe"]
+                }
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        assertTrue(scraper.parseDocument(testUrl, Jsoup.parse(html)).ingredients.isEmpty())
+    }
+
+    @Test
+    fun `parseDocument disables url-less fallback when reference node budget is exhausted`() {
+        val blankReferences = (0 until RecipeScraper.MAX_REFERENCE_NODES)
+            .joinToString(",") { """{"@id":"_:blank-$it"}""" }
+        val html = """
+            <html>
+            <head>
+              <title>Recipe</title>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": [$blankReferences],
+                  "recipeIngredient": ["single recipe"]
+                }
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        assertTrue(scraper.parseDocument(testUrl, Jsoup.parse(html)).ingredients.isEmpty())
+    }
+
     // Existing parseDocument tests below...
 
     @Test
@@ -1501,4 +1831,16 @@ class RecipeScraperTest {
         // Host should be extracted and sanitized
         assertTrue(!result.sourceApp!!.contains("<script>"))
     }
+
+    private fun recipeWithUrl(recipeUrl: String): String = """
+        <html>
+        <head>
+          <title>Recipe</title>
+          <script type="application/ld+json">
+            {"@type":"Recipe","url":"$recipeUrl","recipeIngredient":["1 krop sla"]}
+          </script>
+        </head>
+        <body></body>
+        </html>
+    """.trimIndent()
 }
