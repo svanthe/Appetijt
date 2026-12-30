@@ -693,6 +693,57 @@ class RecipeScraperTest {
     }
 
     @Test
+    fun `parseDocument ignores opaque mainEntityOfPage object id and matches url-like recipe id`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "@id": "#recipe",
+                  "mainEntityOfPage": {"@id": "f81d4fae-7dec-11d0-a765-00a0c91e6bf6"},
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+        assertEquals(
+            listOf("1 krop sla"),
+            scraper.parseDocument(testUrl, Jsoup.parse(html)).ingredients
+        )
+    }
+
+    @Test
+    fun `parseDocument keeps url-less fallback when mainEntityOfPage object id is opaque`() {
+        listOf(
+            """"@id": "f81d4fae-7dec-11d0-a765-00a0c91e6bf6",""",
+            """"@id": "recipe-slug","""
+        ).forEach { idField ->
+            val html = """
+                <html>
+                <head>
+                  <script type="application/ld+json">
+                    {
+                      "@type": "Recipe",
+                      $idField
+                      "mainEntityOfPage": {"@id": "recipe-slug"},
+                      "recipeIngredient": ["1 krop sla"]
+                    }
+                  </script>
+                </head>
+                <body></body>
+                </html>
+            """.trimIndent()
+            assertEquals(
+                listOf("1 krop sla"),
+                scraper.parseDocument(testUrl, Jsoup.parse(html)).ingredients
+            )
+        }
+    }
+
+    @Test
     fun `parseDocument accepts a single recipe without a usable url identity`() {
         val html = javaClass.getResource("/html/colruyt_recipe_no_url_identity.html")!!.readText()
 

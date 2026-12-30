@@ -397,7 +397,8 @@ class RecipeScraper(
             recipe.get("mainEntityOfPage"),
             mainEntityReferences,
             0,
-            requireUrlLike = false
+            requireUrlLike = false,
+            requireUrlLikeForObjectIds = true
         )
         val idReferences = mutableListOf<String>()
         collectReferenceStrings(recipe.get("@id"), idReferences, 0, requireUrlLike = true)
@@ -414,7 +415,8 @@ class RecipeScraper(
         element: JsonElement?,
         out: MutableList<String>,
         depth: Int,
-        requireUrlLike: Boolean
+        requireUrlLike: Boolean,
+        requireUrlLikeForObjectIds: Boolean = false
     ): Boolean {
         if (element == null || depth > MAX_JSON_LD_DEPTH) return false
         return when {
@@ -428,7 +430,15 @@ class RecipeScraper(
             element.isJsonArray -> {
                 var present = false
                 for (entry in element.asJsonArray) {
-                    if (collectReferenceStrings(entry, out, depth + 1, requireUrlLike)) {
+                    if (
+                        collectReferenceStrings(
+                            entry,
+                            out,
+                            depth + 1,
+                            requireUrlLike,
+                            requireUrlLikeForObjectIds
+                        )
+                    ) {
                         present = true
                     }
                 }
@@ -439,11 +449,25 @@ class RecipeScraper(
                 var found = false
                 val id = obj.get("@id")
                 if (id != null) {
-                    found = collectReferenceStrings(id, out, depth + 1, requireUrlLike)
+                    found = collectReferenceStrings(
+                        id,
+                        out,
+                        depth + 1,
+                        requireUrlLike || requireUrlLikeForObjectIds,
+                        requireUrlLikeForObjectIds
+                    )
                 }
                 val nestedUrl = obj.get("url")
                 if (nestedUrl != null && !nestedUrl.isJsonNull) {
-                    if (collectReferenceStrings(nestedUrl, out, depth + 1, requireUrlLike)) {
+                    if (
+                        collectReferenceStrings(
+                            nestedUrl,
+                            out,
+                            depth + 1,
+                            requireUrlLike,
+                            requireUrlLikeForObjectIds
+                        )
+                    ) {
                         found = true
                     }
                 }
