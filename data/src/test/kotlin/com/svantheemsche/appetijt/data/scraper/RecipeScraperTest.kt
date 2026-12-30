@@ -227,13 +227,944 @@ class RecipeScraperTest {
                     "@type": "Recipe",
                     "url": "https://example.com/other-recipe",
                     "recipeIngredient": ["200 g pasta"]
+                  }
+                ]
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(testUrl, Jsoup.parse(html))
+
+        assertTrue(result.ingredients.isEmpty())
+    }
+
+    @Test
+    fun `parseDocument ignores tracking query parameters when matching recipe urls`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": "https://example.com/recipe-1",
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val tracked = scraper.parseDocument(
+            "https://example.com/recipe-1?utm_source=share&fbclid=abc",
+            Jsoup.parse(html)
+        )
+        assertEquals(listOf("1 krop sla"), tracked.ingredients)
+
+        val significantQuery = scraper.parseDocument(
+            "https://example.com/recipe-1?id=2",
+            Jsoup.parse(html)
+        )
+        assertTrue(significantQuery.ingredients.isEmpty())
+    }
+
+    @Test
+    fun `parseDocument resolves relative recipe and canonical urls against the document base`() {
+        val canonicalHtml = """
+            <html>
+            <head>
+              <link rel="canonical" href="/pasta">
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "/other",
+                    "recipeIngredient": ["1 krop sla"]
                   },
                   {
                     "@type": "Recipe",
-                    "url": "https://example.com/recipe-1?utm_source=share",
-                    "recipeIngredient": ["2 eieren"]
+                    "url": "/pasta",
+                    "recipeIngredient": ["200 g pasta"]
                   }
                 ]
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val canonicalResult = scraper.parseDocument(
+            "https://example.com/pasta?utm_source=share",
+            Jsoup.parse(canonicalHtml)
+        )
+        assertEquals(listOf("200 g pasta"), canonicalResult.ingredients)
+
+        val baseHtml = """
+            <html>
+            <head>
+              <base href="https://example.com/recipes/">
+              <link rel="canonical" href="pancakes">
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/view/pancakes",
+                    "recipeIngredient": ["wrong recipe"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/recipes/pancakes",
+                    "recipeIngredient": ["right recipe"]
+                  }
+                ]
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val baseResult = scraper.parseDocument(
+            "https://example.com/view/42",
+            Jsoup.parse(baseHtml, "https://example.com/view/42")
+        )
+        assertEquals(listOf("right recipe"), baseResult.ingredients)
+
+        val relativeRecipeHtml = """
+            <html>
+            <head>
+              <base href="https://example.com/">
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "recipes/other",
+                    "recipeIngredient": ["wrong recipe"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "recipes/soup",
+                    "recipeIngredient": ["right recipe"]
+                  }
+                ]
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val relativeRecipeResult = scraper.parseDocument(
+            "https://example.com/recipes/soup",
+            Jsoup.parse(relativeRecipeHtml, "https://example.com/recipes/soup")
+        )
+        assertEquals(listOf("right recipe"), relativeRecipeResult.ingredients)
+    }
+
+    @Test
+    fun `parseDocument ignores an unusable base url`() {
+        val html = """
+            <html>
+            <head>
+              <base href="javascript:void(0)">
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": "/recipe-1",
+                  "recipeIngredient": ["200 g pasta"]
+                }
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(testUrl, Jsoup.parse(html))
+
+        assertEquals(listOf("200 g pasta"), result.ingredients)
+    }
+
+    @Test
+    fun `parseDocument prefers primary document url over requested url`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "http://example.com/recipe",
+                    "recipeIngredient": ["old recipe"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/recipe",
+                    "recipeIngredient": ["current recipe"]
+                  }
+                ]
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(
+            "http://example.com/recipe",
+            Jsoup.parse(html),
+            "https://example.com/recipe"
+        )
+
+        assertEquals(listOf("current recipe"), result.ingredients)
+    }
+
+    @Test
+    fun `scrape selects ingredients using the final url after a redirect`() = runBlocking {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "/recipes/soup",
+                    "recipeIngredient": ["1 krop sla"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "/recipes/pancakes",
+                    "recipeIngredient": ["200 g bloem", "2 eieren"]
+                  }
+                ]
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+        val finalUrl = mockWebServer.url("/recipes/pancakes").toString()
+        mockWebServer.enqueue(
+            MockResponse()
+                .setResponseCode(302)
+                .addHeader("Location", finalUrl)
+        )
+        mockWebServer.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(html)
+        )
+
+        val sharedUrl = mockWebServer.url("/go/42").toString()
+        val result = scraper.scrape(sharedUrl)
+
+        assertTrue(result is WorkResult.Success)
+        val recipe = (result as WorkResult.Success).data
+        assertEquals(sharedUrl, recipe.url)
+        assertEquals(listOf("200 g bloem", "2 eieren"), recipe.ingredients)
+    }
+
+    @Test
+    fun `parseDocument prefers a complete recipe node when an id reference appears first`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@graph": [
+                    {"@type":"WebPage","mainEntity":{"@type":"Recipe","@id":"#recipe"}},
+                    {"@type":"Recipe","@id":"#recipe","recipeIngredient":["1 ui"]}
+                  ]
+                }
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument("https://example.com/recipe", Jsoup.parse(html))
+
+        assertEquals(listOf("1 ui"), result.ingredients)
+    }
+
+    @Test
+    fun `parseDocument preserves local relative id matching when no url is present`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "@id": "/recipe-1",
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(testUrl, Jsoup.parse(html))
+
+        assertEquals(listOf("1 krop sla"), result.ingredients)
+    }
+
+    @Test
+    fun `parseDocument prioritizes explicit url identity over id`() {
+        val unrelatedUrlHtml = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": "https://example.com/other-recipe",
+                  "@id": "$testUrl",
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+        assertTrue(scraper.parseDocument(testUrl, Jsoup.parse(unrelatedUrlHtml)).ingredients.isEmpty())
+
+        val matchingUrlHtml = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": "$testUrl",
+                  "@id": "https://example.com/other-id",
+                  "recipeIngredient": ["200 g pasta"]
+                }
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+        assertEquals(
+            listOf("200 g pasta"),
+            scraper.parseDocument(testUrl, Jsoup.parse(matchingUrlHtml)).ingredients
+        )
+    }
+
+    @Test
+    fun `parseDocument supports mainEntityOfPage and url objects as identities`() {
+        val mainEntityHtml = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "mainEntityOfPage": {"@id": "$testUrl"},
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+        assertEquals(
+            listOf("1 krop sla"),
+            scraper.parseDocument(testUrl, Jsoup.parse(mainEntityHtml)).ingredients
+        )
+
+        val urlObjectHtml = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "url": {"@id": "/other-recipe"},
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+        assertTrue(scraper.parseDocument(testUrl, Jsoup.parse(urlObjectHtml)).ingredients.isEmpty())
+
+        val matchingUrlObjectHtml = urlObjectHtml.replace("\"/other-recipe\"", "\"/recipe-1\"")
+        assertEquals(
+            listOf("1 krop sla"),
+            scraper.parseDocument(testUrl, Jsoup.parse(matchingUrlObjectHtml)).ingredients
+        )
+
+        val mainEntityUrlHtml = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "@id": "#recipe",
+                  "mainEntityOfPage": {"@type": "WebPage", "url": "/recipe-1"},
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+        assertEquals(
+            listOf("1 krop sla"),
+            scraper.parseDocument(testUrl, Jsoup.parse(mainEntityUrlHtml)).ingredients
+        )
+
+        val blankNodeMainEntityUrlHtml = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/other-recipe",
+                    "recipeIngredient": ["wrong recipe"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "mainEntityOfPage": {"@id": "_:page", "url": "/recipe-1"},
+                    "recipeIngredient": ["1 krop sla"]
+                  }
+                ]
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+        assertEquals(
+            listOf("1 krop sla"),
+            scraper.parseDocument(testUrl, Jsoup.parse(blankNodeMainEntityUrlHtml)).ingredients
+        )
+
+        val urnMainEntityUrlHtml = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/other-recipe",
+                    "recipeIngredient": ["wrong recipe"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "@id": "#recipe",
+                    "mainEntityOfPage": {
+                      "@type": "WebPage",
+                      "@id": "urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e6bf6",
+                      "url": "/recipe-1"
+                    },
+                    "recipeIngredient": ["1 ui"]
+                  }
+                ]
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+        assertEquals(
+            listOf("1 ui"),
+            scraper.parseDocument(testUrl, Jsoup.parse(urnMainEntityUrlHtml)).ingredients
+        )
+
+        listOf(
+            """{"@type":"WebPage","@id":"_:page"}""",
+            """"_:page""""
+        ).forEach { mainEntity ->
+            val rejectedReferenceHtml = """
+                <html>
+                <head>
+                  <script type="application/ld+json">
+                    {
+                      "@type": "Recipe",
+                      "@id": "#recipe",
+                      "mainEntityOfPage": $mainEntity,
+                      "recipeIngredient": ["1 krop sla"]
+                    }
+                  </script>
+                </head>
+                <body></body>
+                </html>
+            """.trimIndent()
+            assertEquals(
+                listOf("1 krop sla"),
+                scraper.parseDocument(testUrl, Jsoup.parse(rejectedReferenceHtml)).ingredients
+            )
+        }
+    }
+
+    @Test
+    fun `parseDocument accepts a single recipe without a usable url identity`() {
+        val html = javaClass.getResource("/html/colruyt_recipe_no_url_identity.html")!!.readText()
+
+        val result = scraper.parseDocument(
+            "https://www.colruyt.be/nl/recepten/one-pot-pasta-met-runderreepjes-en-courgette",
+            Jsoup.parse(html)
+        )
+
+        assertEquals(
+            listOf("500 g gemarineerde runderreepjes", "100 g erwten (diepvries)"),
+            result.ingredients
+        )
+
+        val blankNodeHtml = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@context": "https://schema.org",
+                  "@type": "Recipe",
+                  "@id": "_:recipe",
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+        assertEquals(
+            listOf("1 krop sla"),
+            scraper.parseDocument(testUrl, Jsoup.parse(blankNodeHtml)).ingredients
+        )
+
+        val opaqueIdHtml = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@context": "https://schema.org",
+                  "@type": "Recipe",
+                  "@id": "recipe-1",
+                  "recipeIngredient": ["1 krop sla"]
+                }
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+        assertEquals(
+            listOf("1 krop sla"),
+            scraper.parseDocument(testUrl, Jsoup.parse(opaqueIdHtml)).ingredients
+        )
+    }
+
+    @Test
+    fun `parseDocument does not fall back to url-less recipes on multi-recipe pages`() {
+        val mixedHtml = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "recipeIngredient": ["1 krop sla"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/other-recipe",
+                    "recipeIngredient": ["200 g pasta"]
+                  }
+                ]
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+        assertTrue(scraper.parseDocument(testUrl, Jsoup.parse(mixedHtml)).ingredients.isEmpty())
+
+        val multipleUrlLessHtml = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "recipeIngredient": ["1 krop sla"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "recipeIngredient": ["200 g pasta"]
+                  }
+                ]
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+        assertTrue(scraper.parseDocument(testUrl, Jsoup.parse(multipleUrlLessHtml)).ingredients.isEmpty())
+    }
+
+    @Test
+    fun `parseDocument selects path-relative id recipes`() {
+        val html = """
+            <html>
+            <head>
+              <base href="https://example.com/">
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "@id": "recipes/other#recipe",
+                    "recipeIngredient": ["wrong recipe"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "@id": "recipes/soup#recipe",
+                    "recipeIngredient": ["right recipe"]
+                  }
+                ]
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(
+            "https://example.com/recipes/soup",
+            Jsoup.parse(html, "https://example.com/recipes/soup")
+        )
+
+        assertEquals(listOf("right recipe"), result.ingredients)
+    }
+
+    @Test
+    fun `parseDocument uses canonical url before conflicting final and requested urls`() {
+        val html = """
+            <html>
+            <head>
+              <link rel="canonical" href="/recipes/soup">
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/recipes/final",
+                    "recipeIngredient": ["final recipe"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/recipes/soup",
+                    "recipeIngredient": ["canonical recipe"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/go/share",
+                    "recipeIngredient": ["requested recipe"]
+                  }
+                ]
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(
+            "https://example.com/go/share",
+            Jsoup.parse(html),
+            "https://example.com/recipes/final"
+        )
+
+        assertEquals(listOf("canonical recipe"), result.ingredients)
+    }
+
+    @Test
+    fun `parseDocument matches canonical rel token case-insensitively`() {
+        val html = """
+            <html>
+            <head>
+              <link rel="alternate CANONICAL" href="/recipes/soup">
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/recipes/other",
+                    "recipeIngredient": ["wrong recipe"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/recipes/soup",
+                    "recipeIngredient": ["canonical recipe"]
+                  }
+                ]
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(
+            "https://example.com/go/share",
+            Jsoup.parse(html),
+            "https://example.com/view/42"
+        )
+
+        assertEquals(listOf("canonical recipe"), result.ingredients)
+    }
+
+    @Test
+    fun `parseDocument falls through canonical to final and requested urls`() {
+        val canonicalMissHtml = """
+            <html>
+            <head>
+              <link rel="canonical" href="/recipes/canonical">
+              <script type="application/ld+json">
+                [
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/recipes/final",
+                    "recipeIngredient": ["final recipe"]
+                  },
+                  {
+                    "@type": "Recipe",
+                    "url": "https://example.com/go/share",
+                    "recipeIngredient": ["requested recipe"]
+                  }
+                ]
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val finalResult = scraper.parseDocument(
+            "https://example.com/go/share",
+            Jsoup.parse(canonicalMissHtml),
+            "https://example.com/recipes/final"
+        )
+        assertEquals(listOf("final recipe"), finalResult.ingredients)
+
+        val finalMissHtml = canonicalMissHtml.replace("/recipes/final", "/recipes/other")
+        val requestedResult = scraper.parseDocument(
+            "https://example.com/go/share",
+            Jsoup.parse(finalMissHtml),
+            "https://example.com/recipes/final"
+        )
+        assertEquals(listOf("requested recipe"), requestedResult.ingredients)
+    }
+
+    @Test
+    fun `parseDocument disables url-less fallback when node budget is exhausted`() {
+        val values = (0 until RecipeScraper.MAX_JSON_LD_NODES).joinToString(",") { "\"value $it\"" }
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                [
+                  {"@type":"Recipe","recipeIngredient":["wrong recipe"]},
+                  $values
+                ]
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(testUrl, Jsoup.parse(html))
+
+        assertTrue(result.ingredients.isEmpty())
+    }
+
+    @Test
+    fun `parseDocument disables url-less fallback when the depth limit truncates traversal`() {
+        val deepRecipe = buildString {
+            repeat(RecipeScraper.MAX_JSON_LD_DEPTH + 2) { append("{\"child\":") }
+            append("""{"@type":"Recipe","recipeIngredient":["deep recipe"]}""")
+            repeat(RecipeScraper.MAX_JSON_LD_DEPTH + 2) { append("}") }
+        }
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                [
+                  {"@type":"Recipe","recipeIngredient":["wrong recipe"]},
+                  $deepRecipe
+                ]
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(testUrl, Jsoup.parse(html))
+
+        assertTrue(result.ingredients.isEmpty())
+    }
+
+    @Test
+    fun `parseDocument continues bounded traversal after a depth cutoff`() {
+        val deepSubtree = buildString {
+            repeat(RecipeScraper.MAX_JSON_LD_DEPTH + 2) { append("{\"child\":") }
+            append("""{"@type":"Recipe","recipeIngredient":["too deep"]}""")
+            repeat(RecipeScraper.MAX_JSON_LD_DEPTH + 2) { append("}") }
+        }
+        val sameScriptHtml = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                [
+                  {"@type":"Recipe","recipeIngredient":["wrong recipe"]},
+                  $deepSubtree,
+                  {"@type":"Recipe","url":"$testUrl","recipeIngredient":["right recipe"]}
+                ]
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+        assertEquals(
+            listOf("right recipe"),
+            scraper.parseDocument(testUrl, Jsoup.parse(sameScriptHtml)).ingredients
+        )
+
+        val laterScriptHtml = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                [{"@type":"Recipe","recipeIngredient":["wrong recipe"]}, $deepSubtree]
+              </script>
+              <script type="application/ld+json">
+                {"@type":"Recipe","url":"$testUrl","recipeIngredient":["right recipe"]}
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+        assertEquals(
+            listOf("right recipe"),
+            scraper.parseDocument(testUrl, Jsoup.parse(laterScriptHtml)).ingredients
+        )
+    }
+
+    @Test
+    fun `parseDocument disables url-less fallback when the script cap truncates the page`() {
+        val scripts = buildString {
+            append("""<script type="application/ld+json">{"@type":"Recipe","recipeIngredient":["wrong recipe"]}</script>""")
+            repeat(RecipeScraper.MAX_JSON_LD_SCRIPTS - 1) {
+                append("""<script type="application/ld+json">{"@type":"WebPage"}</script>""")
+            }
+            append("""<script type="application/ld+json">{"@type":"WebPage"}</script>""")
+        }
+        val html = "<html><head>$scripts</head><body></body></html>"
+
+        val result = scraper.parseDocument(testUrl, Jsoup.parse(html))
+
+        assertTrue(result.ingredients.isEmpty())
+    }
+
+    @Test
+    fun `parseDocument keeps url-less fallback when unusable scripts are skipped`() {
+        val oversized = """
+            {
+              "@type": "Recipe",
+              "recipeIngredient": ["oversized"],
+              "description": "${"a".repeat(RecipeScraper.MAX_JSON_LD_CHARS)}"
+            }
+        """.trimIndent()
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">$oversized</script>
+              <script type="application/ld+json">{not valid json</script>
+              <script type="application/ld+json">
+                {"@type":"Recipe","recipeIngredient":["single recipe"]}
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(testUrl, Jsoup.parse(html))
+
+        assertEquals(listOf("single recipe"), result.ingredients)
+    }
+
+    @Test
+    fun `parseDocument blocks fallback for an overlong url-like id but allows an opaque id`() {
+        val overlongUrlId = "https://example.com/${"a".repeat(4096)}"
+        val overlongUrlHtml = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {"@type":"Recipe","@id":"$overlongUrlId","recipeIngredient":["wrong recipe"]}
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+        assertTrue(scraper.parseDocument(testUrl, Jsoup.parse(overlongUrlHtml)).ingredients.isEmpty())
+
+        val overlongOpaqueId = "A".repeat(4096)
+        val overlongOpaqueHtml = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {"@type":"Recipe","@id":"$overlongOpaqueId","recipeIngredient":["single recipe"]}
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+        assertEquals(
+            listOf("single recipe"),
+            scraper.parseDocument(testUrl, Jsoup.parse(overlongOpaqueHtml)).ingredients
+        )
+    }
+
+    @Test
+    fun `parseDocument does not fall back for a url-less recipe containing another recipe`() {
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                {
+                  "@type": "Recipe",
+                  "recipeIngredient": ["wrong outer recipe"],
+                  "isBasedOn": {
+                    "@type": "Recipe",
+                    "url": "https://example.com/other-recipe",
+                    "recipeIngredient": ["nested recipe"]
+                  }
+                }
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(testUrl, Jsoup.parse(html))
+
+        assertTrue(result.ingredients.isEmpty())
+    }
+
+    @Test
+    fun `parseDocument finds a matching recipe after more than ten non-matching recipes`() {
+        val nonMatching = (0 until 12).joinToString(",") { index ->
+            """{"@type":"Recipe","url":"https://example.com/other-$index","recipeIngredient":["wrong $index"]}"""
+        }
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                [$nonMatching,{"@type":"Recipe","url":"$testUrl","recipeIngredient":["late match"]}]
+              </script>
+            </head>
+            <body></body>
+            </html>
+        """.trimIndent()
+
+        val result = scraper.parseDocument(testUrl, Jsoup.parse(html))
+
+        assertEquals(listOf("late match"), result.ingredients)
+    }
+
+    @Test
+    fun `parseDocument bounds JSON-LD node traversal`() {
+        val nonMatching = (0 until RecipeScraper.MAX_JSON_LD_NODES).joinToString(",") {
+            """{"@type":"Recipe"}"""
+        }
+        val html = """
+            <html>
+            <head>
+              <script type="application/ld+json">
+                [$nonMatching,{"@type":"Recipe","url":"$testUrl","recipeIngredient":["late match"]}]
               </script>
             </head>
             <body></body>

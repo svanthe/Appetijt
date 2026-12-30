@@ -113,23 +113,24 @@ class RecipeScraper(
             
             response.use { resp ->
                 val html = resp.body?.string() ?: ""
+                val finalUrl = resp.request.url.toString()
 
                 if (resp.isSuccessful) {
-                    val doc = Jsoup.parse(html, url)
-                    val recipe = parseDocument(url, doc)
+                    val doc = Jsoup.parse(html, finalUrl)
+                    val recipe = parseDocument(url, doc, finalUrl)
                     return@withContext WorkResult.Success(recipe)
                 } else {
                     // Even if unsuccessful (404/403), try to parse the HTML for Meta tags
                     // as some sites (like XTRA) return metadata in the body of an error page
                     if (html.isNotBlank()) {
-                        val doc = Jsoup.parse(html, url)
-                        val recipe = parseDocument(url, doc)
-                        
+                        val doc = Jsoup.parse(html, finalUrl)
+                        val recipe = parseDocument(url, doc, finalUrl)
+
                         // If we actually found a real title (not generic error text), treat as success
                         val isGenericErrorTitle = listOf("404", "not found", "error", "forbidden", "access denied")
                             .any { recipe.title.lowercase().contains(it) }
 
-                        if (!isGenericErrorTitle && recipe.title != URL(url).host) {
+                        if (!isGenericErrorTitle && recipe.title != URL(finalUrl).host) {
                             Timber.d("Recovered metadata from error page: ${recipe.title}")
                             return@withContext WorkResult.Success(recipe)
                         }
@@ -200,22 +201,26 @@ class RecipeScraper(
         })
     }
 
-    internal fun parseDocument(url: String, doc: org.jsoup.nodes.Document): Recipe {
-        val sourceApp = SourceExtractor.getCleanSourceName(url)
-        
+    internal fun parseDocument(
+        url: String,
+        doc: org.jsoup.nodes.Document,
+        documentUrl: String = url
+    ): Recipe {
+        val sourceApp = SourceExtractor.getCleanSourceName(documentUrl)
+
         // 1. Title extraction order: og:title -> h1 -> <title> -> host/domain
         var title = doc.select("meta[property=og:title]").attr("content").ifBlank {
             doc.select("h1").first()?.text()?.ifBlank {
                 doc.title().ifBlank {
-                    URL(url).host
+                    URL(documentUrl).host
                 }
-            } ?: doc.title().ifBlank { URL(url).host }
+            } ?: doc.title().ifBlank { URL(documentUrl).host }
         }
 
         // Clean up common "404" or "Not Found" generic titles
         val errorKeywords = listOf("404", "not found", "niet beschikbaar", "niet gevonden", "onbeschikbaar", "error")
         if (errorKeywords.any { title.lowercase().contains(it) }) {
-            title = if (sourceApp == "Xtra") "Xtra Recept" else if (sourceApp == "Colruyt") "Colruyt Recept" else URL(url).host
+            title = if (sourceApp == "Xtra") "Xtra Recept" else if (sourceApp == "Colruyt") "Colruyt Recept" else URL(documentUrl).host
         }
 
         // 2. Image extraction order: og:image -> twitter:image -> null
@@ -230,15 +235,21 @@ class RecipeScraper(
             title = HtmlSanitizer.sanitize(title),
             imageUrl = imageUrl,
             sourceApp = sourceApp,
-            ingredients = extractIngredients(doc, url)
+            ingredients = extractIngredients(doc, documentUrl, url)
         )
     }
 
-    private fun extractIngredients(doc: org.jsoup.nodes.Document, pageUrl: String): List<String> {
+    private fun extractIngredients(
+        doc: org.jsoup.nodes.Document,
+        documentUrl: String,
+        requestedUrl: String
+    ): List<String> {
         val recipes = mutableListOf<JsonObject>()
+        val state = TraversalState(MAX_JSON_LD_NODES)
         val scripts = doc.select("script[type=application/ld+json]")
+        val scriptsTruncated = scripts.size > MAX_JSON_LD_SCRIPTS
         for (script in scripts.take(MAX_JSON_LD_SCRIPTS)) {
-            if (recipes.size >= MAX_JSON_LD_RECIPES) break
+            if (state.budgetExhausted) break
             val rawJson = script.data()
             if (rawJson.isBlank() || rawJson.length > MAX_JSON_LD_CHARS) continue
             val parsed = try {
@@ -247,10 +258,47 @@ class RecipeScraper(
                 Timber.d(e, "Ignoring invalid recipe JSON-LD")
                 continue
             }
-            collectRecipeObjects(parsed, 0, recipes)
+            collectRecipeObjects(parsed, 0, recipes, state)
         }
-        val recipe = selectRecipe(recipes, pageUrl) ?: return emptyList()
+        val baseUrl = effectiveBaseUrl(doc, documentUrl)
+        val canonicalUrl = canonicalUrl(doc, baseUrl)
+        val targetTiers = listOf(
+            listOfNotNull(canonicalUrl),
+            listOf(documentUrl),
+            listOf(requestedUrl)
+        ).map { tier ->
+            tier.mapNotNull { resolveUrl(it, baseUrl) }.distinct()
+        }
+        // Product decision: skipped malformed/oversized scripts are treated as unusable and
+        // do not disable the URL-less fallback; node, depth, and script-cap truncation fail closed.
+        val allowUrlLessFallback = !scriptsTruncated && !state.budgetExhausted && !state.depthTruncated
+        val recipe = selectRecipe(recipes, baseUrl, targetTiers, allowUrlLessFallback) ?: return emptyList()
         return ingredientLines(recipe)
+    }
+
+    private fun effectiveBaseUrl(doc: org.jsoup.nodes.Document, documentUrl: String): String {
+        val baseHref = doc.selectFirst("base[href]")?.attr("href")?.trim()
+        if (!baseHref.isNullOrEmpty()) {
+            val resolved = resolveUrl(baseHref, documentUrl)
+            if (resolved != null && isUsableHttpUrl(resolved)) return resolved.toString()
+        }
+        return documentUrl
+    }
+
+    private fun isUsableHttpUrl(uri: URI): Boolean {
+        val scheme = uri.scheme?.lowercase()
+        return (scheme == "http" || scheme == "https") && !uri.host.isNullOrBlank()
+    }
+
+    private fun canonicalUrl(doc: org.jsoup.nodes.Document, baseUrl: String): String? {
+        for (link in doc.select("link[rel]")) {
+            val rels = link.attr("rel").split(Regex("\\s+"))
+            if (rels.none { it.equals("canonical", ignoreCase = true) }) continue
+            val href = link.attr("href").trim()
+            if (href.isEmpty()) continue
+            resolveUrl(href, baseUrl)?.let { return it.toString() }
+        }
+        return null
     }
 
     private fun ingredientLines(recipe: JsonObject): List<String> {
@@ -268,63 +316,165 @@ class RecipeScraper(
     private fun collectRecipeObjects(
         element: JsonElement?,
         depth: Int,
-        out: MutableList<JsonObject>
+        out: MutableList<JsonObject>,
+        state: TraversalState
     ) {
-        if (element == null || depth > MAX_JSON_LD_DEPTH || out.size >= MAX_JSON_LD_RECIPES) return
+        if (element == null) return
+        if (depth > MAX_JSON_LD_DEPTH) {
+            state.depthTruncated = true
+            return
+        }
+        if (!state.tryConsume()) return
         when (element) {
             is JsonArray -> {
-                for (child in element) collectRecipeObjects(child, depth + 1, out)
+                for (child in element) {
+                    if (state.budgetExhausted) break
+                    collectRecipeObjects(child, depth + 1, out, state)
+                }
             }
             is JsonObject -> {
                 if (isRecipeObject(element)) {
                     out += element
-                } else {
-                    for ((_, value) in element.entrySet()) {
-                        collectRecipeObjects(value, depth + 1, out)
-                    }
+                }
+                for ((_, value) in element.entrySet()) {
+                    if (state.budgetExhausted) break
+                    collectRecipeObjects(value, depth + 1, out, state)
                 }
             }
             else -> Unit
         }
     }
 
-    private fun selectRecipe(recipes: List<JsonObject>, pageUrl: String): JsonObject? {
+    private fun selectRecipe(
+        recipes: List<JsonObject>,
+        baseUrl: String,
+        targetTiers: List<List<URI>>,
+        allowUrlLessFallback: Boolean
+    ): JsonObject? {
         if (recipes.isEmpty()) return null
-        val target = try {
-            URI(pageUrl.trim())
-        } catch (e: Exception) {
-            return null
-        }
-        val matching = recipes.filter { recipe ->
-            recipeUrls(recipe).any { candidateUrl ->
-                val candidate = resolveUrl(candidateUrl, target) ?: return@any false
-                sameUrl(candidate, target)
-            }
-        }
-        return matching.firstOrNull { ingredientLines(it).isNotEmpty() } ?: matching.firstOrNull()
-    }
-
-    private fun recipeUrls(recipe: JsonObject): List<String> {
-        val urls = mutableListOf<String>()
-        for (key in listOf("url", "@id")) {
-            val value = recipe.get(key) ?: continue
-            if (value.isJsonPrimitive && value.asJsonPrimitive.isString) {
-                urls += value.asString
-            } else if (value.isJsonArray) {
-                for (entry in value.asJsonArray) {
-                    if (entry.isJsonPrimitive && entry.asJsonPrimitive.isString) {
-                        urls += entry.asString
-                    }
+        val candidates = recipes.map { recipe -> recipe to recipeReferences(recipe) }
+        for (targets in targetTiers) {
+            if (targets.isEmpty()) continue
+            val matching = candidates.filter { (_, references) ->
+                references.matchCandidates.any { candidateUrl ->
+                    val candidate = resolveUrl(candidateUrl, baseUrl) ?: return@any false
+                    targets.any { target -> sameUrl(candidate, target) }
                 }
             }
+            matching.firstOrNull { (recipe, _) -> ingredientLines(recipe).isNotEmpty() }?.let { return it.first }
+            matching.firstOrNull()?.let { return it.first }
         }
-        return urls
+        if (allowUrlLessFallback && candidates.size == 1) {
+            val (recipe, references) = candidates.single()
+            if (!references.hasExplicitReference) return recipe
+        }
+        return null
     }
 
-    private fun resolveUrl(rawUrl: String, baseUrl: URI): URI? =
+    private data class RecipeReferences(
+        val urlReferences: List<String>,
+        val mainEntityReferences: List<String>,
+        val idReferences: List<String>,
+        val hasExplicitUrl: Boolean,
+        val hasExplicitMainEntity: Boolean
+    ) {
+        val matchCandidates: List<String>
+            get() = when {
+                hasExplicitUrl -> urlReferences
+                hasExplicitMainEntity -> mainEntityReferences
+                else -> idReferences
+            }
+
+        val hasExplicitReference: Boolean
+            get() = hasExplicitUrl || hasExplicitMainEntity || idReferences.isNotEmpty()
+    }
+
+    private fun recipeReferences(recipe: JsonObject): RecipeReferences {
+        val urlReferences = mutableListOf<String>()
+        val hasExplicitUrl = collectReferenceStrings(recipe.get("url"), urlReferences, 0, requireUrlLike = false)
+        val mainEntityReferences = mutableListOf<String>()
+        val hasExplicitMainEntity = collectReferenceStrings(
+            recipe.get("mainEntityOfPage"),
+            mainEntityReferences,
+            0,
+            requireUrlLike = false
+        )
+        val idReferences = mutableListOf<String>()
+        collectReferenceStrings(recipe.get("@id"), idReferences, 0, requireUrlLike = true)
+        return RecipeReferences(
+            urlReferences = urlReferences,
+            mainEntityReferences = mainEntityReferences,
+            idReferences = idReferences,
+            hasExplicitUrl = hasExplicitUrl,
+            hasExplicitMainEntity = hasExplicitMainEntity
+        )
+    }
+
+    private fun collectReferenceStrings(
+        element: JsonElement?,
+        out: MutableList<String>,
+        depth: Int,
+        requireUrlLike: Boolean
+    ): Boolean {
+        if (element == null || depth > MAX_JSON_LD_DEPTH) return false
+        return when {
+            element.isJsonPrimitive && element.asJsonPrimitive.isString -> {
+                val raw = element.asString.trim()
+                if (raw.isEmpty() || raw.startsWith("_:")) return false
+                if (requireUrlLike && !isUrlLikeId(raw)) return false
+                out += raw
+                true
+            }
+            element.isJsonArray -> {
+                var present = false
+                for (entry in element.asJsonArray) {
+                    if (collectReferenceStrings(entry, out, depth + 1, requireUrlLike)) {
+                        present = true
+                    }
+                }
+                present
+            }
+            element.isJsonObject -> {
+                val obj = element.asJsonObject
+                var found = false
+                val id = obj.get("@id")
+                if (id != null) {
+                    found = collectReferenceStrings(id, out, depth + 1, requireUrlLike)
+                }
+                val nestedUrl = obj.get("url")
+                if (nestedUrl != null && !nestedUrl.isJsonNull) {
+                    if (collectReferenceStrings(nestedUrl, out, depth + 1, requireUrlLike)) {
+                        found = true
+                    }
+                }
+                found
+            }
+            else -> false
+        }
+    }
+
+    // Product heuristic: JSON-LD treats any relative IRI as a node identifier, but many
+    // sites use opaque GUIDs or bare slugs as @id. Only web-URL-like values participate
+    // in matching; opaque identifiers are ignored so single-recipe pages can still fall back.
+    private fun isUrlLikeId(raw: String): Boolean =
+        raw.startsWith("#") ||
+            raw.startsWith("?") ||
+            raw.contains('/') ||
+            raw.startsWith("http://", ignoreCase = true) ||
+            raw.startsWith("https://", ignoreCase = true)
+
+    private fun resolveUrl(rawUrl: String, baseUrl: String): URI? =
         try {
             val trimmed = rawUrl.trim()
-            if (trimmed.isEmpty()) null else baseUrl.resolve(trimmed)
+            if (trimmed.isEmpty()) {
+                null
+            } else if (trimmed.startsWith("?")) {
+                val baseWithoutFragment = baseUrl.trim().substringBefore('#')
+                val baseWithoutQuery = baseWithoutFragment.substringBefore('?')
+                URI(baseWithoutQuery + trimmed)
+            } else {
+                URI(baseUrl.trim()).resolve(trimmed)
+            }
         } catch (e: Exception) {
             null
         }
@@ -336,7 +486,7 @@ class RecipeScraper(
             candidateHost.equals(targetHost, ignoreCase = true) &&
             normalizedPort(candidate) == normalizedPort(target) &&
             candidate.rawPath == target.rawPath &&
-            candidate.rawQuery == target.rawQuery
+            normalizedQuery(candidate) == normalizedQuery(target)
     }
 
     private fun normalizedPort(uri: URI): Int {
@@ -346,6 +496,17 @@ class RecipeScraper(
             "https" -> 443
             else -> -1
         }
+    }
+
+    private fun normalizedQuery(uri: URI): String {
+        val query = uri.rawQuery ?: return ""
+        return query.split('&')
+            .filter { it.isNotEmpty() }
+            .filterNot { part ->
+                val name = part.substringBefore('=').lowercase()
+                name in TRACKING_QUERY_PARAMS || TRACKING_QUERY_PREFIXES.any { name.startsWith(it) }
+            }
+            .joinToString("&")
     }
 
     private fun isRecipeObject(obj: JsonObject): Boolean {
@@ -399,10 +560,27 @@ class RecipeScraper(
         if (sanitized.isNotBlank()) out += sanitized
     }
 
-    private companion object {
+    private class TraversalState(private var remaining: Int) {
+        var budgetExhausted: Boolean = false
+            private set
+        var depthTruncated: Boolean = false
+
+        fun tryConsume(): Boolean {
+            if (remaining <= 0) {
+                budgetExhausted = true
+                return false
+            }
+            remaining--
+            return true
+        }
+    }
+
+    internal companion object {
         const val MAX_JSON_LD_SCRIPTS = 20
         const val MAX_JSON_LD_CHARS = 512 * 1024
         const val MAX_JSON_LD_DEPTH = 12
-        const val MAX_JSON_LD_RECIPES = 10
+        const val MAX_JSON_LD_NODES = 1000
+        val TRACKING_QUERY_PARAMS = setOf("fbclid", "gclid", "igshid", "mc_cid", "mc_eid")
+        val TRACKING_QUERY_PREFIXES = listOf("utm_")
     }
 }
