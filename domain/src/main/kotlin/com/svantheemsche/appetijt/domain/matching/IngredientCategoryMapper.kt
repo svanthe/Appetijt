@@ -155,6 +155,10 @@ internal object IngredientCategoryMapper {
         "bevroren" to "Diepvries"
     )
 
+    private val DRIED_QUALIFIERS: Set<String> = setOf("gedroogd", "gedroogde")
+    private const val FRESH_PRODUCE_CATEGORY = "Groenten en fruit"
+    private const val DRY_GOODS_CATEGORY = "Droge voeding"
+
     private val PACKAGING_UNIT_CATEGORIES: Map<String, String> = mapOf(
         "blik" to "Conserven"
     )
@@ -185,19 +189,32 @@ internal object IngredientCategoryMapper {
         }
         val tokens = (itemTokens + qualifierTokens).distinct()
         val keywordCategory = resolveByKeywords(itemTokens, qualifierTokens, tokens)
+        val effectiveKeywordCategory = if (
+            hasAffirmativeDriedQualifier(qualifierTokens) &&
+            (keywordCategory == null || keywordCategory == FRESH_PRODUCE_CATEGORY)
+        ) {
+            DRY_GOODS_CATEGORY
+        } else {
+            keywordCategory
+        }
 
         val packagingCategory = ingredient.unit?.trim()?.lowercase()?.let { unit ->
             PACKAGING_UNIT_CATEGORIES[unit]
         }
         return if (
             packagingCategory != null &&
-            (keywordCategory == null || keywordCategory in CANNED_FOOD_SOURCE_CATEGORIES)
+            (effectiveKeywordCategory == null || effectiveKeywordCategory in CANNED_FOOD_SOURCE_CATEGORIES)
         ) {
             packagingCategory
         } else {
-            keywordCategory
+            effectiveKeywordCategory
         }
     }
+
+    private fun hasAffirmativeDriedQualifier(qualifierTokens: List<String>): Boolean =
+        qualifierTokens.withIndex().any { (index, token) ->
+            token in DRIED_QUALIFIERS && (index == 0 || qualifierTokens[index - 1] != "niet")
+        }
 
     private fun resolveByKeywords(
         itemTokens: List<String>,

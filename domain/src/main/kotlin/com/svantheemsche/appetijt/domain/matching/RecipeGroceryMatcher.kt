@@ -41,6 +41,12 @@ object RecipeGroceryMatcher {
 
     private val DIGITS_ONLY = Regex("""^\d+$""")
 
+    private val CONTRADICTORY_QUALIFIER_PAIRS = listOf(
+        "gezouten" to "ongezouten",
+        "gezuurd" to "ongezuurd",
+        "gezoet" to "ongezoet"
+    )
+
     fun match(
         rawIngredient: String,
         catalog: List<GroceryItem>,
@@ -110,7 +116,7 @@ object RecipeGroceryMatcher {
         }
 
         val itemTokens = IngredientText.tokenize(normalizedIngredient.item)
-            .filterNot { token -> token.any(Char::isDigit) }
+            .filterNot { token -> IngredientNormalizer.isQuantityMeasurementToken(token) }
         if (itemTokens.isEmpty()) {
             return IngredientMatchResult.Manual(
                 rawIngredient = raw,
@@ -125,11 +131,12 @@ object RecipeGroceryMatcher {
         }
         val qualifierTokens = normalizedIngredient.qualifiers
             .flatMap { qualifier -> IngredientText.tokenize(qualifier) }
-            .filterNot { token -> token.any(Char::isDigit) }
+            .filterNot { token -> IngredientNormalizer.isQuantityMeasurementToken(token) }
 
         val scored = catalog.mapNotNull { item ->
             val productTokens = IngredientText.tokenize(item.nameShort)
-                .filterNot { token -> token.any(Char::isDigit) }
+                .filterNot { token -> IngredientNormalizer.isQuantityMeasurementToken(token) }
+            if (hasContradictoryQualifier(qualifierTokens, productTokens)) return@mapNotNull null
             val score = score(itemTokens, qualifierTokens, productTokens)
             if (score > 0.0) ScoredCandidate(item, score) else null
         }.sortedWith(
@@ -188,7 +195,7 @@ object RecipeGroceryMatcher {
         if (explicitTan != null) return null
         if (DIGITS_ONLY.matches(ingredient.item)) return ImplicitTan(ingredient.item, fromBareNumber = false)
         if (ingredient.item.isEmpty() && ingredient.unit == null) {
-            val raw = ingredient.raw.trim()
+            val raw = IngredientNormalizer.stripLeadingBullet(ingredient.raw).trim()
             if (DIGITS_ONLY.matches(raw)) return ImplicitTan(raw, fromBareNumber = true)
         }
         return null
@@ -198,6 +205,51 @@ object RecipeGroceryMatcher {
         return catalog
             .filter { item -> item.technicalArticleNumber.trim().equals(tan, ignoreCase = true) }
             .minWithOrNull(compareBy<GroceryItem>({ it.skuId }, { it.nameShort }))
+    }
+
+    private fun hasContradictoryQualifier(
+        qualifierTokens: List<String>,
+        productTokens: List<String>
+    ): Boolean {
+        val requested = normalizeNegatedDescriptors(qualifierTokens)
+        val offered = normalizeNegatedDescriptors(productTokens)
+        return CONTRADICTORY_QUALIFIER_PAIRS.any { (positive, negative) ->
+            val permitsBoth = positive in requested && negative in requested
+            !permitsBoth && (
+                (positive in requested && negative in offered) ||
+                    (negative in requested && positive in offered)
+                )
+        }
+    }
+
+    private fun normalizeNegatedDescriptors(tokens: List<String>): List<String> {
+        if ("niet" !in tokens) return tokens
+        val normalized = mutableListOf<String>()
+        var index = 0
+        while (index < tokens.size) {
+            val token = tokens[index]
+            val negated = if (token == "niet" && index + 1 < tokens.size) {
+                val next = tokens[index + 1]
+                val pair = CONTRADICTORY_QUALIFIER_PAIRS.firstOrNull { (positive, negative) ->
+                    next == positive || next == negative
+                }
+                when {
+                    pair == null -> null
+                    next == pair.first -> pair.second
+                    else -> pair.first
+                }
+            } else {
+                null
+            }
+            if (negated != null) {
+                normalized += negated
+                index += 2
+            } else {
+                normalized += token
+                index++
+            }
+        }
+        return normalized
     }
 
     private fun score(

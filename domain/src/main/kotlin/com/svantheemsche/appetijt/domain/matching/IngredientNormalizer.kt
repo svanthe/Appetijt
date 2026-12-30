@@ -105,6 +105,20 @@ object IngredientNormalizer {
         }
         .sortedByDescending { (alias, _) -> alias.length }
 
+    private val SPACED_UNIT_COMPOUNDS = listOf("pak choi")
+    private val MEASUREMENT_UNITS = UNIT_ALIASES.joinToString("|") { Regex.escape(it.first) }
+
+    private val ATTACHED_MEASUREMENT = Regex(
+        """^(?:\d+(?:[.,]\d+)?[x×])?\d+(?:[.,]\d+)?(?:$MEASUREMENT_UNITS)$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val STANDALONE_MULTIPLIER = Regex("""^\d+[x×]$""", RegexOption.IGNORE_CASE)
+
+    internal fun isQuantityMeasurementToken(token: String): Boolean =
+        token.all(Char::isDigit) ||
+            STANDALONE_MULTIPLIER.matches(token) ||
+            ATTACHED_MEASUREMENT.matches(token)
+
     private val QUALIFIERS = setOf(
         "volkoren", "tarwe", "spelt", "rogge",
         "wit", "witte", "bruin", "bruine", "rood", "rode", "groen", "groene", "geel", "gele",
@@ -118,6 +132,11 @@ object IngredientNormalizer {
         "extra", "vierge", "puur", "pure", "natuurlijk", "natuurlijke",
         "ongezouten", "gezouten", "ongezuurd", "gezuurd", "ongezoet", "gezoet", "light",
         "diepvries", "bevroren"
+    )
+
+    private val NEGATABLE_QUALIFIERS = setOf(
+        "gezouten", "ongezouten", "gezuurd", "ongezuurd", "gezoet", "ongezoet",
+        "gedroogd", "gedroogde"
     )
 
     fun normalize(raw: String): NormalizedIngredient? {
@@ -154,7 +173,7 @@ object IngredientNormalizer {
 
         val tokens = IngredientText.tokenize(remainder).let { allTokens ->
             if (quantity != null) {
-                allTokens.filterNot { token -> token.any(Char::isDigit) }
+                allTokens.filterNot { token -> isQuantityMeasurementToken(token) }
             } else {
                 allTokens
             }
@@ -170,12 +189,28 @@ object IngredientNormalizer {
             )
         }
 
-        val qualifierTokens = tokens.filter { it in QUALIFIERS }
-        val coreTokens = tokens.filter { it !in QUALIFIERS }
+        val qualifierTokens = mutableListOf<String>()
+        val coreTokens = mutableListOf<String>()
+        var tokenIndex = 0
+        while (tokenIndex < tokens.size) {
+            val token = tokens[tokenIndex]
+            val next = tokens.getOrNull(tokenIndex + 1)
+            if (token == "niet" && next != null && next in NEGATABLE_QUALIFIERS) {
+                qualifierTokens += token
+                qualifierTokens += next
+                tokenIndex += 2
+            } else if (token in QUALIFIERS) {
+                qualifierTokens += token
+                tokenIndex++
+            } else {
+                coreTokens += token
+                tokenIndex++
+            }
+        }
         val (itemTokens, finalQualifiers) = if (coreTokens.isEmpty()) {
             tokens to parentheticalQualifiers
         } else {
-            coreTokens to (qualifierTokens + parentheticalQualifiers).distinct()
+            coreTokens to distinctQualifiers(qualifierTokens + parentheticalQualifiers)
         }
 
         return NormalizedIngredient(
@@ -188,7 +223,7 @@ object IngredientNormalizer {
         )
     }
 
-    private fun stripLeadingBullet(text: String): String {
+    internal fun stripLeadingBullet(text: String): String {
         var start = 0
         while (start < text.length && (text[start].isWhitespace() || text[start] in BULLETS)) {
             start++
@@ -205,28 +240,97 @@ object IngredientNormalizer {
         }
     }
 
-    private val PARENTHETICAL_NOTE_TOKENS = setOf(
+    private val PARENTHETICAL_TRAILING_NOTE_TOKENS = setOf(
         "optioneel", "optionele", "eventueel", "eventuele", "naar", "smaak", "indien", "nodig",
-        "garnering", "garnituur", "serveren", "servering", "versieren", "decoratie", "wens",
-        "uitgelekt", "afgespoeld", "gespoeld", "gewassen", "geschild", "gepeld",
-        "plakjes", "blokjes", "reepjes", "stukjes", "stukken", "plakken", "ringen"
+        "garnering", "garnituur", "serveren", "servering", "versieren", "decoratie", "wens"
     )
+
+    private val PREPARATION_NOTE_TOKENS = setOf(
+        "uitgelekt", "afgespoeld", "gespoeld", "gewassen", "geschild", "gepeld",
+        "plakjes", "blokjes", "reepjes", "stukjes", "stukken", "plakken", "ringen",
+        "fijngemalen", "fijngehakt", "fijngesneden"
+    )
+
+    private val PREPARATION_NOTE_PHRASES = listOf(listOf("vers", "gemalen"))
 
     private fun extractParentheticalQualifiers(text: String): List<String> =
         findParentheticalContents(text)
             .flatMap { content ->
-                val tokens = IngredientText.tokenize(content).filterNot { token ->
-                    token.any(Char::isDigit)
-                }
-                when {
-                    tokens.isEmpty() -> emptyList()
-                    content.any(Char::isDigit) -> tokens.filter { token -> token in QUALIFIERS }
-                    tokens.any { token -> token in PARENTHETICAL_NOTE_TOKENS } -> emptyList()
-                    else -> tokens
+                val allTokens = IngredientText.tokenize(content)
+                if (allTokens.isEmpty()) return@flatMap emptyList()
+                val hasNotes = content.any(Char::isDigit) ||
+                    allTokens.any { token ->
+                        token in PARENTHETICAL_TRAILING_NOTE_TOKENS ||
+                            token in PREPARATION_NOTE_TOKENS
+                    } ||
+                    containsPreparationNotePhrase(allTokens)
+                if (!hasNotes) {
+                    allTokens
+                } else {
+                    content.split(',', ';').flatMap { segment ->
+                        val segmentTokens = IngredientText.tokenize(segment)
+                        if (
+                            segmentTokens.any { token -> token in PREPARATION_NOTE_TOKENS } ||
+                            containsPreparationNotePhrase(segmentTokens)
+                        ) {
+                            return@flatMap emptyList()
+                        }
+                        if (content.any(Char::isDigit)) {
+                            val nonNumeric = segmentTokens.filterNot { token ->
+                                token.any(Char::isDigit)
+                            }
+                            extractNegationAwareQualifiers(nonNumeric)
+                        } else {
+                            val kept = segmentTokens.filterNot { token ->
+                                token in PARENTHETICAL_TRAILING_NOTE_TOKENS
+                            }
+                            if (kept.isEmpty()) emptyList() else kept
+                        }
+                    }
                 }
             }
-            .distinct()
-            .toList()
+            .let(::distinctQualifiers)
+
+    private fun containsPreparationNotePhrase(tokens: List<String>): Boolean =
+        PREPARATION_NOTE_PHRASES.any { phrase ->
+            tokens.windowed(phrase.size).any { window -> window == phrase }
+        }
+
+    private fun extractNegationAwareQualifiers(tokens: List<String>): List<String> {
+        val result = mutableListOf<String>()
+        var index = 0
+        while (index < tokens.size) {
+            val token = tokens[index]
+            val next = tokens.getOrNull(index + 1)
+            if (token == "niet" && next != null && next in NEGATABLE_QUALIFIERS) {
+                result += token
+                result += next
+                index += 2
+            } else {
+                if (token in QUALIFIERS) result += token
+                index++
+            }
+        }
+        return result
+    }
+
+    private fun distinctQualifiers(tokens: List<String>): List<String> {
+        if (tokens.isEmpty()) return emptyList()
+        val units = mutableListOf<List<String>>()
+        var index = 0
+        while (index < tokens.size) {
+            val token = tokens[index]
+            val next = tokens.getOrNull(index + 1)
+            if (token == "niet" && next != null && next in NEGATABLE_QUALIFIERS) {
+                units += listOf(token, next)
+                index += 2
+            } else {
+                units += listOf(token)
+                index++
+            }
+        }
+        return units.distinct().flatten()
+    }
 
     private fun findParentheticalContents(text: String): List<String> {
         val contents = mutableListOf<String>()
@@ -322,6 +426,7 @@ object IngredientNormalizer {
 
     private fun parseLeadingUnit(text: String): UnitParse? {
         if (text.isEmpty()) return null
+        if (startsWithSpacedUnitCompound(text)) return null
         for ((alias, canonical) in UNIT_ALIASES) {
             if (!text.regionMatches(0, alias, 0, alias.length, ignoreCase = true)) continue
             val end = alias.length
@@ -337,6 +442,12 @@ object IngredientNormalizer {
         }
         return null
     }
+
+    private fun startsWithSpacedUnitCompound(text: String): Boolean =
+        SPACED_UNIT_COMPOUNDS.any { compound ->
+            text.regionMatches(0, compound, 0, compound.length, ignoreCase = true) &&
+                (text.length == compound.length || !text[compound.length].isLetterOrDigit())
+        }
 
     private data class QuantityParse(val quantity: Double, val remainder: String)
     private data class UnitParse(val unit: String, val remainder: String)
