@@ -36,6 +36,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.ConnectionSpec
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -44,15 +45,21 @@ import okhttp3.logging.HttpLoggingInterceptor
 import org.jsoup.Jsoup
 import timber.log.Timber
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.IDN
+import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URL
 import java.net.UnknownHostException
+import java.text.Normalizer
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 
 class RecipeScraper(
     customConnectionSpecs: List<ConnectionSpec>? = null,
-    private val scrapeDelayMs: Long = 0L
+    private val scrapeDelayMs: Long = 0L,
+    private val callTimeoutMs: Long = DEFAULT_CALL_TIMEOUT_MS
 ) {
 
     private val loggingInterceptor = HttpLoggingInterceptor { message ->
@@ -77,6 +84,7 @@ class RecipeScraper(
         )
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
+        .callTimeout(callTimeoutMs, TimeUnit.MILLISECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
@@ -85,10 +93,11 @@ class RecipeScraper(
     private val userAgent = "Mozilla/5.0 (Linux; Android 13; SM-S901B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/112.0.0.0 Mobile Safari/537.36"
 
     suspend fun scrape(url: String): WorkResult<Recipe> = withContext(Dispatchers.IO) {
-        Timber.d("Starting scrape for URL: $url")
+        val requestUrl = url.trim()
+        Timber.d("Starting scrape for URL: $requestUrl")
         try {
-            if (!url.startsWith("http")) {
-                Timber.e("Invalid URL format: $url")
+            if (!isScrapableUrl(requestUrl)) {
+                Timber.e("Invalid URL format: $requestUrl")
                 return@withContext WorkResult.Failure(
                     code = ErrorCodes.INVALID_URL,
                     message = "Invalid link format. Please provide a valid website URL."
@@ -100,7 +109,7 @@ class RecipeScraper(
             }
 
             val request = Request.Builder()
-                .url(url)
+                .url(requestUrl)
                 .header("User-Agent", userAgent)
                 .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
                 .header("Accept-Language", "nl-BE,nl;q=0.9,en-US;q=0.8,en;q=0.7")
@@ -117,14 +126,14 @@ class RecipeScraper(
 
                 if (resp.isSuccessful) {
                     val doc = Jsoup.parse(html, finalUrl)
-                    val recipe = parseDocument(url, doc, finalUrl)
+                    val recipe = parseDocument(requestUrl, doc, finalUrl)
                     return@withContext WorkResult.Success(recipe)
                 } else {
                     // Even if unsuccessful (404/403), try to parse the HTML for Meta tags
                     // as some sites (like XTRA) return metadata in the body of an error page
                     if (html.isNotBlank()) {
                         val doc = Jsoup.parse(html, finalUrl)
-                        val recipe = parseDocument(url, doc, finalUrl)
+                        val recipe = parseDocument(requestUrl, doc, finalUrl)
 
                         // If we actually found a real title (not generic error text), treat as success
                         val isGenericErrorTitle = listOf("404", "not found", "error", "forbidden", "access denied")
@@ -155,8 +164,15 @@ class RecipeScraper(
                 message = "Could not find the website. Please check your internet connection.",
                 cause = e
             )
-        } catch (e: java.net.SocketTimeoutException) {
+        } catch (e: SocketTimeoutException) {
             Timber.e("Timeout: ${e.message}")
+            WorkResult.Failure(
+                code = ErrorCodes.NETWORK_ERROR,
+                message = "The website took too long to respond. It might be down or very slow.",
+                cause = e
+            )
+        } catch (e: InterruptedIOException) {
+            Timber.e("Call timeout: ${e.message}")
             WorkResult.Failure(
                 code = ErrorCodes.NETWORK_ERROR,
                 message = "The website took too long to respond. It might be down or very slow.",
@@ -272,7 +288,8 @@ class RecipeScraper(
         // Product decision: skipped malformed/oversized scripts are treated as unusable and
         // do not disable the URL-less fallback; node, depth, and script-cap truncation fail closed.
         val allowUrlLessFallback = !scriptsTruncated && !state.budgetExhausted && !state.depthTruncated
-        val recipe = selectRecipe(recipes, baseUrl, targetTiers, allowUrlLessFallback) ?: return emptyList()
+        val referenceBudget = ReferenceBudget()
+        val recipe = selectRecipe(recipes, baseUrl, targetTiers, allowUrlLessFallback, referenceBudget) ?: return emptyList()
         return ingredientLines(recipe)
     }
 
@@ -349,10 +366,11 @@ class RecipeScraper(
         recipes: List<JsonObject>,
         baseUrl: String,
         targetTiers: List<List<URI>>,
-        allowUrlLessFallback: Boolean
+        allowUrlLessFallback: Boolean,
+        referenceBudget: ReferenceBudget
     ): JsonObject? {
         if (recipes.isEmpty()) return null
-        val candidates = recipes.map { recipe -> recipe to recipeReferences(recipe) }
+        val candidates = recipes.map { recipe -> recipe to recipeReferences(recipe, referenceBudget) }
         for (targets in targetTiers) {
             if (targets.isEmpty()) continue
             val matching = candidates.filter { (_, references) ->
@@ -364,11 +382,50 @@ class RecipeScraper(
             matching.firstOrNull { (recipe, _) -> ingredientLines(recipe).isNotEmpty() }?.let { return it.first }
             matching.firstOrNull()?.let { return it.first }
         }
-        if (allowUrlLessFallback && candidates.size == 1) {
+        if (allowUrlLessFallback && !referenceBudget.blocksUrlLessFallback && candidates.size == 1) {
             val (recipe, references) = candidates.single()
             if (!references.hasExplicitReference) return recipe
         }
         return null
+    }
+
+    private class ReferenceBudget {
+        private var remainingStrings = MAX_REFERENCE_STRINGS
+        private var remainingChars = MAX_REFERENCE_CHARS
+        private var remainingNodes = MAX_REFERENCE_NODES
+
+        var exhausted: Boolean = false
+            private set
+        var depthTruncated: Boolean = false
+            private set
+
+        val blocksUrlLessFallback: Boolean
+            get() = exhausted || depthTruncated
+
+        fun markDepthTruncated() {
+            depthTruncated = true
+        }
+
+        fun tryConsumeNode(): Boolean {
+            if (exhausted) return false
+            if (remainingNodes <= 0) {
+                exhausted = true
+                return false
+            }
+            remainingNodes--
+            return true
+        }
+
+        fun tryAddReference(raw: String): Boolean {
+            if (exhausted) return false
+            if (remainingStrings <= 0 || raw.length > remainingChars) {
+                exhausted = true
+                return false
+            }
+            remainingStrings--
+            remainingChars -= raw.length
+            return true
+        }
     }
 
     private data class RecipeReferences(
@@ -389,18 +446,36 @@ class RecipeScraper(
             get() = hasExplicitUrl || hasExplicitMainEntity || idReferences.isNotEmpty()
     }
 
-    private fun recipeReferences(recipe: JsonObject): RecipeReferences {
+    private fun recipeReferences(recipe: JsonObject, budget: ReferenceBudget): RecipeReferences {
         val urlReferences = mutableListOf<String>()
-        val hasExplicitUrl = collectReferenceStrings(recipe.get("url"), urlReferences, 0, requireUrlLike = false)
+        val hasExplicitUrl = collectReferenceStrings(
+            recipe.get("url"),
+            urlReferences,
+            0,
+            requireUrlLike = false,
+            requireUrlLikeForObjectIds = false,
+            budget = budget
+        )
         val mainEntityReferences = mutableListOf<String>()
-        val hasExplicitMainEntity = collectReferenceStrings(
+        val hasExplicitMainEntity = !hasExplicitUrl && collectReferenceStrings(
             recipe.get("mainEntityOfPage"),
             mainEntityReferences,
             0,
-            requireUrlLike = false
+            requireUrlLike = false,
+            requireUrlLikeForObjectIds = true,
+            budget = budget
         )
         val idReferences = mutableListOf<String>()
-        collectReferenceStrings(recipe.get("@id"), idReferences, 0, requireUrlLike = true)
+        if (!hasExplicitUrl && !hasExplicitMainEntity) {
+            collectReferenceStrings(
+                recipe.get("@id"),
+                idReferences,
+                0,
+                requireUrlLike = true,
+                requireUrlLikeForObjectIds = true,
+                budget = budget
+            )
+        }
         return RecipeReferences(
             urlReferences = urlReferences,
             mainEntityReferences = mainEntityReferences,
@@ -414,21 +489,39 @@ class RecipeScraper(
         element: JsonElement?,
         out: MutableList<String>,
         depth: Int,
-        requireUrlLike: Boolean
+        requireUrlLike: Boolean,
+        requireUrlLikeForObjectIds: Boolean,
+        budget: ReferenceBudget
     ): Boolean {
-        if (element == null || depth > MAX_JSON_LD_DEPTH) return false
+        if (element == null || element.isJsonNull) return false
+        if (depth > MAX_JSON_LD_DEPTH) {
+            budget.markDepthTruncated()
+            return false
+        }
+        if (!budget.tryConsumeNode()) return false
         return when {
             element.isJsonPrimitive && element.asJsonPrimitive.isString -> {
                 val raw = element.asString.trim()
                 if (raw.isEmpty() || raw.startsWith("_:")) return false
                 if (requireUrlLike && !isUrlLikeId(raw)) return false
+                if (!budget.tryAddReference(raw)) return false
                 out += raw
                 true
             }
             element.isJsonArray -> {
                 var present = false
                 for (entry in element.asJsonArray) {
-                    if (collectReferenceStrings(entry, out, depth + 1, requireUrlLike)) {
+                    if (budget.exhausted) break
+                    if (
+                        collectReferenceStrings(
+                            entry,
+                            out,
+                            depth + 1,
+                            requireUrlLike,
+                            requireUrlLikeForObjectIds,
+                            budget
+                        )
+                    ) {
                         present = true
                     }
                 }
@@ -438,12 +531,28 @@ class RecipeScraper(
                 val obj = element.asJsonObject
                 var found = false
                 val id = obj.get("@id")
-                if (id != null) {
-                    found = collectReferenceStrings(id, out, depth + 1, requireUrlLike)
+                if (id != null && !budget.exhausted) {
+                    found = collectReferenceStrings(
+                        id,
+                        out,
+                        depth + 1,
+                        requireUrlLike || requireUrlLikeForObjectIds,
+                        requireUrlLikeForObjectIds,
+                        budget
+                    )
                 }
                 val nestedUrl = obj.get("url")
-                if (nestedUrl != null && !nestedUrl.isJsonNull) {
-                    if (collectReferenceStrings(nestedUrl, out, depth + 1, requireUrlLike)) {
+                if (nestedUrl != null && !nestedUrl.isJsonNull && !budget.exhausted) {
+                    if (
+                        collectReferenceStrings(
+                            nestedUrl,
+                            out,
+                            depth + 1,
+                            requireUrlLike,
+                            requireUrlLikeForObjectIds,
+                            budget
+                        )
+                    ) {
                         found = true
                     }
                 }
@@ -480,21 +589,157 @@ class RecipeScraper(
         }
 
     private fun sameUrl(candidate: URI, target: URI): Boolean {
-        val candidateHost = candidate.host ?: return false
-        val targetHost = target.host ?: return false
-        return candidate.scheme.equals(target.scheme, ignoreCase = true) &&
-            candidateHost.equals(targetHost, ignoreCase = true) &&
-            normalizedPort(candidate) == normalizedPort(target) &&
-            candidate.rawPath == target.rawPath &&
-            normalizedQuery(candidate) == normalizedQuery(target)
+        val candidateScheme = candidate.scheme?.lowercase(Locale.ROOT) ?: return false
+        val targetScheme = target.scheme?.lowercase(Locale.ROOT) ?: return false
+        if (candidateScheme != targetScheme) return false
+        val candidateAuthority = normalizedAuthority(candidate, candidateScheme) ?: return false
+        val targetAuthority = normalizedAuthority(target, targetScheme) ?: return false
+        if (candidateAuthority != targetAuthority) return false
+        if (canonicalPath(candidate.rawPath) != canonicalPath(target.rawPath)) return false
+        return normalizedQuery(candidate) == normalizedQuery(target)
     }
 
-    private fun normalizedPort(uri: URI): Int {
-        if (uri.port != -1) return uri.port
-        return when (uri.scheme?.lowercase()) {
-            "http" -> 80
-            "https" -> 443
-            else -> -1
+    private fun normalizedAuthority(uri: URI, scheme: String): Pair<String, Int>? {
+        val parsedHost = uri.host
+        val rawHost: String
+        val rawPort: Int
+        if (!parsedHost.isNullOrBlank()) {
+            rawHost = parsedHost
+            rawPort = uri.port
+        } else {
+            val authority = uri.rawAuthority ?: return null
+            val hostPort = authority.substringAfterLast('@')
+            if (hostPort.startsWith("[")) {
+                val end = hostPort.indexOf(']')
+                if (end < 0) return null
+                rawHost = hostPort.substring(0, end + 1)
+                val rest = hostPort.substring(end + 1)
+                rawPort = if (rest.startsWith(":")) {
+                    rest.substring(1).toIntOrNull() ?: return null
+                } else {
+                    -1
+                }
+            } else {
+                val colon = hostPort.lastIndexOf(':')
+                if (colon >= 0 && colon < hostPort.length - 1 && hostPort.substring(colon + 1).all { it.isDigit() }) {
+                    rawHost = hostPort.substring(0, colon)
+                    rawPort = hostPort.substring(colon + 1).toIntOrNull() ?: return null
+                } else {
+                    rawHost = hostPort
+                    rawPort = -1
+                }
+            }
+        }
+        val host = normalizedHost(rawHost) ?: return null
+        val port = if (rawPort != -1) {
+            rawPort
+        } else {
+            when (scheme) {
+                "http" -> 80
+                "https" -> 443
+                else -> -1
+            }
+        }
+        return host to port
+    }
+
+    private fun normalizedHost(rawHost: String): String? {
+        val trimmed = rawHost.trim()
+        if (trimmed.isEmpty()) return null
+        return try {
+            val normalized = Normalizer.normalize(trimmed, Normalizer.Form.NFC)
+            val ascii = if (normalized.startsWith("[")) {
+                normalized
+            } else {
+                IDN.toASCII(normalized, IDN.ALLOW_UNASSIGNED)
+            }
+            ascii.lowercase(Locale.ROOT)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun canonicalPath(rawPath: String?): String {
+        val normalized = normalizePercentEncoding(rawPath ?: "")
+        val withoutDotSegments = removeDotSegments(normalized)
+        return if (withoutDotSegments.isEmpty()) "/" else withoutDotSegments
+    }
+
+    private fun normalizePercentEncoding(value: String): String {
+        if (value.isEmpty()) return value
+        val nfc = Normalizer.normalize(value, Normalizer.Form.NFC)
+        val out = StringBuilder(nfc.length)
+        var i = 0
+        while (i < nfc.length) {
+            val c = nfc[i]
+            if (c == '%' && i + 2 < nfc.length) {
+                val hi = hexValue(nfc[i + 1])
+                val lo = hexValue(nfc[i + 2])
+                if (hi >= 0 && lo >= 0) {
+                    val byte = (hi shl 4) or lo
+                    if (byte < 128 && isUnreserved(byte.toChar())) {
+                        out.append(byte.toChar())
+                    } else {
+                        out.append('%')
+                        out.append(HEX_DIGITS[hi])
+                        out.append(HEX_DIGITS[lo])
+                    }
+                    i += 3
+                    continue
+                }
+            }
+            val codePoint = nfc.codePointAt(i)
+            val charCount = Character.charCount(codePoint)
+            if (codePoint in 0x21..0x7E) {
+                out.append(c)
+            } else {
+                val bytes = nfc.substring(i, i + charCount).toByteArray(Charsets.UTF_8)
+                for (byte in bytes) {
+                    val byteValue = byte.toInt() and 0xFF
+                    out.append('%')
+                    out.append(HEX_DIGITS[byteValue ushr 4])
+                    out.append(HEX_DIGITS[byteValue and 0x0F])
+                }
+            }
+            i += charCount
+        }
+        return out.toString()
+    }
+
+    private fun hexValue(c: Char): Int = when (c) {
+        in '0'..'9' -> c - '0'
+        in 'a'..'f' -> c - 'a' + 10
+        in 'A'..'F' -> c - 'A' + 10
+        else -> -1
+    }
+
+    private fun isUnreserved(c: Char): Boolean =
+        c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c == '-' || c == '.' || c == '_' || c == '~'
+
+    private fun removeDotSegments(path: String): String {
+        if (path.isEmpty()) return path
+        val leadingSlash = path.startsWith("/")
+        val segments = mutableListOf<String>()
+        var start = if (leadingSlash) 1 else 0
+        while (start <= path.length) {
+            val slash = path.indexOf('/', start)
+            val end = if (slash == -1) path.length else slash
+            when (val segment = path.substring(start, end)) {
+                "." -> Unit
+                ".." -> if (segments.isNotEmpty()) segments.removeAt(segments.lastIndex)
+                else -> segments.add(segment)
+            }
+            if (slash == -1) break
+            start = slash + 1
+        }
+        val result = buildString {
+            if (leadingSlash) append('/')
+            append(segments.joinToString("/"))
+        }
+        return if ((path.endsWith("/.") || path.endsWith("/..")) && segments.isNotEmpty()) {
+            "$result/"
+        } else {
+            result
         }
     }
 
@@ -503,10 +748,10 @@ class RecipeScraper(
         return query.split('&')
             .filter { it.isNotEmpty() }
             .filterNot { part ->
-                val name = part.substringBefore('=').lowercase()
+                val name = part.substringBefore('=').lowercase(Locale.ROOT)
                 name in TRACKING_QUERY_PARAMS || TRACKING_QUERY_PREFIXES.any { name.startsWith(it) }
             }
-            .joinToString("&")
+            .joinToString("&") { part -> normalizePercentEncoding(part) }
     }
 
     private fun isRecipeObject(obj: JsonObject): Boolean {
@@ -580,6 +825,19 @@ class RecipeScraper(
         const val MAX_JSON_LD_CHARS = 512 * 1024
         const val MAX_JSON_LD_DEPTH = 12
         const val MAX_JSON_LD_NODES = 1000
+        const val DEFAULT_CALL_TIMEOUT_MS = 30_000L
+        const val MAX_REFERENCE_STRINGS = 64
+        const val MAX_REFERENCE_CHARS = 16 * 1024
+        const val MAX_REFERENCE_NODES = 256
+        private const val HEX_DIGITS = "0123456789ABCDEF"
+
+        internal fun isScrapableUrl(raw: String): Boolean {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return false
+            val parsed = trimmed.toHttpUrlOrNull() ?: return false
+            return parsed.scheme == "http" || parsed.scheme == "https"
+        }
+
         val TRACKING_QUERY_PARAMS = setOf("fbclid", "gclid", "igshid", "mc_cid", "mc_eid")
         val TRACKING_QUERY_PREFIXES = listOf("utm_")
     }
