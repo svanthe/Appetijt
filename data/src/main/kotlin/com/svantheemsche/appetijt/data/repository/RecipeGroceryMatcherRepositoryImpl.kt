@@ -22,7 +22,6 @@ import android.database.Cursor
 import com.svantheemsche.appetijt.data.local.dao.GroceryItemDao
 import com.svantheemsche.appetijt.data.local.entity.GroceryItemEntity
 import com.svantheemsche.appetijt.domain.matching.IngredientLimits
-import com.svantheemsche.appetijt.domain.matching.IngredientNormalizer
 import com.svantheemsche.appetijt.domain.matching.RecipeGroceryMatcher
 import com.svantheemsche.appetijt.domain.model.GroceryCatalogLimits
 import com.svantheemsche.appetijt.domain.model.GroceryItem
@@ -175,24 +174,8 @@ class RecipeGroceryMatcherRepositoryImpl(
     private fun nullableString(cursor: Cursor, index: Int): String? =
         if (cursor.isNull(index)) null else cursor.getString(index)
 
-    private fun tanCandidates(rawIngredient: String): List<String> {
-        val normalized = IngredientNormalizer.normalize(rawIngredient) ?: return emptyList()
-        val candidates = mutableListOf<String>()
-        normalized.technicalArticleNumber
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
-            ?.let { candidates += it }
-        if (normalized.item.isNotEmpty() && normalized.item.all(Char::isDigit)) {
-            candidates += normalized.item
-        }
-        if (normalized.technicalArticleNumber == null && normalized.item.isEmpty()) {
-            val trimmed = rawIngredient.trim()
-            if (trimmed.isNotEmpty() && trimmed.all(Char::isDigit)) {
-                candidates += trimmed
-            }
-        }
-        return candidates.distinct()
-    }
+    private fun tanCandidates(rawIngredient: String): List<String> =
+        RecipeGroceryMatcher.extractTanCandidates(rawIngredient)
 
     private fun GroceryItemEntity.toDomain(): GroceryItem = GroceryItem(
         skuId = skuId,

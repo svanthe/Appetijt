@@ -149,6 +149,25 @@ class RecipeGroceryMatcherRepositoryImplTest {
     }
 
     @Test
+    fun `bullet-prefixed bare TAN lookup finds items outside the bounded fuzzy catalog window`() = runBlocking {
+        groceryItemDao.insertGroceryItems(
+            listOf(
+                entity("SKU1", "TAN1", "TOMAAT", "Groenten en fruit"),
+                entity("SKU2", "00123", "BONI PANNENK", "Charcuterie")
+            )
+        )
+        val limited = RecipeGroceryMatcherRepositoryImpl(groceryItemDao, maxCatalogItems = 1)
+
+        val result = limited.matchIngredient("• 00123")
+
+        assertTrue(result is IngredientMatchResult.Matched)
+        result as IngredientMatchResult.Matched
+        assertEquals(MatchMethod.EXACT_TAN, result.method)
+        assertEquals("00123", result.groceryItem.technicalArticleNumber)
+        assertEquals("SKU2", result.groceryItem.skuId)
+    }
+
+    @Test
     fun `TAN lookup trims Unicode whitespace and matches non-ASCII case`() = runBlocking {
         groceryItemDao.insertGroceryItems(
             listOf(

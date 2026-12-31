@@ -41,6 +41,18 @@ object RecipeGroceryMatcher {
 
     private val DIGITS_ONLY = Regex("""^\d+$""")
 
+    private val CONTRADICTORY_QUALIFIER_PAIRS = listOf(
+        "gezouten" to "ongezouten",
+        "gezuurd" to "ongezuurd",
+        "gezoet" to "ongezoet"
+    )
+
+    private val DESCRIPTOR_ALIASES = mapOf(
+        "diepvries" to "bevroren",
+        "grove" to "grof",
+        "pure" to "puur"
+    )
+
     fun match(
         rawIngredient: String,
         catalog: List<GroceryItem>,
@@ -110,7 +122,7 @@ object RecipeGroceryMatcher {
         }
 
         val itemTokens = IngredientText.tokenize(normalizedIngredient.item)
-            .filterNot { token -> token.any(Char::isDigit) }
+            .filterNot { token -> IngredientNormalizer.isQuantityMeasurementToken(token) }
         if (itemTokens.isEmpty()) {
             return IngredientMatchResult.Manual(
                 rawIngredient = raw,
@@ -125,12 +137,29 @@ object RecipeGroceryMatcher {
         }
         val qualifierTokens = normalizedIngredient.qualifiers
             .flatMap { qualifier -> IngredientText.tokenize(qualifier) }
-            .filterNot { token -> token.any(Char::isDigit) }
+            .filterNot { token -> IngredientNormalizer.isQuantityMeasurementToken(token) }
+        val requestedTokens = normalizeNegatedDescriptors(qualifierTokens)
+        val requestedDescriptors = requestedTokens.map(::canonicalDescriptor).toSet()
+        val requestedNegativePhrases = unsupportedNegatedPhrases(qualifierTokens)
+            .map { phrase -> phrase.map(::canonicalDescriptor) }
+            .filterNot { phrase -> phrase[1] in requestedDescriptors }
+        val blockedNegatedTokens = requestedNegativePhrases
+            .map { phrase -> phrase[1] }
 
         val scored = catalog.mapNotNull { item ->
             val productTokens = IngredientText.tokenize(item.nameShort)
-                .filterNot { token -> token.any(Char::isDigit) }
-            val score = score(itemTokens, qualifierTokens, productTokens)
+                .filterNot { token -> IngredientNormalizer.isQuantityMeasurementToken(token) }
+            val offeredTokens = normalizeNegatedDescriptors(productTokens)
+            val offeredDescriptors = offeredTokens.map(::canonicalDescriptor).toSet()
+            if (blockedNegatedTokens.any { it in offeredDescriptors }) return@mapNotNull null
+            if (hasContradictoryQualifier(requestedTokens, offeredTokens)) return@mapNotNull null
+            val score = score(
+                itemTokens,
+                requestedTokens,
+                requestedNegativePhrases,
+                productTokens,
+                offeredTokens
+            )
             if (score > 0.0) ScoredCandidate(item, score) else null
         }.sortedWith(
             compareByDescending<ScoredCandidate> { it.score }
@@ -139,10 +168,11 @@ object RecipeGroceryMatcher {
                 .thenBy { it.item.technicalArticleNumber }
         )
 
-        val categoryHint = IngredientCategoryMapper.resolve(normalizedIngredient)
-        val eligible = if (categoryHint != null) {
+        val categoryHints = IngredientCategoryMapper.resolveCategories(normalizedIngredient)
+        val eligible = if (categoryHints != null) {
             scored.filter { candidate ->
-                candidate.item.mainCategory.trim().equals(categoryHint, ignoreCase = true)
+                val category = candidate.item.mainCategory.trim()
+                categoryHints.any { hint -> category.equals(hint, ignoreCase = true) }
             }
         } else {
             scored
@@ -173,6 +203,25 @@ object RecipeGroceryMatcher {
         catalog: List<GroceryItem>
     ): List<IngredientMatchResult> = rawIngredients.map { match(it, catalog) }
 
+    fun extractTanCandidates(rawIngredient: String): List<String> {
+        val normalized = IngredientNormalizer.normalize(rawIngredient) ?: return emptyList()
+        val candidates = mutableListOf<String>()
+        normalized.technicalArticleNumber
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { candidates += it }
+        if (normalized.item.isNotEmpty() && DIGITS_ONLY.matches(normalized.item)) {
+            candidates += normalized.item
+        }
+        if (normalized.technicalArticleNumber == null && normalized.item.isEmpty()) {
+            val stripped = IngredientNormalizer.stripLeadingBullet(rawIngredient.trim())
+            if (stripped.isNotEmpty() && DIGITS_ONLY.matches(stripped)) {
+                candidates += stripped
+            }
+        }
+        return candidates.distinct()
+    }
+
     private fun isTooLong(raw: String): Boolean =
         raw.length > MAX_RECIPE_LINE_LENGTH || IngredientLimits.isTruncatedLine(raw)
 
@@ -188,7 +237,7 @@ object RecipeGroceryMatcher {
         if (explicitTan != null) return null
         if (DIGITS_ONLY.matches(ingredient.item)) return ImplicitTan(ingredient.item, fromBareNumber = false)
         if (ingredient.item.isEmpty() && ingredient.unit == null) {
-            val raw = ingredient.raw.trim()
+            val raw = IngredientNormalizer.stripLeadingBullet(ingredient.raw).trim()
             if (DIGITS_ONLY.matches(raw)) return ImplicitTan(raw, fromBareNumber = true)
         }
         return null
@@ -200,10 +249,69 @@ object RecipeGroceryMatcher {
             .minWithOrNull(compareBy<GroceryItem>({ it.skuId }, { it.nameShort }))
     }
 
+    private fun hasContradictoryQualifier(
+        requested: List<String>,
+        offered: List<String>
+    ): Boolean = CONTRADICTORY_QUALIFIER_PAIRS.any { (positive, negative) ->
+        val permitsBoth = positive in requested && negative in requested
+        !permitsBoth && (
+            (positive in requested && negative in offered) ||
+                (negative in requested && positive in offered)
+            )
+    }
+
+    private fun canonicalDescriptor(token: String): String {
+        DESCRIPTOR_ALIASES[token]?.let { return it }
+        return if (token.length > 3 && token.endsWith("e")) token.dropLast(1) else token
+    }
+
+    private fun normalizeNegatedDescriptors(tokens: List<String>): List<String> {
+        if ("niet" !in tokens) return tokens
+        val normalized = mutableListOf<String>()
+        var index = 0
+        while (index < tokens.size) {
+            val token = tokens[index]
+            if (token == "niet" && index + 1 < tokens.size) {
+                val next = tokens[index + 1]
+                val pair = CONTRADICTORY_QUALIFIER_PAIRS.firstOrNull { (positive, negative) ->
+                    next == positive || next == negative
+                }
+                if (pair != null) {
+                    normalized += if (next == pair.first) pair.second else pair.first
+                }
+                index += 2
+            } else {
+                normalized += token
+                index++
+            }
+        }
+        return normalized
+    }
+
+    private fun unsupportedNegatedPhrases(tokens: List<String>): List<List<String>> {
+        val result = mutableListOf<List<String>>()
+        var index = 0
+        while (index < tokens.size) {
+            if (tokens[index] == "niet" && index + 1 < tokens.size) {
+                val next = tokens[index + 1]
+                val isSupported = CONTRADICTORY_QUALIFIER_PAIRS.any { (positive, negative) ->
+                    next == positive || next == negative
+                }
+                if (!isSupported) result += listOf(tokens[index], next)
+                index += 2
+            } else {
+                index++
+            }
+        }
+        return result
+    }
+
     private fun score(
         itemTokens: List<String>,
         qualifierTokens: List<String>,
-        productTokens: List<String>
+        negativePhrases: List<List<String>>,
+        productTokens: List<String>,
+        qualifierProductTokens: List<String>
     ): Double {
         if (itemTokens.isEmpty() || productTokens.isEmpty()) return 0.0
 
@@ -211,13 +319,26 @@ object RecipeGroceryMatcher {
             bestTokenSimilarity(token, productTokens)
         } / itemTokens.size
         if (itemScore <= 0.0) return 0.0
-        if (qualifierTokens.isEmpty()) return itemScore
+        if (qualifierTokens.isEmpty() && negativePhrases.isEmpty()) return itemScore
+        if (qualifierTokens.isNotEmpty() && qualifierProductTokens.isEmpty()) return 0.0
 
-        val qualifierScore = qualifierTokens.sumOf { token ->
-            bestTokenSimilarity(token, productTokens)
-        } / qualifierTokens.size
+        var qualifierTotal = 0.0
+        var qualifierCount = 0
+        for (token in qualifierTokens) {
+            qualifierTotal += bestTokenSimilarity(token, qualifierProductTokens)
+            qualifierCount++
+        }
+        val canonicalProductTokens = productTokens.map(::canonicalDescriptor)
+        for (phrase in negativePhrases) {
+            if (containsPhrase(canonicalProductTokens, phrase)) qualifierTotal += 1.0
+            qualifierCount++
+        }
+        val qualifierScore = qualifierTotal / qualifierCount
         return itemScore * ITEM_WEIGHT + qualifierScore * QUALIFIER_WEIGHT
     }
+
+    private fun containsPhrase(tokens: List<String>, phrase: List<String>): Boolean =
+        phrase.isNotEmpty() && tokens.windowed(phrase.size).any { window -> window == phrase }
 
     private fun bestTokenSimilarity(queryToken: String, productTokens: List<String>): Double {
         var best = 0.0
