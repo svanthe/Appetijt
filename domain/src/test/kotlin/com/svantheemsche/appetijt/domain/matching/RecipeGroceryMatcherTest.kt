@@ -274,6 +274,306 @@ class RecipeGroceryMatcherTest {
     }
 
     @Test
+    fun `keeps fresh products eligible when a parenthetical permits fresh or dried`() {
+        val freshThyme = item("TAN1", "TIJM", "Groenten en fruit")
+
+        val result = assertMatched(
+            RecipeGroceryMatcher.match("tijm (vers of gedroogd)", listOf(freshThyme))
+        )
+
+        assertEquals("TAN1", result.groceryItem.technicalArticleNumber)
+
+        val driedThyme = item("TAN2", "GEDROOGDE TIJM", "Droge voeding")
+
+        val driedResult = assertMatched(
+            RecipeGroceryMatcher.match("tijm (vers of gedroogd)", listOf(driedThyme))
+        )
+
+        assertEquals("TAN2", driedResult.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `blocks products with inflected or synonymous negated descriptors`() {
+        val freshThyme = item("TAN1", "VERSE TIJM", "Groenten en fruit")
+        val freshManual = assertManual(
+            RecipeGroceryMatcher.match("tijm (niet vers)", listOf(freshThyme))
+        )
+
+        assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, freshManual.reason)
+
+        val frozenPeas = item("TAN2", "BEVROREN ERWTEN", "Diepvries")
+        val frozenManual = assertManual(
+            RecipeGroceryMatcher.match("erwten (niet diepvries)", listOf(frozenPeas))
+        )
+
+        assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, frozenManual.reason)
+    }
+
+    @Test
+    fun `prefers product variant when descriptor starts with a preposition`() {
+        val catalog = listOf(
+            item("TAN1", "TONIJN", "Vis", "SKU1"),
+            item("TAN2", "TONIJN IN OLIE", "Vis", "SKU2")
+        )
+
+        val result = assertMatched(
+            RecipeGroceryMatcher.match("tonijn (in olie, uitgelekt)", catalog)
+        )
+
+        assertEquals("TAN2", result.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `does not treat freshly dried as permitting a fresh product`() {
+        val catalog = listOf(
+            item("TAN1", "TIJM", "Groenten en fruit", "SKU1"),
+            item("TAN2", "GEDROOGDE TIJM", "Droge voeding", "SKU2")
+        )
+
+        val result = assertMatched(
+            RecipeGroceryMatcher.match("vers gedroogde tijm", catalog)
+        )
+
+        assertEquals("TAN2", result.groceryItem.technicalArticleNumber)
+
+        val freshOnly = item("TAN1", "TIJM", "Groenten en fruit")
+        val manual = assertManual(
+            RecipeGroceryMatcher.match("vers gedroogde tijm", listOf(freshOnly))
+        )
+
+        assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, manual.reason)
+
+        val accented = assertMatched(
+            RecipeGroceryMatcher.match("vérs gedroogde tijm", catalog)
+        )
+
+        assertEquals("TAN2", accented.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `does not auto-match canned tomatoes when fresh or dried is requested`() {
+        val cannedTomatoes = item("TAN1", "TOMATEN", "Conserven")
+
+        val result = assertManual(
+            RecipeGroceryMatcher.match(
+                "tomaten (vers of gedroogd)",
+                listOf(cannedTomatoes)
+            )
+        )
+
+        assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, result.reason)
+        assertEquals(listOf(cannedTomatoes), result.suggestions)
+    }
+
+    @Test
+    fun `does not infer fresh pepper from a preparation instruction operand`() {
+        val catalog = listOf(
+            item("TAN1", "PEPER", "Droge voeding", "SKU1"),
+            item("TAN2", "RODE PEPER", "Groenten en fruit", "SKU2")
+        )
+
+        val result = assertMatched(
+            RecipeGroceryMatcher.match("1 tl peper (over fijngesneden rode paprika)", catalog)
+        )
+
+        assertEquals("TAN1", result.groceryItem.technicalArticleNumber)
+
+        val operandResult = assertMatched(
+            RecipeGroceryMatcher.match("1 tl peper (over rode paprika in blokjes)", catalog)
+        )
+
+        assertEquals("TAN1", operandResult.groceryItem.technicalArticleNumber)
+
+        val prefixedOperandResult = assertMatched(
+            RecipeGroceryMatcher.match(
+                "1 tl peper (op rode paprika in blokjes strooien)",
+                catalog
+            )
+        )
+
+        assertEquals("TAN1", prefixedOperandResult.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `keeps frozen category when an earlier note is negated`() {
+        val catalog = listOf(
+            item("TAN1", "ERWTEN", "Groenten en fruit", "SKU1"),
+            item("TAN2", "BEVROREN ERWTEN", "Diepvries", "SKU2")
+        )
+
+        val result = assertMatched(
+            RecipeGroceryMatcher.match("300 g erwten (niet optioneel, bevroren)", catalog)
+        )
+
+        assertEquals("TAN2", result.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `does not rank a product with an explicitly negated descriptor`() {
+        val catalog = listOf(
+            item("TAN1", "KAAS", "Zuivel", "SKU1"),
+            item("TAN2", "KAAS GERASPT", "Zuivel", "SKU2")
+        )
+
+        val result = assertMatched(
+            RecipeGroceryMatcher.match("200 g kaas (niet geraspt maar in blokjes)", catalog)
+        )
+
+        assertEquals("TAN1", result.groceryItem.technicalArticleNumber)
+
+        val gratedOnly = item("TAN2", "KAAS GERASPT", "Zuivel")
+        val manual = assertManual(
+            RecipeGroceryMatcher.match("200 g kaas (niet geraspt)", listOf(gratedOnly))
+        )
+
+        assertEquals(ManualMatchReason.NO_CONFIDENT_MATCH, manual.reason)
+    }
+
+    @Test
+    fun `keeps negated fresh out of the next comma-separated descriptor`() {
+        val catalog = listOf(
+            item("TAN1", "TIJM", "Groenten en fruit", "SKU1"),
+            item("TAN2", "GEDROOGDE TIJM", "Droge voeding", "SKU2")
+        )
+
+        val result = assertMatched(
+            RecipeGroceryMatcher.match("tijm (niet vers, gedroogd)", catalog)
+        )
+
+        assertEquals("TAN2", result.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `prefers product variant that matches an explicit negative phrase`() {
+        val catalog = listOf(
+            item("TAN1", "BIER", "Dranken", "SKU1"),
+            item("TAN2", "NIET-ALCOHOLISCH BIER", "Dranken", "SKU2")
+        )
+
+        val result = assertMatched(
+            RecipeGroceryMatcher.match("bier (niet alcoholisch)", catalog)
+        )
+
+        assertEquals("TAN2", result.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `matches exact product names that contain a negated descriptor`() {
+        val nonAlcoholicBeer = item("TAN1", "NIET-ALCOHOLISCH BIER", "Dranken")
+
+        val result = assertMatched(
+            RecipeGroceryMatcher.match("niet-alcoholisch bier", listOf(nonAlcoholicBeer))
+        )
+
+        assertEquals("TAN1", result.groceryItem.technicalArticleNumber)
+        assertEquals(1.0, result.score, 0.0)
+    }
+
+    @Test
+    fun `allows a descriptor that is both permitted and negated`() {
+        val gratedCheese = item("TAN2", "KAAS GERASPT", "Zuivel")
+
+        val result = assertMatched(
+            RecipeGroceryMatcher.match(
+                "200 g kaas (geraspt of niet geraspt)",
+                listOf(gratedCheese)
+            )
+        )
+
+        assertEquals("TAN2", result.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `treats negated fresh qualifier as not requesting fresh produce`() {
+        val catalog = listOf(
+            item("TAN1", "TIJM", "Groenten en fruit", "SKU1"),
+            item("TAN2", "GEDROOGDE TIJM", "Droge voeding", "SKU2")
+        )
+
+        val result = assertMatched(
+            RecipeGroceryMatcher.match("tijm (gedroogd, niet vers)", catalog)
+        )
+
+        assertEquals("TAN2", result.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `prefers fresh produce for a negated frozen storage descriptor`() {
+        val catalog = listOf(
+            item("TAN1", "ERWTEN", "Groenten en fruit", "SKU1"),
+            item("TAN2", "DIEPVRIES ERWTEN", "Diepvries", "SKU2")
+        )
+
+        val result = assertMatched(
+            RecipeGroceryMatcher.match("300 g erwten (niet bevroren en afgespoeld)", catalog)
+        )
+
+        assertEquals("TAN1", result.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `matches multipack water with a decimal package size`() {
+        val water = item("TAN1", "WATER", "Dranken")
+
+        val result = assertMatched(
+            RecipeGroceryMatcher.match("1 pak water 6x1,5l", listOf(water))
+        )
+
+        assertEquals("TAN1", result.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `keeps standalone fijngemalen descriptor for product ranking`() {
+        val catalog = listOf(
+            item("TAN1", "KOFFIE BONEN", "Ontbijt", "SKU1"),
+            item("TAN2", "FIJNGEMALEN KOFFIE", "Ontbijt", "SKU2")
+        )
+
+        val result = assertMatched(RecipeGroceryMatcher.match("koffie (fijngemalen)", catalog))
+
+        assertEquals("TAN2", result.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `keeps qualifier before preparation instruction in the same parenthetical`() {
+        val catalog = listOf(
+            item("TAN1", "GEZOUTEN BOTER", "Zuivel", "SKU1"),
+            item("TAN2", "ONGEZOUTEN BOTER", "Zuivel", "SKU2")
+        )
+
+        val result = assertMatched(
+            RecipeGroceryMatcher.match("200 g boter (ongezouten in blokjes van 1 cm)", catalog)
+        )
+
+        assertEquals("TAN2", result.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `ignores garnish note content for category inference`() {
+        val egg = item("TAN1", "EI", "Zuivel")
+
+        val result = assertMatched(
+            RecipeGroceryMatcher.match("1 ei (voor garnering van de salade)", listOf(egg))
+        )
+
+        assertEquals("TAN1", result.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `preserves negation scope for descriptors in parentheticals`() {
+        val catalog = listOf(
+            item("TAN1", "GEZOUTEN BOTER", "Zuivel", "SKU1"),
+            item("TAN2", "ONGEZOUTEN BOTER", "Zuivel", "SKU2")
+        )
+
+        val result = assertMatched(
+            RecipeGroceryMatcher.match("boter (zacht, niet te zacht, ongezouten)", catalog)
+        )
+
+        assertEquals("TAN2", result.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
     fun `keeps seasoning category for freshly ground pepper`() {
         val catalog = listOf(
             item("TAN1", "PEPER", "Droge voeding", "SKU1"),

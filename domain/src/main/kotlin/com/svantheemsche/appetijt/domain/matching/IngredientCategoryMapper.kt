@@ -156,6 +156,7 @@ internal object IngredientCategoryMapper {
     )
 
     private val DRIED_QUALIFIERS: Set<String> = setOf("gedroogd", "gedroogde")
+    private val FRESH_QUALIFIERS: Set<String> = setOf("vers", "verse")
     private const val FRESH_PRODUCE_CATEGORY = "Groenten en fruit"
     private const val DRY_GOODS_CATEGORY = "Droge voeding"
 
@@ -176,26 +177,31 @@ internal object IngredientCategoryMapper {
         "rood", "rode", "groen", "groene", "geel", "gele", "vers", "verse"
     )
 
-    fun resolve(ingredient: NormalizedIngredient): String? {
-        for (qualifier in ingredient.qualifiers) {
-            for (token in IngredientText.tokenize(qualifier, dropStopWords = false)) {
-                QUALIFIER_CATEGORIES[token]?.let { return it }
-            }
-        }
+    fun resolve(ingredient: NormalizedIngredient): String? =
+        resolveCategories(ingredient)?.singleOrNull()
 
-        val itemTokens = IngredientText.tokenize(ingredient.item, dropStopWords = false)
+    fun resolveCategories(ingredient: NormalizedIngredient): Set<String>? {
         val qualifierTokens = ingredient.qualifiers.flatMap { qualifier ->
             IngredientText.tokenize(qualifier, dropStopWords = false)
         }
-        val tokens = (itemTokens + qualifierTokens).distinct()
-        val keywordCategory = resolveByKeywords(itemTokens, qualifierTokens, tokens)
-        val effectiveKeywordCategory = if (
-            hasAffirmativeDriedQualifier(qualifierTokens) &&
-            (keywordCategory == null || keywordCategory == FRESH_PRODUCE_CATEGORY)
-        ) {
-            DRY_GOODS_CATEGORY
-        } else {
-            keywordCategory
+        val affirmativeQualifierTokens = affirmativeTokens(qualifierTokens)
+        for (token in affirmativeQualifierTokens) {
+            QUALIFIER_CATEGORIES[token]?.let { return setOf(it) }
+        }
+
+        val itemTokens = IngredientText.tokenize(ingredient.item, dropStopWords = false)
+        val tokens = (itemTokens + affirmativeQualifierTokens).distinct()
+        val keywordCategory = resolveByKeywords(itemTokens, affirmativeQualifierTokens, tokens)
+        val hasDried = affirmativeQualifierTokens.any { it in DRIED_QUALIFIERS }
+        val hasFresh = affirmativeQualifierTokens.any { it in FRESH_QUALIFIERS }
+        val isProduceOrUnknown =
+            keywordCategory == null || keywordCategory == FRESH_PRODUCE_CATEGORY
+        val effectiveCategories: Set<String>? = when {
+            hasDried && hasFresh && isProduceOrUnknown ->
+                setOf(FRESH_PRODUCE_CATEGORY, DRY_GOODS_CATEGORY)
+            hasDried && !hasFresh && isProduceOrUnknown -> setOf(DRY_GOODS_CATEGORY)
+            keywordCategory != null -> setOf(keywordCategory)
+            else -> null
         }
 
         val packagingCategory = ingredient.unit?.trim()?.lowercase()?.let { unit ->
@@ -203,17 +209,20 @@ internal object IngredientCategoryMapper {
         }
         return if (
             packagingCategory != null &&
-            (effectiveKeywordCategory == null || effectiveKeywordCategory in CANNED_FOOD_SOURCE_CATEGORIES)
+            (
+                effectiveCategories == null ||
+                    effectiveCategories.all { it in CANNED_FOOD_SOURCE_CATEGORIES }
+                )
         ) {
-            packagingCategory
+            setOf(packagingCategory)
         } else {
-            effectiveKeywordCategory
+            effectiveCategories
         }
     }
 
-    private fun hasAffirmativeDriedQualifier(qualifierTokens: List<String>): Boolean =
-        qualifierTokens.withIndex().any { (index, token) ->
-            token in DRIED_QUALIFIERS && (index == 0 || qualifierTokens[index - 1] != "niet")
+    private fun affirmativeTokens(tokens: List<String>): List<String> =
+        tokens.filterIndexed { index, token ->
+            token != "niet" && (index == 0 || tokens[index - 1] != "niet")
         }
 
     private fun resolveByKeywords(

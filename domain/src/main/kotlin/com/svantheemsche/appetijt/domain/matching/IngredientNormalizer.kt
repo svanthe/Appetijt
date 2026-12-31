@@ -41,6 +41,10 @@ object IngredientNormalizer {
         RegexOption.IGNORE_CASE
     )
     private val HYPHENATED_WORD_PREFIX = Regex("""^[-–—]\s*\p{L}""")
+    private val FRESHLY_DRIED_MODIFIER = Regex("""\bvers(?:e)? (?=gedroogd(?:e)?\b)""")
+    private val INSTRUCTION_PREFIX_TOKENS = setOf(
+        "op", "over", "in", "onder", "door", "met", "tegen", "naar", "voor", "als", "ter"
+    )
 
     private val WHITESPACE = Regex("""\s+""")
     private val BULLETS = setOf('-', '–', '—', '•', '*', '·')
@@ -112,6 +116,10 @@ object IngredientNormalizer {
         """^(?:\d+(?:[.,]\d+)?[x×])?\d+(?:[.,]\d+)?(?:$MEASUREMENT_UNITS)$""",
         RegexOption.IGNORE_CASE
     )
+    private val QUANTITY_MEASUREMENT_SPAN = Regex(
+        """(?<![\p{L}\p{N}])(?:\d+(?:[.,]\d+)?[x×])?\d+(?:[.,]\d+)?(?:$MEASUREMENT_UNITS)(?![\p{L}\p{N}])""",
+        RegexOption.IGNORE_CASE
+    )
     private val STANDALONE_MULTIPLIER = Regex("""^\d+[x×]$""", RegexOption.IGNORE_CASE)
 
     internal fun isQuantityMeasurementToken(token: String): Boolean =
@@ -171,7 +179,12 @@ object IngredientNormalizer {
             remainder = unitResult.remainder
         }
 
-        val tokens = IngredientText.tokenize(remainder).let { allTokens ->
+        val tokenSource = if (quantity != null) {
+            QUANTITY_MEASUREMENT_SPAN.replace(remainder, " ")
+        } else {
+            remainder
+        }
+        val tokens = tokenizeWithoutFreshlyDriedModifier(tokenSource).let { allTokens ->
             if (quantity != null) {
                 allTokens.filterNot { token -> isQuantityMeasurementToken(token) }
             } else {
@@ -252,12 +265,27 @@ object IngredientNormalizer {
     )
 
     private val PREPARATION_NOTE_PHRASES = listOf(listOf("vers", "gemalen"))
+    private val STANDALONE_PRODUCT_DESCRIPTORS = setOf("gemalen", "fijngemalen")
+
+    private fun tokenizeWithoutFreshlyDriedModifier(
+        text: String,
+        dropStopWords: Boolean = true
+    ): List<String> = text.split(',', ';').flatMap { part ->
+        val folded = IngredientText.fold(part)
+        IngredientText.tokenize(
+            FRESHLY_DRIED_MODIFIER.replace(folded, " "),
+            dropStopWords = dropStopWords
+        )
+    }
 
     private fun extractParentheticalQualifiers(text: String): List<String> =
         findParentheticalContents(text)
             .flatMap { content ->
-                val allTokens = IngredientText.tokenize(content)
+                val allTokens = tokenizeWithoutFreshlyDriedModifier(content)
                 if (allTokens.isEmpty()) return@flatMap emptyList()
+                if (allTokens.size == 1 && allTokens[0] in STANDALONE_PRODUCT_DESCRIPTORS) {
+                    return@flatMap allTokens
+                }
                 val hasNotes = content.any(Char::isDigit) ||
                     allTokens.any { token ->
                         token in PARENTHETICAL_TRAILING_NOTE_TOKENS ||
@@ -268,23 +296,40 @@ object IngredientNormalizer {
                     allTokens
                 } else {
                     content.split(',', ';').flatMap { segment ->
-                        val segmentTokens = IngredientText.tokenize(segment)
-                        if (
-                            segmentTokens.any { token -> token in PREPARATION_NOTE_TOKENS } ||
-                            containsPreparationNotePhrase(segmentTokens)
-                        ) {
+                        val segmentTokens = tokenizeWithoutFreshlyDriedModifier(segment)
+                        val noteStart = segmentTokens.indexOfFirst { token ->
+                            token in PARENTHETICAL_TRAILING_NOTE_TOKENS
+                        }
+                        val withoutNote = if (noteStart >= 0) {
+                            var end = noteStart
+                            while (end > 0 && segmentTokens[end - 1] == "niet") end--
+                            segmentTokens.take(end)
+                        } else {
+                            segmentTokens
+                        }
+                        if (containsPreparationNotePhrase(withoutNote)) {
                             return@flatMap emptyList()
                         }
+                        val preparationStart = withoutNote.indexOfFirst { token ->
+                            token in PREPARATION_NOTE_TOKENS
+                        }
+                        if (preparationStart >= 0) {
+                            val instructionPrefix = IngredientText.tokenize(
+                                segment,
+                                dropStopWords = false
+                            ).firstOrNull()
+                            if (instructionPrefix in INSTRUCTION_PREFIX_TOKENS) {
+                                return@flatMap emptyList()
+                            }
+                            return@flatMap leadingQualifiers(withoutNote.take(preparationStart))
+                        }
                         if (content.any(Char::isDigit)) {
-                            val nonNumeric = segmentTokens.filterNot { token ->
+                            val nonNumeric = withoutNote.filterNot { token ->
                                 token.any(Char::isDigit)
                             }
                             extractNegationAwareQualifiers(nonNumeric)
                         } else {
-                            val kept = segmentTokens.filterNot { token ->
-                                token in PARENTHETICAL_TRAILING_NOTE_TOKENS
-                            }
-                            if (kept.isEmpty()) emptyList() else kept
+                            if (withoutNote.isEmpty()) emptyList() else withoutNote
                         }
                     }
                 }
@@ -296,13 +341,33 @@ object IngredientNormalizer {
             tokens.windowed(phrase.size).any { window -> window == phrase }
         }
 
+    private fun leadingQualifiers(tokens: List<String>): List<String> {
+        val result = mutableListOf<String>()
+        var index = 0
+        while (index < tokens.size) {
+            val token = tokens[index]
+            val next = tokens.getOrNull(index + 1)
+            if (token == "niet" && next != null && next in QUALIFIERS) {
+                result += token
+                result += next
+                index += 2
+            } else if (token in QUALIFIERS) {
+                result += token
+                index++
+            } else {
+                break
+            }
+        }
+        return result
+    }
+
     private fun extractNegationAwareQualifiers(tokens: List<String>): List<String> {
         val result = mutableListOf<String>()
         var index = 0
         while (index < tokens.size) {
             val token = tokens[index]
             val next = tokens.getOrNull(index + 1)
-            if (token == "niet" && next != null && next in NEGATABLE_QUALIFIERS) {
+            if (token == "niet" && next != null && next in QUALIFIERS) {
                 result += token
                 result += next
                 index += 2
@@ -321,7 +386,7 @@ object IngredientNormalizer {
         while (index < tokens.size) {
             val token = tokens[index]
             val next = tokens.getOrNull(index + 1)
-            if (token == "niet" && next != null && next in NEGATABLE_QUALIFIERS) {
+            if (token == "niet" && next != null) {
                 units += listOf(token, next)
                 index += 2
             } else {

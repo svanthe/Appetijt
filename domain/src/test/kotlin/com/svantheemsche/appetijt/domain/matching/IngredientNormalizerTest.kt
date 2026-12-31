@@ -244,10 +244,125 @@ class IngredientNormalizerTest {
         assertEquals("koffie", groundCoffee.item)
         assertEquals(listOf("gemalen"), groundCoffee.qualifiers)
 
+        val finelyGroundCoffee = IngredientNormalizer.normalize("koffie (fijngemalen)")!!
+
+        assertEquals("koffie", finelyGroundCoffee.item)
+        assertEquals(listOf("fijngemalen"), finelyGroundCoffee.qualifiers)
+
         val repeatedNegation = IngredientNormalizer.normalize("pindas (niet gezouten, niet gezoet)")!!
 
         assertEquals("pindas", repeatedNegation.item)
         assertEquals(listOf("niet", "gezouten", "niet", "gezoet"), repeatedNegation.qualifiers)
+    }
+
+    @Test
+    fun `keeps qualifier before a preparation instruction in the same parenthetical`() {
+        val butter = IngredientNormalizer.normalize("200 g boter (ongezouten in blokjes van 1 cm)")!!
+
+        assertEquals("boter", butter.item)
+        assertEquals(listOf("ongezouten"), butter.qualifiers)
+    }
+
+    @Test
+    fun `ignores descriptors inside trailing notes and preparation instruction operands`() {
+        val garnish = IngredientNormalizer.normalize(
+            "1 tl peper (voor garnering van rode paprika in blokjes)"
+        )!!
+
+        assertEquals("peper", garnish.item)
+        assertEquals(emptyList<String>(), garnish.qualifiers)
+
+        val preparation = IngredientNormalizer.normalize(
+            "1 tl peper (over fijngesneden rode paprika)"
+        )!!
+
+        assertEquals("peper", preparation.item)
+        assertEquals(emptyList<String>(), preparation.qualifiers)
+
+        val operand = IngredientNormalizer.normalize(
+            "1 tl peper (over rode paprika in blokjes)"
+        )!!
+
+        assertEquals("peper", operand.item)
+        assertEquals(emptyList<String>(), operand.qualifiers)
+
+        val prefixedOperand = IngredientNormalizer.normalize(
+            "1 tl peper (op rode paprika in blokjes strooien)"
+        )!!
+
+        assertEquals("peper", prefixedOperand.item)
+        assertEquals(emptyList<String>(), prefixedOperand.qualifiers)
+    }
+
+    @Test
+    fun `keeps product descriptor that starts with a preposition`() {
+        val tuna = IngredientNormalizer.normalize("tonijn (in olie, uitgelekt)")!!
+
+        assertEquals("tonijn", tuna.item)
+        assertEquals(listOf("olie"), tuna.qualifiers)
+    }
+
+    @Test
+    fun `detects freshly dried modifier after diacritic folding`() {
+        val thyme = IngredientNormalizer.normalize("vérs gedroogde tijm")!!
+
+        assertEquals("tijm", thyme.item)
+        assertEquals(listOf("gedroogde"), thyme.qualifiers)
+
+        val alternative = IngredientNormalizer.normalize("tijm (vers of gedroogd)")!!
+
+        assertEquals("tijm", alternative.item)
+        assertEquals(listOf("vers", "gedroogd"), alternative.qualifiers)
+
+        val separated = IngredientNormalizer.normalize("tijm (niet vers, gedroogd)")!!
+
+        assertEquals("tijm", separated.item)
+        assertEquals(listOf("niet", "vers", "gedroogd"), separated.qualifiers)
+    }
+
+    @Test
+    fun `discards a note together with its negation`() {
+        val peas = IngredientNormalizer.normalize("300 g erwten (niet optioneel, bevroren)")!!
+
+        assertEquals("erwten", peas.item)
+        assertEquals(listOf("bevroren"), peas.qualifiers)
+    }
+
+    @Test
+    fun `keeps explicit negation of an unsupported descriptor`() {
+        val cheese = IngredientNormalizer.normalize("200 g kaas (niet geraspt maar in blokjes)")!!
+
+        assertEquals("kaas", cheese.item)
+        assertEquals(listOf("niet", "geraspt"), cheese.qualifiers)
+    }
+
+    @Test
+    fun `preserves negated storage descriptors in preparation segments`() {
+        val peas = IngredientNormalizer.normalize("300 g erwten (niet bevroren en afgespoeld)")!!
+
+        assertEquals("erwten", peas.item)
+        assertEquals(listOf("niet", "bevroren"), peas.qualifiers)
+    }
+
+    @Test
+    fun `discards garnish note content instead of treating it as a qualifier`() {
+        val egg = IngredientNormalizer.normalize("1 ei (voor garnering van de salade)")!!
+
+        assertEquals("ei", egg.item)
+        assertEquals(emptyList<String>(), egg.qualifiers)
+
+        val unsaltedButter = IngredientNormalizer.normalize("boter (ongezouten naar smaak)")!!
+
+        assertEquals("boter", unsaltedButter.item)
+        assertEquals(listOf("ongezouten"), unsaltedButter.qualifiers)
+    }
+
+    @Test
+    fun `keeps negation attached to its own descriptor in parentheticals`() {
+        val result = IngredientNormalizer.normalize("boter (zacht, niet te zacht, ongezouten)")!!
+
+        assertEquals("boter", result.item)
+        assertEquals(listOf("zacht", "niet", "zacht", "ongezouten"), result.qualifiers)
     }
 
     @Test
@@ -265,6 +380,12 @@ class IngredientNormalizerTest {
         assertEquals(1.0, result.quantity!!, 0.0)
         assertEquals("pak", result.unit)
         assertEquals("rijst", result.item)
+
+        val decimal = IngredientNormalizer.normalize("1 pak water 6x1,5l")!!
+
+        assertEquals(1.0, decimal.quantity!!, 0.0)
+        assertEquals("pak", decimal.unit)
+        assertEquals("water", decimal.item)
     }
 
     @Test
