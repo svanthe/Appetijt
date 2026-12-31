@@ -75,6 +75,8 @@ object IngredientNormalizer {
         "cl" to listOf("cl", "centiliter"),
         "dl" to listOf("dl", "deciliter"),
         "l" to listOf("l", "lt", "liter", "liters", "litre"),
+        "cm" to listOf("cm"),
+        "mm" to listOf("mm"),
         "el" to listOf("el", "eetlepel", "eetlepels"),
         "tl" to listOf("tl", "theelepel", "theelepels", "theel"),
         "stuk" to listOf("st", "stk", "stuk", "stuks"),

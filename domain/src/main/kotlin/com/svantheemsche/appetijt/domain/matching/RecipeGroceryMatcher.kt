@@ -48,9 +48,9 @@ object RecipeGroceryMatcher {
     )
 
     private val DESCRIPTOR_ALIASES = mapOf(
-        "verse" to "vers",
-        "gedroogde" to "gedroogd",
-        "diepvries" to "bevroren"
+        "diepvries" to "bevroren",
+        "grove" to "grof",
+        "pure" to "puur"
     )
 
     fun match(
@@ -141,9 +141,10 @@ object RecipeGroceryMatcher {
         val requestedTokens = normalizeNegatedDescriptors(qualifierTokens)
         val requestedDescriptors = requestedTokens.map(::canonicalDescriptor).toSet()
         val requestedNegativePhrases = unsupportedNegatedPhrases(qualifierTokens)
-            .filterNot { phrase -> canonicalDescriptor(phrase[1]) in requestedDescriptors }
+            .map { phrase -> phrase.map(::canonicalDescriptor) }
+            .filterNot { phrase -> phrase[1] in requestedDescriptors }
         val blockedNegatedTokens = requestedNegativePhrases
-            .map { phrase -> canonicalDescriptor(phrase[1]) }
+            .map { phrase -> phrase[1] }
 
         val scored = catalog.mapNotNull { item ->
             val productTokens = IngredientText.tokenize(item.nameShort)
@@ -259,7 +260,10 @@ object RecipeGroceryMatcher {
             )
     }
 
-    private fun canonicalDescriptor(token: String): String = DESCRIPTOR_ALIASES[token] ?: token
+    private fun canonicalDescriptor(token: String): String {
+        DESCRIPTOR_ALIASES[token]?.let { return it }
+        return if (token.length > 3 && token.endsWith("e")) token.dropLast(1) else token
+    }
 
     private fun normalizeNegatedDescriptors(tokens: List<String>): List<String> {
         if ("niet" !in tokens) return tokens
@@ -324,8 +328,9 @@ object RecipeGroceryMatcher {
             qualifierTotal += bestTokenSimilarity(token, qualifierProductTokens)
             qualifierCount++
         }
+        val canonicalProductTokens = productTokens.map(::canonicalDescriptor)
         for (phrase in negativePhrases) {
-            if (containsPhrase(productTokens, phrase)) qualifierTotal += 1.0
+            if (containsPhrase(canonicalProductTokens, phrase)) qualifierTotal += 1.0
             qualifierCount++
         }
         val qualifierScore = qualifierTotal / qualifierCount

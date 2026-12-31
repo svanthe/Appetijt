@@ -453,6 +453,19 @@ class IngredientNormalizerTest {
     }
 
     @Test
+    fun `strips dimension measurements while preserving numeric names`() {
+        val ginger = IngredientNormalizer.normalize("1 stuk gember 2cm")!!
+
+        assertEquals(1.0, ginger.quantity!!, 0.0)
+        assertEquals("stuk", ginger.unit)
+        assertEquals("gember", ginger.item)
+
+        val millimeter = IngredientNormalizer.normalize("1 stuk gember 5mm")!!
+
+        assertEquals("gember", millimeter.item)
+    }
+
+    @Test
     fun `preserves alphanumeric ingredient names after a quantity`() {
         val result = IngredientNormalizer.normalize("2 7Up")!!
 

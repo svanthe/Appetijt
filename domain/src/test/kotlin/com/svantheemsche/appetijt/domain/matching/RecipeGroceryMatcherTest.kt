@@ -310,6 +310,31 @@ class RecipeGroceryMatcherTest {
     }
 
     @Test
+    fun `canonicalizes inflected negated descriptors for blocking and scoring`() {
+        val catalog = listOf(
+            item("TAN1", "GERASPTE KAAS", "Zuivel", "SKU1"),
+            item("TAN2", "NIET GERASPTE KAAS", "Zuivel", "SKU2")
+        )
+
+        val result = assertMatched(
+            RecipeGroceryMatcher.match("kaas (niet geraspt)", catalog)
+        )
+
+        assertEquals("TAN2", result.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
+    fun `matches ingredient after stripping dimension measurement`() {
+        val catalog = listOf(item("TAN1", "GEMBER", "Groenten en fruit"))
+
+        val result = assertMatched(
+            RecipeGroceryMatcher.match("1 stuk gember 2cm", catalog)
+        )
+
+        assertEquals("TAN1", result.groceryItem.technicalArticleNumber)
+    }
+
+    @Test
     fun `prefers product variant when descriptor starts with a preposition`() {
         val catalog = listOf(
             item("TAN1", "TONIJN", "Vis", "SKU1"),
