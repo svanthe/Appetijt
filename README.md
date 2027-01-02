@@ -126,7 +126,7 @@ or `GROCERY_API_KEY=your-key-here`. Then use **Settings → Connect account** to
 
 ## Backup, Restore & App Version Compatibility
 
-Use the hamburger menu's Export/Import actions to keep a local backup of your database. Appetijt's local Room database schema is currently **version 4** (this is separate from the app's release version). Backups are **forward-compatible only**:
+Use **Settings → Data Management → Export Database** to keep a local backup of your database and **Settings → Data Management → Import Database** to restore it. Appetijt's local Room database schema is currently **version 4** (this is separate from the app's release version). Backups are **forward-compatible only**:
 
 - A newer schema version can restore backups written by earlier schema versions; supported older schemas are migrated during import.
 - An older schema version cannot open a newer database or restore a newer backup. In particular, an app build on schema v3 cannot open the schema-v4 database or restore a schema-v4 backup.
@@ -139,7 +139,7 @@ If an upgrade goes badly wrong and you need to revert:
 1. If the upgraded app can still start, export a separate backup of its current state first. Clearing app data permanently deletes post-upgrade changes, which a pre-upgrade backup cannot recover.
 2. Remove the newer Appetijt installation before installing the older build: uninstalling removes both the newer package and its on-device database. (For a debug build installed via adb, `adb install -d` can downgrade in place, but only for debuggable packages; if you use it, clear Appetijt's app data via Android Settings → App info → Storage → Clear storage before starting the older build so it does not try to open the retained v4 database.)
 3. Install the older app version.
-4. Use the hamburger menu's Import action to restore the most recent compatible backup taken before the upgrade.
+4. Use **Settings → Data Management → Import Database** to restore the most recent compatible backup taken before the upgrade.
 
 Changes made after upgrading (including recipe ingredients) are not recoverable in v3.
 
