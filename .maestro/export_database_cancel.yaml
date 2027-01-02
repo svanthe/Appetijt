@@ -7,11 +7,15 @@ appId: com.svantheemsche.appetijt
 - assertVisible:
     id: "app_title"
 - tapOn:
-    id: "overflow_menu_button"
+    id: "settings_button"
 - assertVisible:
-    id: "export_database_menu_item"
+    id: "settings_dialog_title"
+- scrollUntilVisible:
+    element:
+      id: "settings_export_button"
+    direction: DOWN
 - tapOn:
-    id: "export_database_menu_item"
+    id: "settings_export_button"
 # Real SAF CreateDocument picker opens - wait for it
 - extendedWaitUntil:
     visible: "SAVE"

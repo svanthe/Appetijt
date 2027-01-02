@@ -7,9 +7,9 @@ import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SimpleSQLiteQuery
@@ -168,7 +168,7 @@ class DatabaseExportImportRoundTripTest {
     }
 
     @Test
-    fun exportMenu_launchesCreateDocumentIntent_andExportsValidDatabase() {
+    fun exportSettings_launchesCreateDocumentIntent_andExportsValidDatabase() {
         val testDir = File(context.cacheDir, "test_ui_export").apply { mkdirs() }
         val outputFile = File(testDir, "ui_export.db")
         // Clear any leftover file from previous runs so checks depend on current run output
@@ -183,8 +183,10 @@ class DatabaseExportImportRoundTripTest {
             )
 
             ActivityScenario.launch(MainActivity::class.java).use {
-                composeRule.onNodeWithContentDescription("More options").performClick()
-                composeRule.onNodeWithText("Export Database").performClick()
+                composeRule.onNodeWithTag("settings_button").performClick()
+                composeRule.onNodeWithTag("settings_export_button")
+                    .performScrollTo()
+                    .performClick()
 
                 intended(hasAction(Intent.ACTION_CREATE_DOCUMENT))
 

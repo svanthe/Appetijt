@@ -84,6 +84,41 @@ class WeekMenuScreenTest {
     }
 
     @Test
+    fun weekMenuScreen_topBarHasNoOverflowMenuAndKeepsMonthLabelAndSettingsActions() {
+        var exportClicks = 0
+        var importClicks = 0
+        composeTestRule.setContent {
+            MaterialTheme {
+                WeekMenuScreen(
+                    viewModel = viewModel,
+                    onExport = { exportClicks++ },
+                    onImport = { importClicks++ },
+                    onImportGrocery = {},
+                    onConnectCatalog = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("overflow_menu_button").assertDoesNotExist()
+        composeTestRule.onNodeWithText("More options").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("month_year_label").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_button").performClick()
+
+        composeTestRule.onNodeWithTag("settings_export_button")
+            .performScrollTo()
+            .performClick()
+        assertEquals(1, exportClicks)
+        composeTestRule.onNodeWithTag("settings_dialog_title").assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag("settings_button").performClick()
+        composeTestRule.onNodeWithTag("settings_import_button")
+            .performScrollTo()
+            .performClick()
+        assertEquals(1, importClicks)
+    }
+
+    @Test
     fun weekMenuScreen_displaysRecipesForSelectedDay() {
         val today = LocalDate.now()
         val recipes = listOf(

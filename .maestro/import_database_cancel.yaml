@@ -7,11 +7,15 @@ appId: com.svantheemsche.appetijt
 - assertVisible:
     id: "app_title"
 - tapOn:
-    id: "overflow_menu_button"
+    id: "settings_button"
 - assertVisible:
-    id: "import_database_menu_item"
+    id: "settings_dialog_title"
+- scrollUntilVisible:
+    element:
+      id: "settings_import_button"
+    direction: DOWN
 - tapOn:
-    id: "import_database_menu_item"
+    id: "settings_import_button"
 # Real SAF GetContent picker opens - wait for it
 - waitForAnimationToEnd:
     timeout: 5000
