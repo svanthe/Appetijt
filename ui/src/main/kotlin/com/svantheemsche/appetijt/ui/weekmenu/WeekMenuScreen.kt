@@ -43,8 +43,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.List
@@ -52,8 +50,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -87,6 +83,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.svantheemsche.appetijt.domain.model.Recipe
@@ -143,12 +141,16 @@ fun WeekMenuScreen(
                 ) {
                     Text(
                         text = "Appetijt",
-                        modifier = Modifier.testTag("app_title"),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("app_title"),
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    
+                    Spacer(modifier = Modifier.width(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(
                             onClick = { showLibraryDialog = true },
@@ -165,18 +167,11 @@ fun WeekMenuScreen(
                             Text(
                                 text = "'t Archief",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.primary
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = currentMonthLabel,
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .testTag("month_year_label"),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
                         Spacer(modifier = Modifier.width(8.dp))
                         IconButton(
                             onClick = { showSettingsDialog = true },
@@ -189,13 +184,22 @@ fun WeekMenuScreen(
                                 modifier = Modifier.size(24.dp)
                             )
                         }
-                        OverflowMenu(
-                            onExport = onExport,
-                            onImport = onImport
-                        )
                     }
                 }
-                
+
+                Text(
+                    text = currentMonthLabel,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                        .testTag("month_year_label"),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -765,65 +769,6 @@ fun RecipeList(
                     )
                 }
             }
-        }
-    }
-}
-
-@OptIn(ExperimentalComposeUiApi::class)
-@Composable
-fun OverflowMenu(
-    onExport: () -> Unit,
-    onImport: () -> Unit
-) {
-    var expanded by remember { mutableStateOf(false) }
-    
-    Box {
-        IconButton(
-            onClick = { expanded = !expanded },
-            modifier = Modifier.testTag("overflow_menu_button")
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Menu,
-                contentDescription = "More options",
-                modifier = Modifier.size(24.dp),
-                tint = MaterialTheme.colorScheme.primary
-            )
-        }
-        
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            modifier = Modifier.semantics { testTagsAsResourceId = true },
-            properties = androidx.compose.ui.window.PopupProperties(focusable = true)
-        ) {
-            DropdownMenuItem(
-                text = { Text("Export Database") },
-                modifier = Modifier.testTag("export_database_menu_item"),
-                leadingIcon = { Icon(
-                    imageVector = Icons.Filled.Download,
-                    contentDescription = "Export",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                ) },
-                onClick = {
-                    onExport()
-                    expanded = false
-                }
-            )
-            DropdownMenuItem(
-                text = { Text("Import Database") },
-                modifier = Modifier.testTag("import_database_menu_item"),
-                leadingIcon = { Icon(
-                    imageVector = Icons.Filled.CloudDownload,
-                    contentDescription = "Import",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                ) },
-                onClick = {
-                    onImport()
-                    expanded = false
-                }
-            )
         }
     }
 }

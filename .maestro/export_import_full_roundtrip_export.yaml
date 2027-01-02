@@ -1,7 +1,7 @@
 appId: com.svantheemsche.appetijt
 ---
-# Full round-trip stage 1: seed through the Import Database menu action, verify
-# seeded days, then export through the Export Database menu action.
+# Full round-trip stage 1: seed through Settings → Data Management → Import, verify
+# seeded days, then export through Settings → Data Management → Export.
 # Pre-req: setup_and_test.sh clears app data, stages full_roundtrip_seed.db and
 # sets the debug picker override URIs before running this flow.
 - launchApp
@@ -11,13 +11,17 @@ appId: com.svantheemsche.appetijt
     visible:
       id: "empty_state_text"
     timeout: 15000
-# --- Import the seed fixture through the overflow menu ---
+# --- Import the seed fixture through Settings → Data Management ---
 - tapOn:
-    id: "overflow_menu_button"
+    id: "settings_button"
 - assertVisible:
-    id: "import_database_menu_item"
+    id: "settings_dialog_title"
+- scrollUntilVisible:
+    element:
+      id: "settings_import_button"
+    direction: DOWN
 - tapOn:
-    id: "import_database_menu_item"
+    id: "settings_import_button"
 - extendedWaitUntil:
     visible: "Pasta Carbonara"
     timeout: 15000
@@ -46,13 +50,17 @@ appId: com.svantheemsche.appetijt
     visible: "Pasta Carbonara"
     timeout: 5000
 - assertVisible: "Groene Curry"
-# --- Export through the overflow menu ---
+# --- Export through Settings → Data Management ---
 - tapOn:
-    id: "overflow_menu_button"
+    id: "settings_button"
 - assertVisible:
-    id: "export_database_menu_item"
+    id: "settings_dialog_title"
+- scrollUntilVisible:
+    element:
+      id: "settings_export_button"
+    direction: DOWN
 - tapOn:
-    id: "export_database_menu_item"
+    id: "settings_export_button"
 - extendedWaitUntil:
     visible:
       id: "app_title"

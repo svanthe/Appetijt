@@ -2,8 +2,8 @@ appId: com.svantheemsche.appetijt
 ---
 # Full round-trip stage 2: app data was cleared after the export, the exported
 # database was re-staged for TestFileProvider, and the debug import picker
-# override points at it. Verify the fresh state, import through the overflow
-# menu, then verify every recipe is restored on the correct day and in the archive.
+# override points at it. Verify the fresh state, import through Settings → Data
+# Management, then verify every recipe is restored on the correct day and in the archive.
 - launchApp
 - assertVisible:
     id: "app_title"
@@ -25,13 +25,17 @@ appId: com.svantheemsche.appetijt
     notVisible:
       id: "library_dialog_title"
     timeout: 5000
-# --- Import the exported database through the overflow menu ---
+# --- Import the exported database through Settings → Data Management ---
 - tapOn:
-    id: "overflow_menu_button"
+    id: "settings_button"
 - assertVisible:
-    id: "import_database_menu_item"
+    id: "settings_dialog_title"
+- scrollUntilVisible:
+    element:
+      id: "settings_import_button"
+    direction: DOWN
 - tapOn:
-    id: "import_database_menu_item"
+    id: "settings_import_button"
 - extendedWaitUntil:
     visible: "Pasta Carbonara"
     timeout: 15000
